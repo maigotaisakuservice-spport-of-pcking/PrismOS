@@ -4,6 +4,7 @@
 #include "cards.h"
 #include "compat_run.h"
 #include "fb.h"
+#include "guisess.h"
 #include "aafont.h"
 #include "jfont.h"
 #include "../shell/doc.h"
@@ -3003,6 +3004,7 @@ static int wifi_dlg_key(int c);
 static int wifi_dlg_click(int x, int y);
 static void net_panel_close_on_start(void);
 static void draw_clockapp(void);
+static int sess_draw(desktop_mode m);
 static void draw_recorder(void);
 static void draw_camera(void);
 static uint32_t lock_now_epoch(void);
@@ -13629,34 +13631,21 @@ static int photos_list(int *out, int max) {
     return count;
 }
 
-/* 表示中の画像を壁紙に設定する。既存の BMP デコーダ
+/* 名前を指定して壁紙に設定する。既存の BMP デコーダ
  * (wallpaper_parse) で読める 24bit BMP のみ。成功したら
- * settings.txt へ保存し、再起動後も同じ壁紙になる。 */
-static void photos_set_wallpaper(void) {
-    int list[PRISM_VFS_MAX_FILES];
-    int count = photos_list(list, PRISM_VFS_MAX_FILES);
-    if (photos_viewing < 0 || photos_viewing >= count) {
-        return;
-    }
-    const char *name = vfs_file_name(list[photos_viewing]);
-    if (name == NULL) {
-        return;
-    }
+ * settings.txt へ保存し、再起動後も同じ壁紙になる。
+ * 成功 0、読めない形式は -1。状態表示は呼び出し側が
+ * 戻り値で組み立てる。分離版の写真アプリからもセッ
+ * ション経由で使う。 */
+static int photos_set_wallpaper_named(const char *name) {
     size_t len = 0;
     const char *content = vfs_read_ptr(name, &len);
     wallpaper_img img;
     if (content == NULL ||
         wallpaper_parse((const uint8_t *)content, len, &img) != 0) {
         /* 読めない形式は正直にエラーにする。 */
-        size_t p = 0;
-        const char *e = L("Not a 24-bit BMP file.",
-                          "24ビットBMPファイルではありません");
-        while (*e != '\0' && p + 1 < sizeof(photos_status)) {
-            photos_status[p++] = *e++;
-        }
-        photos_status[p] = '\0';
         serial_write_line("photos: wallpaper failed (not a BMP)");
-        return;
+        return -1;
     }
     size_t j = 0;
     while (name[j] != '\0' &&
@@ -13668,6 +13657,33 @@ static void photos_set_wallpaper(void) {
     desk_settings.wallpaper_image = 2;
     save_desk_settings();
     wp_custom_load();
+    serial_write("photos: wallpaper set to ");
+    serial_write_line(desk_settings.wallpaper_file);
+    desktop_notify(L("Wallpaper set", "壁紙を設定しました"));
+    return 0;
+}
+
+/* 表示中の画像を壁紙に設定する。 */
+static void photos_set_wallpaper(void) {
+    int list[PRISM_VFS_MAX_FILES];
+    int count = photos_list(list, PRISM_VFS_MAX_FILES);
+    if (photos_viewing < 0 || photos_viewing >= count) {
+        return;
+    }
+    const char *name = vfs_file_name(list[photos_viewing]);
+    if (name == NULL) {
+        return;
+    }
+    if (photos_set_wallpaper_named(name) != 0) {
+        size_t p = 0;
+        const char *e = L("Not a 24-bit BMP file.",
+                          "24ビットBMPファイルではありません");
+        while (*e != '\0' && p + 1 < sizeof(photos_status)) {
+            photos_status[p++] = *e++;
+        }
+        photos_status[p] = '\0';
+        return;
+    }
     {
         size_t p = 0;
         const char *s = L("Set as wallpaper: ",
@@ -13681,9 +13697,6 @@ static void photos_set_wallpaper(void) {
         }
         photos_status[p] = '\0';
     }
-    serial_write("photos: wallpaper set to ");
-    serial_write_line(desk_settings.wallpaper_file);
-    desktop_notify(L("Wallpaper set", "壁紙を設定しました"));
 }
 
 static void draw_photos(void) {
@@ -21285,11 +21298,17 @@ static void draw_window(void) {
     } else if (desk_mode == DESK_NOTES) {
         draw_notes();
     } else if (desk_mode == DESK_CALENDAR) {
-        draw_calendar();
+        if (!sess_draw(DESK_CALENDAR)) {
+            draw_calendar();
+        }
     } else if (desk_mode == DESK_PHOTOS) {
-        draw_photos();
+        if (!sess_draw(DESK_PHOTOS)) {
+            draw_photos();
+        }
     } else if (desk_mode == DESK_MUSIC) {
-        draw_music();
+        if (!sess_draw(DESK_MUSIC)) {
+            draw_music();
+        }
     } else if (desk_mode == DESK_CARDS) {
         draw_cards();
     } else if (desk_mode == DESK_SHOOTER) {
@@ -21307,17 +21326,25 @@ static void draw_window(void) {
     } else if (desk_mode == DESK_SLIDES) {
         draw_slides();
     } else if (desk_mode == DESK_CONTACTS) {
-        draw_contacts();
+        if (!sess_draw(DESK_CONTACTS)) {
+            draw_contacts();
+        }
     } else if (desk_mode == DESK_EDITOR) {
         draw_editor();
     } else if (desk_mode == DESK_PAINT) {
-        draw_paint();
+        if (!sess_draw(DESK_PAINT)) {
+            draw_paint();
+        }
     } else if (desk_mode == DESK_STORE) {
         draw_store();
     } else if (desk_mode == DESK_NOTIF) {
-        draw_notiflog();
+        if (!sess_draw(DESK_NOTIF)) {
+            draw_notiflog();
+        }
     } else if (desk_mode == DESK_CLOCK) {
-        draw_clockapp();
+        if (!sess_draw(DESK_CLOCK)) {
+            draw_clockapp();
+        }
     } else if (desk_mode == DESK_RECORDER) {
         draw_recorder();
     } else if (desk_mode == DESK_CAMERA) {
@@ -23892,6 +23919,9 @@ static int clock_alarm_m;
 static int clock_alarm_on;
 static int clock_alarm_field; /* 0=時 1=分 */
 static uint32_t clock_alarm_fired; /* 発火済み epoch 分 */
+/* 分離版時計が予約するタイマー完了通知の期限 (epoch 秒、
+ * 0 = 予約なし)。GUI_TIMER_WATCH から設定される。 */
+static uint64_t clock_watch_end;
 static int clock_timer_set = 300;
 static int clock_timer_state; /* 0 停止 1 動作 2 一時停止 */
 static uint32_t clock_timer_end;
@@ -23975,6 +24005,13 @@ static void clock_poll(void) {
     }
     if (clock_timer_state == 1 && now >= clock_timer_end) {
         clock_timer_state = 0;
+        desktop_notify(L("Timer finished", "タイマーが終了しました"));
+        serial_write_line("clock: timer done");
+    }
+    /* 分離版時計のタイマー予約 (アプリが前景でなくても
+     * 通知する)。 */
+    if (clock_watch_end != 0 && now >= clock_watch_end) {
+        clock_watch_end = 0;
         desktop_notify(L("Timer finished", "タイマーが終了しました"));
         serial_write_line("clock: timer done");
     }
@@ -26398,6 +26435,376 @@ static void desk_contain_fault(const char *where) {
     desk_notice[p] = '\0';
 }
 
+/* ---- 分離アプリ (GUI セッション) の橋渡し ----
+ * 時計・カレンダー・ペイント・連絡先・写真・音楽・通知
+ * 履歴は、自分のアドレス空間で動くゲスト
+ * (kernel/guisess.c、apps/) として実装されている。
+ * ここはシェル側の窓・入力・テーマ・アラーム・音声・
+ * 通知履歴との接続だけを持つ。セッションが開始できない
+ * ときは内蔵実装にフォールバックする (その旨は
+ * シリアルに出る)。 */
+static const char *sess_elf_for(desktop_mode m) {
+    switch (m) {
+    case DESK_CLOCK:
+        return "app-clock.elf";
+    case DESK_CALENDAR:
+        return "app-calendar.elf";
+    case DESK_PAINT:
+        return "app-paint.elf";
+    case DESK_CONTACTS:
+        return "app-contacts.elf";
+    case DESK_PHOTOS:
+        return "app-photos.elf";
+    case DESK_MUSIC:
+        return "app-music.elf";
+    case DESK_NOTIF:
+        return "app-notif.elf";
+    default:
+        return NULL;
+    }
+}
+
+static int sess_isolated(desktop_mode m) {
+    return sess_elf_for(m) != NULL;
+}
+
+static int sess_theme_fill(compat_gui_theme *out) {
+    out->text = fb_unpack_rgb(col_text());
+    out->window_bg = fb_unpack_rgb(col_window_bg());
+    out->accent = fb_unpack_rgb(col_accent());
+    out->title_bg = fb_unpack_rgb(col_title_bg());
+    out->dim = fb_unpack_rgb(col_dim());
+    out->border = fb_unpack_rgb(col_border());
+    out->hover = fb_unpack_rgb(col_hover());
+    out->card = fb_unpack_rgb(col_card());
+    out->language = desk_settings.language ? 1u : 0u;
+    out->cell_w = (uint32_t)CELL_W;
+    out->cell_h = (uint32_t)CELL_H;
+    out->aa_body_px = (uint32_t)aa_px_body();
+    out->surf_w = 0; /* guisess が上書きする */
+    out->surf_h = 0;
+    out->mouse_x = mouse_x - (int)win_x();
+    out->mouse_y = mouse_y - ((int)win_y() + TITLE_H);
+    return 0;
+}
+
+static int sess_alarm_io(int set, compat_gui_alarm *a) {
+    if (set) {
+        clock_alarm_h = (int)a->hour;
+        clock_alarm_m = (int)a->minute;
+        clock_alarm_on = (int)a->on;
+    } else {
+        a->hour = (uint32_t)clock_alarm_h;
+        a->minute = (uint32_t)clock_alarm_m;
+        a->on = (uint32_t)clock_alarm_on;
+    }
+    return 0;
+}
+
+static int sess_timer_watch_io(uint64_t deadline_epoch) {
+    clock_watch_end = deadline_epoch;
+    return 0;
+}
+
+/* 写真アプリ用: BMP を解釈してサーフェスへ描く。描画先は
+ * guisess 側でサーフェスへ差し替え済みなので、座標は
+ * 内容相対でよい。回転は内蔵版と同じ photos_rotate_build
+ * を使う (大きすぎて回転できないときは無回転で描く、
+ * 内蔵版の draw_photos と同じ扱い)。 */
+static int sess_draw_image_io(compat_gui_image *req) {
+    size_t len = 0;
+    const char *content = vfs_read_ptr(req->name, &len);
+    wallpaper_img img;
+    if (content == NULL ||
+        wallpaper_parse((const uint8_t *)content, len, &img) != 0) {
+        return -1;
+    }
+    const uint8_t *pix = img.pixels;
+    int pw = img.width;
+    int ph = img.height;
+    int pstride = img.stride;
+    int ptd = img.top_down;
+    int rw = 0;
+    int rh = 0;
+    if (req->rot != 0 &&
+        photos_rotate_build(&img, (int)req->rot, &rw, &rh) == 0) {
+        pix = photos_rot_buf;
+        pw = rw;
+        ph = rh;
+        pstride = rw * 3;
+        ptd = 1;
+    }
+    req->img_w = (uint32_t)pw;
+    req->img_h = (uint32_t)ph;
+    if (req->dw == 0 || req->dh == 0) {
+        return 0; /* 寸法だけ聞かれた */
+    }
+    fb_draw_image_rgb24_rect((uint64_t)req->dx, (uint64_t)req->dy,
+                             (uint64_t)req->dw, (uint64_t)req->dh,
+                             pix, pw, ph, pstride, ptd, req->sx,
+                             req->sy, (int)req->sw, (int)req->sh);
+    return 0;
+}
+
+/* 写真アプリ用: 壁紙設定 (保存と通知まで内蔵版と共通)。 */
+static int sess_wallpaper_io(const char *name) {
+    return photos_set_wallpaper_named(name);
+}
+
+/* 音楽アプリ用: 再生状態は内蔵版と共有する (デバイスも
+ * 状態変数もシェル側にあり、ゲストは操作と取得だけを
+ * する)。操作のたびに最新の状態を返す。 */
+static int sess_audio_io(compat_gui_audio *a) {
+    switch (a->op) {
+    case COMPAT_GUI_AUDIO_PLAY: {
+        int list[PRISM_VFS_MAX_FILES];
+        int count = music_list(list, PRISM_VFS_MAX_FILES);
+        int idx = -1;
+        for (int i = 0; i < count; i++) {
+            const char *nm = vfs_file_name(list[i]);
+            if (nm != NULL && strcmp(nm, a->name) == 0) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) {
+            music_state = -1;
+            break;
+        }
+        music_selected = idx;
+        music_play_selected();
+        break;
+    }
+    case COMPAT_GUI_AUDIO_STOP:
+        music_stop();
+        break;
+    case COMPAT_GUI_AUDIO_PAUSE:
+        music_pause_toggle();
+        break;
+    case COMPAT_GUI_AUDIO_VOLUME:
+        volume_adjust(a->delta);
+        break;
+    default:
+        break; /* GET_STATE: 状態を詰めるだけ */
+    }
+    a->play_state = (uint32_t)music_play_state;
+    a->state = music_state;
+    a->has_device = music_has_device ? 1u : 0u;
+    a->checked = music_checked ? 1u : 0u;
+    a->volume = (uint32_t)desk_settings.volume;
+    a->rate = music_rate;
+    a->total = sb16_total();
+    a->played = sb16_played();
+    size_t p = 0;
+    while (music_track[p] != '\0' && p + 1 < sizeof(a->track)) {
+        a->track[p] = music_track[p];
+        p++;
+    }
+    a->track[p] = '\0';
+    return 0;
+}
+
+/* 通知履歴アプリ用: 履歴はシェルが保持する (新しい通知は
+ * アプリが前面でなくても届くため)。GET は新しい順。 */
+static int sess_notif_io(compat_gui_notif *n) {
+    if (n->op == COMPAT_GUI_NOTIF_CLEAR) {
+        notify_hist_count = 0;
+        notify_hist_save();
+        serial_write_line("notify: history cleared");
+    }
+    int total = notify_hist_count < NOTIFY_HIST_MAX
+                    ? notify_hist_count
+                    : NOTIFY_HIST_MAX;
+    n->count = (uint32_t)total;
+    if (n->op == COMPAT_GUI_NOTIF_GET) {
+        if (n->index >= (uint32_t)total) {
+            return -1;
+        }
+        int idx = (notify_hist_count - 1 - (int)n->index) %
+                  NOTIFY_HIST_MAX;
+        if (idx < 0) {
+            idx += NOTIFY_HIST_MAX;
+        }
+        size_t p = 0;
+        while (notify_hist_time[idx][p] != '\0' &&
+               p + 1 < sizeof(n->time)) {
+            n->time[p] = notify_hist_time[idx][p];
+            p++;
+        }
+        n->time[p] = '\0';
+        p = 0;
+        while (notify_hist[idx][p] != '\0' &&
+               p + 1 < sizeof(n->text)) {
+            n->text[p] = notify_hist[idx][p];
+            p++;
+        }
+        n->text[p] = '\0';
+    }
+    return 0;
+}
+
+/* 分離アプリが落ちたときの封じ込め: セッションは guisess
+ * 側で破棄済み。アプリだけを閉じてターミナルへ戻る。 */
+static void sess_contain_crash(desktop_mode m) {
+    serial_write("[appisol] isolated app '");
+    serial_write(mode_name(m));
+    serial_write_line("' crashed; closed it, desktop alive");
+    audit_log_event("app-crash", mode_name(m));
+    desk_mode = DESK_TERMINAL;
+    const char *msg =
+        L("The app crashed and was closed.",
+          "アプリが異常終了したため閉じました。");
+    size_t p = 0;
+    while (msg[p] != '\0' && p + 1 < sizeof(desk_notice)) {
+        desk_notice[p] = msg[p];
+        p++;
+    }
+    desk_notice[p] = '\0';
+}
+
+/* イベントを 1 つ届けて 1 ターン実行する。戻り値:
+ * 1 = セッション生存 (処理済み)、0 = セッション無し/
+ * 終了した (終了時は後始末まで済んでいる)。 */
+static int sess_deliver(desktop_mode m, const compat_gui_event *ev) {
+    int rc = guisess_event((int)m, ev);
+    if (rc == GUISESS_KILLED) {
+        sess_contain_crash(m);
+        desktop_redraw();
+        return 0;
+    }
+    if (rc == GUISESS_EXITED) {
+        switch_mode(DESK_TERMINAL);
+        return 0;
+    }
+    return rc == GUISESS_YIELDED;
+}
+
+/* セッションを用意する。戻り値: 2 = 新規に開始した
+ * (INIT 済み)、1 = 既に生きている、0 = 開始できなかった
+ * (呼び出し側は内蔵実装にフォールバックする)。 */
+static int sess_ensure(desktop_mode m) {
+    const char *elf = sess_elf_for(m);
+    if (elf == NULL) {
+        return 0;
+    }
+    if (guisess_alive((int)m)) {
+        return 1;
+    }
+    uint32_t w = (uint32_t)win_w();
+    uint32_t h = (uint32_t)(win_h() - TITLE_H);
+    if (guisess_start((int)m, elf, w, h) != 0) {
+        serial_write("[appisol] could not start isolated app '");
+        serial_write(mode_name(m));
+        serial_write_line("'; using the built-in one");
+        return 0;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_INIT;
+    return sess_deliver(m, &ev) ? 2 : 0;
+}
+
+/* キーを分離アプリへ。1 = セッションが処理した (生存の
+ * 有無によらずキーは消費)、0 = セッション無し。 */
+static int sess_key(desktop_mode m, int c) {
+    if (!sess_isolated(m) || !guisess_alive((int)m)) {
+        return 0;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_KEY;
+    ev.code = (uint32_t)c;
+    if (sess_deliver(m, &ev) && desk_mode == m) {
+        desktop_redraw();
+    }
+    return 1;
+}
+
+/* 内容領域のクリックを分離アプリへ。1 = 処理した。 */
+static int sess_click(desktop_mode m, int x, int y) {
+    if (!sess_isolated(m) || !guisess_alive((int)m)) {
+        return 0;
+    }
+    if (x < (int)win_x() || x >= (int)(win_x() + win_w()) ||
+        y < (int)(win_y() + TITLE_H) ||
+        y >= (int)(win_y() + win_h())) {
+        return 0;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CLICK;
+    ev.x = x - (int)win_x();
+    ev.y = y - ((int)win_y() + TITLE_H);
+    if (sess_deliver(m, &ev) && desk_mode == m) {
+        desktop_redraw();
+    }
+    return 1;
+}
+
+/* マウス移動 (ドラッグ描画とホバー用) を分離アプリへ。 */
+static void sess_move(desktop_mode m, int buttons) {
+    if (!sess_isolated(m) || !guisess_alive((int)m)) {
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_MOVE;
+    ev.code = (uint32_t)buttons;
+    ev.x = mouse_x - (int)win_x();
+    ev.y = mouse_y - ((int)win_y() + TITLE_H);
+    if (sess_deliver(m, &ev) && desk_mode == m) {
+        desktop_redraw();
+    }
+}
+
+/* 描画: サーフェスをクライアント領域へ合成する。
+ * 1 = 合成した、0 = セッション無し (内蔵描画へ)。 */
+static int sess_draw(desktop_mode m) {
+    if (!sess_isolated(m) || !guisess_alive((int)m)) {
+        return 0;
+    }
+    guisess_composite((int)m, win_x(), win_y() + TITLE_H);
+    return 1;
+}
+
+static int sess_last_tick_sec = -1;
+
+/* 周期処理: サイズ追随と 1 秒ごとの TICK 配送。 */
+static void sess_tick(void) {
+    desktop_mode m = desk_mode;
+    if (!sess_isolated(m) || !guisess_alive((int)m)) {
+        return;
+    }
+    uint32_t w = (uint32_t)win_w();
+    uint32_t h = (uint32_t)(win_h() - TITLE_H);
+    if (guisess_ensure_size((int)m, w, h)) {
+        if (guisess_alive((int)m)) {
+            compat_gui_event ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = GUI_EV_RESIZE;
+            ev.w = w;
+            ev.h = h;
+            sess_deliver(m, &ev);
+        } else {
+            sess_ensure(m); /* 大きくなったので作り直し */
+        }
+        if (desk_mode == m) {
+            desktop_redraw();
+        }
+        return;
+    }
+    prism_rtc_time t;
+    if (rtc_read(&t) == 0 && t.second != sess_last_tick_sec) {
+        sess_last_tick_sec = t.second;
+        compat_gui_event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = GUI_EV_TICK;
+        if (sess_deliver(m, &ev) && desk_mode == m) {
+            desktop_redraw();
+        }
+    }
+}
+
 /* アプリ描画の武装つき呼び出し。 */
 static void draw_window_guarded(void) {
     if (appguard_enter() != 0) {
@@ -26483,6 +26890,7 @@ void desktop_tick(void) {
     if ((tick_counter & 0x3FF) == 0) {
         music_poll();
         clock_poll();
+        sess_tick();
         rec_poll();
         cam_poll();
         if (music_play_state == 1 && desk_mode == DESK_MUSIC) {
@@ -26733,6 +27141,15 @@ void desktop_init(void) {
         }
     }
     desk_ok = 1;
+    /* 分離アプリへの橋渡し (テーマ・アラーム・タイマー
+     * 完了通知) をセッション層へ登録する。 */
+    {
+        static const guisess_hooks hooks = {
+            sess_theme_fill, sess_alarm_io, sess_timer_watch_io,
+            sess_draw_image_io, sess_wallpaper_io, sess_audio_io,
+            sess_notif_io};
+        guisess_register_hooks(&hooks);
+    }
     /* Parse the embedded wallpaper image once. */
     wallpaper_ok =
         wallpaper_parse(prism_wallpaper_data,
@@ -27002,6 +27419,14 @@ static void switch_mode(desktop_mode m) {
         serial_write("notiflog: opened, ");
         serial_write_num(notify_hist_count);
         serial_write_line(" entries");
+    }
+    /* 分離アプリはセッションを用意し、既存のセッションには
+     * 再描画を促す (テーマ変更の反映も兼ねる)。 */
+    if (sess_isolated(m) && sess_ensure(m) == 1) {
+        compat_gui_event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = GUI_EV_REDRAW;
+        sess_deliver(m, &ev);
     }
     desktop_redraw();
 }
@@ -27786,6 +28211,9 @@ static void desktop_mouse_click(int x, int y) {
         }
         return;
     }
+    if (desk_mode == DESK_CONTACTS && sess_click(DESK_CONTACTS, x, y)) {
+        return;
+    }
     if (desk_mode == DESK_CONTACTS && contacts_stage == 0) {
         /* 追加ボタンと行クリック (C17)。 */
         if (y >= (int)text_y() && y < (int)text_y() + (int)CELL_H &&
@@ -27874,6 +28302,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_CLOCK) {
+        if (sess_click(DESK_CLOCK, x, y)) {
+            return;
+        }
         /* タブ (D5)。 */
         int ty = (int)(text_y() + 2 * CELL_H);
         if (y >= ty && y < ty + (int)CELL_H + 8) {
@@ -27926,6 +28357,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_NOTIF) {
+        if (sess_click(DESK_NOTIF, x, y)) {
+            return;
+        }
         /* すべて消去ボタン (C21)。 */
         if (y >= (int)text_y() && y < (int)text_y() + (int)CELL_H &&
             x >= notif_clear_x && x < notif_clear_x + notif_clear_w) {
@@ -28002,6 +28436,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_CALENDAR) {
+        if (sess_click(DESK_CALENDAR, x, y)) {
+            return;
+        }
         /* 前月/次月ボタン (B6)。 */
         int64_t nby = (int64_t)text_y() - 2;
         if (y >= nby && y < nby + (int)CELL_H + 4) {
@@ -28052,6 +28489,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_MUSIC) {
+        if (sess_click(DESK_MUSIC, x, y)) {
+            return;
+        }
         /* 再生ボタンのクリック (C8)。 */
         int64_t by = (int64_t)text_y() +
                      (text_rows() - 4) * CELL_H;
@@ -28244,6 +28684,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_PAINT) {
+        if (sess_click(DESK_PAINT, x, y)) {
+            return;
+        }
         /* パレット行のクリック (C19)。 */
         int64_t by = (int64_t)text_y() + CELL_H + 2;
         if (y >= by && y < by + 26) {
@@ -28336,6 +28779,9 @@ static void desktop_mouse_click(int x, int y) {
                 }
             }
         }
+    }
+    if (desk_mode == DESK_PHOTOS && sess_click(DESK_PHOTOS, x, y)) {
+        return;
     }
     if (desk_mode == DESK_PHOTOS && photos_viewing >= 0) {
         /* ビューアのボタン (C7): キー操作と同じ経路。 */
@@ -28699,7 +29145,23 @@ static void desktop_mouse_poll_inner(void) {
         drag_pending = 0;
     }
     /* ペイントのドラッグ連続描画 (C19)。 */
+    /* 分離アプリへのマウス移動 (ドラッグ描画とホバー)。
+     * 位置かボタンが変わったときだけ 1 ターン回す。 */
+    if (sess_isolated(desk_mode) && win_drag < 0 &&
+        !menu_active && !launcher_active && !widgets_open) {
+        static int sess_last_mx = -1;
+        static int sess_last_my = -1;
+        static int sess_last_btn = -1;
+        if (mouse_x != sess_last_mx || mouse_y != sess_last_my ||
+            buttons != sess_last_btn) {
+            sess_last_mx = mouse_x;
+            sess_last_my = mouse_y;
+            sess_last_btn = buttons;
+            sess_move(desk_mode, buttons);
+        }
+    }
     if ((buttons & 1) && desk_mode == DESK_PAINT &&
+        !guisess_alive((int)DESK_PAINT) &&
         !menu_active && !launcher_active && !widgets_open) {
         int64_t pcx0 = (int64_t)paint_cx0();
         int64_t pcy0 = (int64_t)paint_cy0();
@@ -29622,7 +30084,9 @@ static int desktop_handle_key_inner(int c) {
             editor_save();
         }
         if (desk_mode == DESK_PAINT) {
-            paint_save_bmp();
+            if (!sess_key(DESK_PAINT, DESK_KEY_F6)) {
+                paint_save_bmp();
+            }
             desktop_redraw();
         }
         return 1;
@@ -29710,6 +30174,12 @@ static int desktop_handle_key_inner(int c) {
             adm_pass1[0] = '\0';
             adm_pass2[0] = '\0';
             desktop_redraw();
+            return 1;
+        }
+        if (desk_mode == DESK_PHOTOS && sess_key(DESK_PHOTOS, c)) {
+            /* 分離版: Esc はゲストが扱う (表示中なら一覧へ、
+             * 一覧ならゲストが終了してターミナルへ戻る)。
+             * セッションが無ければ下の内蔵処理に落ちる。 */
             return 1;
         }
         if (desk_mode == DESK_PHOTOS && photos_viewing >= 0) {
@@ -30510,18 +30980,27 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_CONTACTS) {
+        if (sess_key(DESK_CONTACTS, c)) {
+            return 1;
+        }
         return contacts_handle_key(c);
     }
     if (desk_mode == DESK_EDITOR) {
         return editor_handle_key(c);
     }
     if (desk_mode == DESK_PAINT) {
+        if (sess_key(DESK_PAINT, c)) {
+            return 1;
+        }
         return paint_handle_key(c);
     }
     if (desk_mode == DESK_STORE) {
         return store_handle_key(c);
     }
     if (desk_mode == DESK_NOTIF) {
+        if (sess_key(DESK_NOTIF, c)) {
+            return 1;
+        }
         if (c == DESK_KEY_UP) {
             if (notif_scroll > 0) {
                 notif_scroll--;
@@ -30541,11 +31020,14 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_CLOCK) {
-        if (clock_handle_key(c)) {
-            return 1;
-        }
         if (c == 0x1B) {
             switch_mode(DESK_TERMINAL);
+            return 1;
+        }
+        if (sess_key(DESK_CLOCK, c)) {
+            return 1;
+        }
+        if (clock_handle_key(c)) {
             return 1;
         }
         return 1;
@@ -31579,6 +32061,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_CALENDAR) {
+        if (sess_key(DESK_CALENDAR, c)) {
+            return 1;
+        }
         if (c == DESK_KEY_LEFT) {
             cal_offset--;
             desktop_refresh_console();
@@ -31592,6 +32077,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_PHOTOS) {
+        if (sess_key(DESK_PHOTOS, c)) {
+            return 1;
+        }
         int list[PRISM_VFS_MAX_FILES];
         int count = photos_list(list, PRISM_VFS_MAX_FILES);
         if (photos_viewing >= 0) {
@@ -31669,6 +32157,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_MUSIC) {
+        if (sess_key(DESK_MUSIC, c)) {
+            return 1;
+        }
         int list[PRISM_VFS_MAX_FILES];
         int count = music_list(list, PRISM_VFS_MAX_FILES);
         if (c == DESK_KEY_UP) {

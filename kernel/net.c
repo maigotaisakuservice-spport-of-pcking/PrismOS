@@ -143,6 +143,10 @@ int net_ipv4_parse(const uint8_t *data, size_t len, uint8_t *proto,
         return -1;
     }
     uint16_t total = net_read16(data + 2);
+    if ((size_t)total < hlen) {
+        return -1; /* total_length がヘッダ長未満: payload_len の
+                    * 下溢れを防ぐ (ペネトレーションテスト F4)。 */
+    }
     if (total > len) {
         total = (uint16_t)len;
     }

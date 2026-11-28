@@ -76,7 +76,77 @@ static volatile uint8_t kbd_tail; /* 読み出し位置 (シェルが進める) 
 static volatile int kbd_shift;
 static volatile int kbd_caps;
 static volatile int kbd_ctrl;
+static volatile int kbd_alt; /* Alt が押されている間 1 */
 static volatile int kbd_e0; /* 0xE0 拡張プレフィクスを受け取った */
+
+/* ---- キーイベント列 (押下/解放の順序付き記録) ----
+ *
+ * 文字バッファは押下しか残らないため、解放 (ブレーク
+ * コード) を要する利用者 (互換レイヤーの WM_KEYUP 配送)
+ * 向けに、押下コードと対で記録する小さな列を別に持つ。
+ * 値は int16: 正 = 押下コード、負 = -(解放コード)。
+ * 押下時に返したコードをスキャンコードごとに覚えて
+ * おき、解放時は同じコードで知らせる (Shift を先に
+ * 離しても押下と違うキーにならない)。修飾キー単体は
+ * 押下コード自体が無いので、従来どおりイベントも無い。
+ * 列が満杯のときは新しいものを捨てる (対が崩れた解放は
+ * 利用側で無害)。 */
+#define KBD_EV_LEN 64
+static volatile int16_t kbd_ev[KBD_EV_LEN];
+static volatile uint8_t kbd_ev_head;
+static volatile uint8_t kbd_ev_tail;
+static uint8_t kbd_make_code[128];
+static uint8_t kbd_make_code_e0[128];
+static int kbd_irq_e0; /* IRQ 側で見る 0xE0 の鏡 */
+
+static void kbd_ev_push(int code, int up) {
+    /* head/tail は KBD_EV_LEN (2 の冪) で回す。 */
+    uint8_t next = (uint8_t)((kbd_ev_head + 1) &
+                             (KBD_EV_LEN - 1));
+    if (next == kbd_ev_tail) {
+        return; /* 満杯: 捨てる */
+    }
+    kbd_ev[kbd_ev_head] = up ? (int16_t)(-(code + 1)) : (int16_t)code;
+    kbd_ev_head = next;
+}
+
+int keyboard_poll_key_event(int *code, int *up) {
+    /* USB HID のレポートもここで取り込む。 */
+    uhci_input_poll();
+    if (kbd_ev_head == kbd_ev_tail) {
+        return 0;
+    }
+    int16_t v = kbd_ev[kbd_ev_tail];
+    kbd_ev_tail = (uint8_t)((kbd_ev_tail + 1) &
+                            (KBD_EV_LEN - 1));
+    if (v < 0) {
+        *code = -(int)v - 1;
+        *up = 1;
+    } else {
+        *code = v;
+        *up = 0;
+    }
+    return 1;
+}
+
+void keyboard_flush_key_events(void) {
+    kbd_ev_tail = kbd_ev_head;
+}
+
+void keyboard_discard_char(void) {
+    if (kbd_head != kbd_tail) {
+        kbd_tail = (uint8_t)(kbd_tail + 1);
+    }
+}
+
+/* 解放だけをイベント列へ入れる (USB HID 用)。 */
+int keyboard_inject_keyup(int c) {
+    if (c < 0) {
+        return -1;
+    }
+    kbd_ev_push((uint8_t)c, 1);
+    return 0;
+}
 
 static void ps2_wait_input_empty(void) {
     for (int i = 0; i < 100000; i++) {
@@ -107,6 +177,7 @@ void keyboard_init(void) {
     kbd_shift = 0;
     kbd_caps = 0;
     kbd_ctrl = 0;
+    kbd_alt = 0;
     kbd_e0 = 0;
 
     ps2_flush_output();
@@ -175,6 +246,14 @@ static int decode_scancode(uint8_t sc) {
             kbd_ctrl = 0; /* 右 Ctrl を離した */
             return -1;
         }
+        if (sc == 0x38) {
+            kbd_alt = 1; /* 右 Alt を押した */
+            return -1;
+        }
+        if (sc == 0xB8) {
+            kbd_alt = 0; /* 右 Alt を離した */
+            return -1;
+        }
         if ((sc & 0x80) != 0) {
             return -1; /* 離したとき */
         }
@@ -196,16 +275,25 @@ static int decode_scancode(uint8_t sc) {
         if (sc == 0x51) {
             return PRISM_KEY_PGDN;
         }
+        if (sc == 0x47) {
+            return PRISM_KEY_HOME;
+        }
+        if (sc == 0x4F) {
+            return PRISM_KEY_END;
+        }
         return -1;
     }
     if ((sc & 0x80) != 0) {
-        /* キーを離したとき。Shift と Ctrl だけ追う */
+        /* キーを離したとき。Shift と Ctrl と Alt だけ追う */
         uint8_t code = (uint8_t)(sc & 0x7F);
         if (code == 0x2A || code == 0x36) {
             kbd_shift = 0;
         }
         if (code == 0x1D) {
             kbd_ctrl = 0;
+        }
+        if (code == 0x38) {
+            kbd_alt = 0;
         }
         return -1;
     }
@@ -223,7 +311,8 @@ static int decode_scancode(uint8_t sc) {
         return -1;
     }
     if (sc == 0x38) {
-        /* Alt は使わない */
+        /* 左 Alt を押した: 押したことだけ覚えておく */
+        kbd_alt = 1;
         return -1;
     }
     if (sc == 0x3B) {
@@ -338,6 +427,23 @@ static int decode_scancode(uint8_t sc) {
         }
         return -1;
     }
+    if (kbd_alt) {
+        /* Alt と一緒に押した英字・数字: 専用コードで
+         * 返し、それ以外は捨てる (互換レイヤーのメニュー
+         * ニーモニック用、段階 13。Alt を押しながら打った
+         * 文字が素の文字としてシェルやゲストへ漏れない
+         * ようにする点は Ctrl と同じ)。 */
+        if (c >= 'a' && c <= 'z') {
+            return PRISM_KEY_ALT_LETTER_BASE + (c - 'a');
+        }
+        if (c >= 'A' && c <= 'Z') {
+            return PRISM_KEY_ALT_LETTER_BASE + (c - 'A');
+        }
+        if (c >= '0' && c <= '9') {
+            return PRISM_KEY_ALT_DIGIT_BASE + (c - '0');
+        }
+        return -1;
+    }
     return (unsigned char)c;
 }
 
@@ -346,14 +452,70 @@ void keyboard_irq_handler(void) {
     /* キー入力のタイミングと内容をエントロピーに混ぜる。
      * 割り込み中は SHA-256 を回さない (プールへの XOR だけ)。 */
     entropy_add(((uint32_t)sc << 8) ^ 0xA5A55A5Au);
+    if (sc == 0xE0) {
+        kbd_irq_e0 = 1;
+        (void)decode_scancode(sc);
+        pic_send_eoi(1);
+        return;
+    }
+    int is_break = (sc & 0x80) != 0;
+    uint8_t base = (uint8_t)(sc & 0x7F);
+    int was_e0 = kbd_irq_e0;
+    kbd_irq_e0 = 0;
     int c = decode_scancode(sc);
-    if (c >= 0) {
+    if (!is_break && c >= 0) {
         uint8_t next = (uint8_t)(kbd_head + 1);
         if (next != kbd_tail) {
             kbd_buf[kbd_head] = (uint8_t)c;
             kbd_head = next;
         }
         /* バッファが満杯なら捨てる (上書きしない) */
+        /* 押下コードを覚え、イベント列にも入れる。
+         * Shift+Tab は文字バッファでは従来どおり '\t'
+         * のままだが、イベント列では専用コードで知ら
+         * せる (段階 10: 互換レイヤーの Shift+Tab 移動
+         * 用。解放も同じコードで対にする)。 */
+        int evc = c;
+        if (c == '\t' && kbd_shift) {
+            evc = PRISM_KEY_SHIFT_TAB;
+        }
+        /* Shift 押下中の方向キーと Home / End は、イベント
+         * 列では専用コードで知らせる (段階 11: 編集コン
+         * トロールの選択拡張用。文字バッファには素の
+         * コードが入る。解放も同じコードで対にする)。 */
+        if (kbd_shift) {
+            if (c == PRISM_KEY_UP) {
+                evc = PRISM_KEY_SHIFT_UP;
+            } else if (c == PRISM_KEY_DOWN) {
+                evc = PRISM_KEY_SHIFT_DOWN;
+            } else if (c == PRISM_KEY_RIGHT) {
+                evc = PRISM_KEY_SHIFT_RIGHT;
+            } else if (c == PRISM_KEY_LEFT) {
+                evc = PRISM_KEY_SHIFT_LEFT;
+            } else if (c == PRISM_KEY_HOME) {
+                evc = PRISM_KEY_SHIFT_HOME;
+            } else if (c == PRISM_KEY_END) {
+                evc = PRISM_KEY_SHIFT_END;
+            }
+        }
+        if (was_e0) {
+            kbd_make_code_e0[base] = (uint8_t)evc;
+        } else {
+            kbd_make_code[base] = (uint8_t)evc;
+        }
+        kbd_ev_push(evc, 0);
+    } else if (is_break) {
+        /* 解放: 押下時に返したコードで知らせる。 */
+        uint8_t code = was_e0 ? kbd_make_code_e0[base]
+                              : kbd_make_code[base];
+        if (code != 0) {
+            kbd_ev_push(code, 1);
+            if (was_e0) {
+                kbd_make_code_e0[base] = 0;
+            } else {
+                kbd_make_code[base] = 0;
+            }
+        }
     }
     pic_send_eoi(1);
 }
@@ -375,6 +537,7 @@ int keyboard_inject(int c) {
     }
     kbd_buf[kbd_head] = (uint8_t)c;
     kbd_head = next;
+    kbd_ev_push((uint8_t)c, 0);
     return 0;
 }
 

@@ -18,6 +18,7 @@ static uint8_t fb_bsize;
 static uint8_t fb_bshift;
 static int fb_ok;
 
+
 /* 描画クリップ矩形 (ウィンドウ外への描き出し防止)。
  * fb_set_clip で有効化し、fb_clear_clip で解除する。
  * 解除状態では画面全体が描画範囲。 */
@@ -50,6 +51,69 @@ static uint64_t fb_shadow_pages;
 static uint64_t fb_hhdm;
 #endif
 static int fb_dirty;
+
+/* 描画リダイレクト (分離アプリのサーフェス描画用)。
+ * fb_redirect_begin の間、すべての描画は実画面ではなく
+ * 渡されたバッファ (サーフェス) へ向かい、fb_flush は
+ * 何もしない。大きさ・ピッチ・クリップ・dirty は退避して
+ * fb_redirect_end で戻す。サーフェスは画面と同じピクセル
+ * 形式なので、描いた結果をそのまま合成できる。 */
+static uint8_t *fb_redirect_buf;
+static int fb_redirect_on;
+static uint64_t fb_saved_w;
+static uint64_t fb_saved_h;
+static uint64_t fb_saved_pitch;
+static int fb_saved_dirty;
+static int fb_saved_clip_on;
+static uint64_t fb_saved_clip_x0;
+static uint64_t fb_saved_clip_y0;
+static uint64_t fb_saved_clip_x1;
+static uint64_t fb_saved_clip_y1;
+
+int fb_redirect_begin(uint8_t *buf, uint64_t w, uint64_t h,
+                      uint64_t pitch) {
+    if (buf == NULL || w == 0 || h == 0 || pitch == 0 ||
+        fb_redirect_on) {
+        return -1;
+    }
+    fb_saved_w = fb_w;
+    fb_saved_h = fb_h;
+    fb_saved_pitch = fb_pitch;
+    fb_saved_dirty = fb_dirty;
+    fb_saved_clip_on = fb_clip_on;
+    fb_saved_clip_x0 = fb_clip_x0;
+    fb_saved_clip_y0 = fb_clip_y0;
+    fb_saved_clip_x1 = fb_clip_x1;
+    fb_saved_clip_y1 = fb_clip_y1;
+    fb_w = w;
+    fb_h = h;
+    fb_pitch = pitch;
+    fb_redirect_buf = buf;
+    fb_redirect_on = 1;
+    fb_clip_on = 0; /* サーフェス全体が描画範囲 */
+    return 0;
+}
+
+void fb_redirect_end(void) {
+    if (!fb_redirect_on) {
+        return;
+    }
+    fb_w = fb_saved_w;
+    fb_h = fb_saved_h;
+    fb_pitch = fb_saved_pitch;
+    fb_dirty = fb_saved_dirty;
+    fb_clip_on = fb_saved_clip_on;
+    fb_clip_x0 = fb_saved_clip_x0;
+    fb_clip_y0 = fb_saved_clip_y0;
+    fb_clip_x1 = fb_saved_clip_x1;
+    fb_clip_y1 = fb_saved_clip_y1;
+    fb_redirect_on = 0;
+    fb_redirect_buf = NULL;
+}
+
+int fb_redirect_active(void) {
+    return fb_redirect_on;
+}
 
 /* 第 2 ディスプレイへのミラー先 (無ければ NULL)。 */
 static uint8_t *fb_mirror;
@@ -86,6 +150,9 @@ void fb_set_hhdm(uint64_t hhdm_offset) {
 }
 
 static uint8_t *fb_base(void) {
+    if (fb_redirect_on) {
+        return fb_redirect_buf;
+    }
 #ifndef PRISM_FB_NO_SHADOW
     return fb_shadow != NULL ? fb_shadow : fb_addr;
 #else
@@ -94,6 +161,9 @@ static uint8_t *fb_base(void) {
 }
 
 void fb_flush(void) {
+    if (fb_redirect_on) {
+        return; /* サーフェスへの描画は実画面へ流さない */
+    }
 #ifndef PRISM_FB_NO_SHADOW
     if (fb_shadow == NULL || !fb_dirty || !fb_ok) {
         return;
@@ -109,6 +179,60 @@ void fb_flush(void) {
         }
     }
     fb_dirty = 0;
+    if (fb_present_hook != NULL) {
+        fb_present_hook();
+    }
+#endif
+}
+
+/* シャドウのうち矩形 (x, y, w, h) だけを実フレームバッファ
+ * へ反映する。全体 flush と違い、シャドウの他の領域 (別
+ * コンテキストが描いた内容) を画面へ出さない。dirty フラグ
+ * は全体 flush のために残す。 */
+void fb_flush_region(uint64_t x, uint64_t y, uint64_t w,
+                     uint64_t h) {
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    if (fb_redirect_on) {
+        return;
+    }
+#ifndef PRISM_FB_NO_SHADOW
+    if (fb_shadow == NULL || !fb_ok) {
+        return;
+    }
+    if (x >= fb_w || y >= fb_h || w == 0 || h == 0) {
+        return;
+    }
+    if (x + w > fb_w) {
+        w = fb_w - x;
+    }
+    if (y + h > fb_h) {
+        h = fb_h - y;
+    }
+    uint64_t bytes = fb_bpp / 8;
+    for (uint64_t row = 0; row < h; row++) {
+        memcpy(fb_addr + (y + row) * fb_pitch + x * bytes,
+               fb_shadow + (y + row) * fb_pitch + x * bytes,
+               (size_t)(w * bytes));
+    }
+    if (fb_mirror != NULL) {
+        uint64_t rows = h;
+        if (y + rows > fb_mirror_h) {
+            rows = fb_mirror_h > y ? fb_mirror_h - y : 0;
+        }
+        uint64_t row_bytes = w * bytes;
+        if (row_bytes > fb_mirror_pitch) {
+            row_bytes = fb_mirror_pitch;
+        }
+        for (uint64_t row = 0; row < rows; row++) {
+            memcpy(fb_mirror + (y + row) * fb_mirror_pitch +
+                       x * bytes,
+                   fb_shadow + (y + row) * fb_pitch + x * bytes,
+                   (size_t)row_bytes);
+        }
+    }
     if (fb_present_hook != NULL) {
         fb_present_hook();
     }
@@ -157,6 +281,11 @@ void fb_init(void *addr, uint64_t width, uint64_t height, uint64_t pitch,
 
 int fb_ready(void) {
     return fb_ok;
+}
+
+/* 1 ピクセルのバイト数 (サーフェス確保用)。 */
+uint32_t fb_pixel_bytes(void) {
+    return (uint32_t)(fb_bpp / 8);
 }
 
 uint64_t fb_width(void) {
@@ -280,6 +409,35 @@ void fb_fill_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h,
 
 void fb_clear(uint32_t colour) {
     fb_fill_rect(0, 0, fb_w, fb_h, colour);
+}
+
+/* サーフェス (画面と同じピクセル形式のバッファ) を現在の
+ * 描画先へ行単位で合成する。分離アプリのサーフェスを
+ * ウィンドウのクライアント領域へ写すためのもの。画面端で
+ * 切り取る。 */
+void fb_blit_from(const uint8_t *src, uint64_t src_pitch, uint64_t x,
+                  uint64_t y, uint64_t w, uint64_t h) {
+    if (!fb_ok || src == NULL || fb_redirect_on) {
+        return;
+    }
+    if (x >= fb_w || y >= fb_h) {
+        return;
+    }
+    if (x + w > fb_w) {
+        w = fb_w - x;
+    }
+    if (y + h > fb_h) {
+        h = fb_h - y;
+    }
+    uint64_t bytes = fb_bpp / 8;
+    uint8_t *dst = fb_base();
+    for (uint64_t row = 0; row < h; row++) {
+        memcpy(dst + (y + row) * fb_pitch + x * bytes,
+               src + row * src_pitch, (size_t)(w * bytes));
+    }
+    if (w > 0 && h > 0) {
+        fb_dirty = 1;
+    }
 }
 
 /* ---- 角丸矩形と影 (UI 基盤) ----

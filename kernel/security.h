@@ -102,6 +102,40 @@ size_t allowlist_serialize(const int *allowed, char *buf, size_t cap);
  * 常に 1 (これらを止めると管理自体ができなくなるため)。 */
 int sec_app_allowed(const int *allowed, int app_id);
 
+/* ---- ロックアウト (連続失敗の追跡) ---- */
+
+/* PIN 照合の連続失敗を数え、許容回数に達したら一定時間
+ * ロックする状態機械。ログイン (shell.c login_flow) とロック
+ * 画面 (desktop.c) は従来どおり自前の実装を持つが、管理者
+ * PIN ゲート (shell.c admin_check / admin_check_pin) は
+ * この共有実装を使う (ペネトレーションテスト F5)。
+ * 時刻は呼び出し側が epoch 秒で渡す (純粋ロジックに保ち、
+ * ホストテスト可能にするため)。 */
+typedef struct {
+    int failures;          /* 連続失敗回数 */
+    uint32_t locked_until; /* この時刻までロック。0 = ロック無し。
+                            * UINT32_MAX = 期限なし (下記)。 */
+} prism_lockout;
+
+void lockout_init(prism_lockout *lo);
+
+/* now 時点でロック中なら 1。期限が過ぎていれば失敗回数を
+ * 数え直して 0 を返す (ロック画面と同じ振る舞い)。 */
+int lockout_locked(prism_lockout *lo, uint32_t now);
+
+/* 照合成功: 失敗回数とロックをリセットする。 */
+void lockout_success(prism_lockout *lo);
+
+/* 照合失敗を 1 回記録する。attempts は設定の許容回数
+ * (1〜10 に丸める)。失敗が attempts に達したらロックして
+ * 1 を返す (それ以外は 0)。
+ * seconds > 0: now + seconds までロックし、失敗回数は
+ * 数え直す。seconds == 0: 設定の取り決めは「回数を超えたら
+ * 止まる」(ログインは停止、ロック画面は停止) — ゲートでは
+ * 機械全体は止めず、再起動までロックし続ける。 */
+int lockout_fail(prism_lockout *lo, uint32_t now, int attempts,
+                 uint32_t seconds);
+
 /* ---- PIN ポリシー ---- */
 
 /* PIN が規則に合うか。min_len (4〜16) 以上で、require_digit が

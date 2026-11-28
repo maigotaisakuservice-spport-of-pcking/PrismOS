@@ -26,6 +26,11 @@ void fb_set_hhdm(uint64_t hhdm_offset);
 /* シャドウの内容を実フレームバッファへ反映する。 */
 void fb_flush(void);
 
+/* シャドウのうち矩形だけを実フレームバッファへ反映する
+ * (他の領域は画面へ出さない)。 */
+void fb_flush_region(uint64_t x, uint64_t y, uint64_t w,
+                     uint64_t h);
+
 /* present フック。fb_flush が実フレームバッファへコピー
  * した直後に呼ばれる。バッキングメモリへ描く表示装置
  * (virtio-gpu 等) が、転送と反映をここで行う。NULL なら
@@ -48,6 +53,7 @@ void fb_init(void *addr, uint64_t width, uint64_t height, uint64_t pitch,
 int fb_ready(void);
 uint64_t fb_width(void);
 uint64_t fb_height(void);
+uint32_t fb_pixel_bytes(void);
 
 /* Pack 0xRRGGBB into the framebuffer pixel format. */
 uint32_t fb_rgb(uint8_t r, uint8_t g, uint8_t b);
@@ -57,6 +63,18 @@ uint32_t fb_rgb(uint8_t r, uint8_t g, uint8_t b);
 uint32_t fb_unpack_rgb(uint32_t packed);
 
 void fb_put_pixel(uint64_t x, uint64_t y, uint32_t colour);
+
+/* 描画リダイレクト: begin の間は全描画が buf (w x h、
+ * pitch バイト/行、画面と同じピクセル形式) へ向き、
+ * fb_flush は無効になる。分離アプリが自分のサーフェスへ
+ * 描くために使う。end で画面側の状態を復元する。 */
+int fb_redirect_begin(uint8_t *buf, uint64_t w, uint64_t h,
+                      uint64_t pitch);
+void fb_redirect_end(void);
+int fb_redirect_active(void);
+/* サーフェスを現在の描画先の (x, y) へ合成する。 */
+void fb_blit_from(const uint8_t *src, uint64_t src_pitch, uint64_t x,
+                  uint64_t y, uint64_t w, uint64_t h);
 
 /* 描画済みピクセルを 0xRRGGBB で読み戻す (スクリーン
  * ショット用)。範囲外や未初期化なら 0。 */

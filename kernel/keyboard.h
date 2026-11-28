@@ -32,6 +32,23 @@
 #define PRISM_KEY_LEFT 0x93
 #define PRISM_KEY_PGUP 0x94
 #define PRISM_KEY_PGDN 0x95
+#define PRISM_KEY_SHIFT_TAB 0x96 /* Shift+Tab (段階 10) */
+/* Home / End と Shift 付き方向キー (段階 11): PS/2 の
+ * ドライバが付けるコード。Home / End の素のコードも
+ * 段階 11 で新設した (従来は未解読だった)。Shift 付き
+ * 方向キーは編集コントロールの選択拡張に使う。文字
+ * バッファには素のコードが入るので、Shift の区別は
+ * キーイベント列でだけ見える (Shift+Tab と同じ方式)。
+ * USB HID とシリアルはシフトの区別を届けられないので、
+ * これらのコードは PS/2 でのみ現れる。 */
+#define PRISM_KEY_HOME        0x97
+#define PRISM_KEY_END         0x98
+#define PRISM_KEY_SHIFT_UP    0x99
+#define PRISM_KEY_SHIFT_DOWN  0x9A
+#define PRISM_KEY_SHIFT_RIGHT 0x9B
+#define PRISM_KEY_SHIFT_LEFT  0x9C
+#define PRISM_KEY_SHIFT_HOME  0x9D
+#define PRISM_KEY_SHIFT_END   0x9E
 #define PRISM_KEY_ZOOM_IN 0xD0  /* Ctrl + '+' */
 #define PRISM_KEY_ZOOM_OUT 0xD1 /* Ctrl + '-' */
 #define PRISM_KEY_CTRL_O 0xA1
@@ -49,6 +66,17 @@
  * するためのもの。レガシーコードのある英字 (o/v/i/m/d/p/n/e/r)
  * は従来のコードのまま。 */
 #define PRISM_KEY_CTRL_LETTER_BASE 0xB0
+/* Alt+英字は PRISM_KEY_ALT_LETTER_BASE + (英字 - 'a')
+ * (0xD2..0xEB)、Alt+数字は PRISM_KEY_ALT_DIGIT_BASE +
+ * (数字 - '0') (0xEC..0xF5) で返す (27H2 段階 13:
+ * 互換レイヤーのメニューニーモニック用)。Alt の押下
+ * 状態は PS/2 のメイク/ブレークコードでしか追えない
+ * ので、これらのコードも PS/2 でのみ現れる (USB HID
+ * とシリアルは修飾キーの組み合わせを届けられない)。
+ * 文字バッファにも同じコードが入る (Ctrl の汎用コード
+ * と同じ扱い)。 */
+#define PRISM_KEY_ALT_LETTER_BASE 0xD2
+#define PRISM_KEY_ALT_DIGIT_BASE 0xEC
 
 #ifndef PRISM_KEYBOARD_H
 #define PRISM_KEYBOARD_H
@@ -69,6 +97,20 @@ void keyboard_set_repeat(int preset);
 /* 変換済みのキーコードを入力バッファへ入れる (USB HID
  * ドライバ用)。成功したら 0、満杯なら -1。 */
 int keyboard_inject(int c);
+
+/* ---- キーイベント列 (押下/解放) ----
+ * 文字バッファとは別に、押下と解放を順序どおりに記録
+ * した列。解放は PS/2 のブレークコードと USB HID の
+ * レポート差分から得る (シリアル入力には解放が無い)。
+ * 修飾キー単体は押下コードが無いためイベントも無い。 */
+int keyboard_poll_key_event(int *code, int *up);
+/* たまっているイベントを全部捨てる。 */
+void keyboard_flush_key_events(void);
+/* 文字バッファから 1 文字捨てる (イベント列の押下と
+ * 対で消費する利用者が、文字側の残りを防ぐために使う)。 */
+void keyboard_discard_char(void);
+/* 解放だけをイベント列へ入れる (USB HID 用)。 */
+int keyboard_inject_keyup(int c);
 
 /* IRQ1 のハンドラ (IDT 経由で呼ばれる)。0x60 を読んで変換し、
  * バッファに入れてから EOI を送る。 */

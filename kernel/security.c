@@ -658,6 +658,64 @@ int sec_app_allowed(const int *allowed, int app_id) {
     return allowed[app_id] ? 1 : 0;
 }
 
+/* ---- ロックアウト (連続失敗の追跡) ---- */
+
+void lockout_init(prism_lockout *lo) {
+    if (lo == NULL) {
+        return;
+    }
+    lo->failures = 0;
+    lo->locked_until = 0;
+}
+
+int lockout_locked(prism_lockout *lo, uint32_t now) {
+    if (lo == NULL || lo->locked_until == 0) {
+        return 0;
+    }
+    if (lo->locked_until == UINT32_MAX) {
+        return 1; /* 期限なしロック (seconds == 0 の取り決め) */
+    }
+    if (now < lo->locked_until) {
+        return 1;
+    }
+    /* 期限が過ぎた。失敗回数を数え直す。 */
+    lo->locked_until = 0;
+    lo->failures = 0;
+    return 0;
+}
+
+void lockout_success(prism_lockout *lo) {
+    if (lo == NULL) {
+        return;
+    }
+    lo->failures = 0;
+    lo->locked_until = 0;
+}
+
+int lockout_fail(prism_lockout *lo, uint32_t now, int attempts,
+                 uint32_t seconds) {
+    if (lo == NULL) {
+        return 0;
+    }
+    if (attempts < 1) {
+        attempts = 1;
+    }
+    if (attempts > 10) {
+        attempts = 10;
+    }
+    lo->failures++;
+    if (lo->failures < attempts) {
+        return 0;
+    }
+    if (seconds == 0) {
+        lo->locked_until = UINT32_MAX;
+    } else {
+        lo->locked_until = now + seconds;
+        lo->failures = 0;
+    }
+    return 1;
+}
+
 /* ---- PIN ポリシー ---- */
 
 int sec_pin_policy_ok(const char *pin, int min_len, int require_digit) {

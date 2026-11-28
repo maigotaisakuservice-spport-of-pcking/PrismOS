@@ -1,0 +1,103 @@
+/* PrismOS — GUI セッション (組み込みアプリのプロセス分離)
+ *
+ * 移行済みの組み込みアプリを、デスクトップシェルとは別の
+ * アドレス空間で動かすための層。アプリは互換ゲストと同じ
+ * サンドボックス (リング 3 + 専用 PML4) で実行され、自分の
+ * サーフェス (ゲストに張ったピクセルバッファ) へ描く。
+ * シェルはサーフェスをウィンドウのクライアント領域へ合成
+ * し、入力イベントをメールボックス経由で届ける。
+ *
+ * 実行はターン制: シェルがイベントを 1 つ渡してアプリを
+ * 再開し、アプリは処理と再描画を終えると GUI_WAIT で
+ * yield して止まる。アプリがフォルトすれば例外ハンドラが
+ * セッションだけを終わらせ (COMPAT_KILL_FAULT)、暴走は
+ * ウォッチドッグが止める (COMPAT_KILL_WATCHDOG)。どちらの
+ * 場合もシェルと他のアプリは生き続ける。
+ *
+ * 制約 (正直な範囲): セッションは前景アプリ用で、同時に
+ * 動くのは 1 つだけ (ターンは同期的)。ゲストは yield を
+ * またいでファイルを開いたままにできない (互換層の fd
+ * 状態は実行ごとにリセットされるため)。アプリの状態は
+ * セッションが生きている間は保たれる。
+ */
+#ifndef PRISM_GUISESS_H
+#define PRISM_GUISESS_H
+
+#include <stdint.h>
+
+#include "../shell/compat.h"
+
+/* ターンの結果。 */
+#define GUISESS_YIELDED 0  /* イベント処理済み、休止中 (生存) */
+#define GUISESS_EXITED 1   /* ゲストが exit した (終了済み) */
+#define GUISESS_KILLED 2   /* フォルト/暴走で終了 (終了済み) */
+#define GUISESS_NONE (-1)  /* セッションが無い */
+
+/* 自己テスト用のアプリ ID (24 本の組み込みアプリとは別)。 */
+#define GUISESS_TEST_APP 1000
+
+/* HHDM のずれを覚える (kmain が起動時に呼ぶ)。 */
+void guisess_set_hhdm(uint64_t hhdm_offset);
+
+/* テーマ提供者: デスクトップが現在の色・言語・セル寸法・
+ * マウス位置 (内容相対) を埋める。サーフェス寸法は
+ * セッション側が上書きする。 */
+typedef int (*guisess_theme_fn)(compat_gui_theme *out);
+/* アラーム提供者: デスクトップが保持するアラーム設定の
+ * 読み書き (set=1 で書き込み)。 */
+typedef int (*guisess_alarm_fn)(int set, compat_gui_alarm *a);
+/* タイマー完了通知の予約 (epoch 秒、0 = 解除)。 */
+typedef int (*guisess_timer_watch_fn)(uint64_t deadline_epoch);
+/* 画像描画: BMP をサーフェスへ描く。呼び出し中は描画先が
+ * セッションのサーフェスへ差し替わっているので、提供者は
+ * 内容相対座標で fb 描画関数を使ってよい。 */
+typedef int (*guisess_draw_image_fn)(compat_gui_image *req);
+/* 壁紙設定 (設定の保存までシェル側で行う)。 */
+typedef int (*guisess_wallpaper_fn)(const char *name);
+/* 音声の再生状態 (シェルがデバイスと状態を保持する)。 */
+typedef int (*guisess_audio_fn)(compat_gui_audio *a);
+/* 通知履歴 (シェルが保持する)。 */
+typedef int (*guisess_notif_fn)(compat_gui_notif *n);
+
+typedef struct {
+    guisess_theme_fn theme;
+    guisess_alarm_fn alarm;
+    guisess_timer_watch_fn timer_watch;
+    guisess_draw_image_fn draw_image;
+    guisess_wallpaper_fn set_wallpaper;
+    guisess_audio_fn audio;
+    guisess_notif_fn notif;
+} guisess_hooks;
+
+void guisess_register_hooks(const guisess_hooks *hooks);
+
+/* セッションを用意する (無ければ ELF を載せて作る)。
+ * surf_w/surf_h はサーフェス寸法 (ウィンドウの内容寸法)。
+ * 0 = 成功。失敗したらセッションは作られない。 */
+int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
+                  uint32_t surf_h);
+
+/* セッションが生きているか。 */
+int guisess_alive(int app_id);
+
+/* イベントを 1 つ届けて 1 ターン実行する。戻り値は
+ * GUISESS_*。EXITED/KILLED のときセッションは破棄済み。 */
+int guisess_event(int app_id, const compat_gui_event *ev);
+
+/* サーフェスを現在の描画先の (x, y) へ合成する。 */
+void guisess_composite(int app_id, uint64_t x, uint64_t y);
+
+/* サーフェス寸法が変わっていたら作り直す。作り直したら
+ * 1 (呼び出し側は RESIZE イベントを送ること)。 */
+int guisess_ensure_size(int app_id, uint32_t surf_w, uint32_t surf_h);
+
+/* セッションを破棄する (アプリを閉じるとき)。 */
+void guisess_close(int app_id);
+
+/* 封じ込めの自己テスト: テストゲストを起動し、描画させ、
+ * わざとフォルトさせて、セッションだけが終わることを
+ * 確認する。結果はシリアルへ出す (シェルの `appisol test`
+ * から呼ばれる)。 */
+void guisess_selftest(void);
+
+#endif /* PRISM_GUISESS_H */

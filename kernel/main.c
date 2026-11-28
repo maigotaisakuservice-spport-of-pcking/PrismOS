@@ -30,6 +30,7 @@
 #include "block.h"
 #include "compat_run.h"
 #include "fb.h"
+#include "guisess.h"
 #include "gdt.h"
 #include "heap.h"
 #include "idt.h"
@@ -158,6 +159,7 @@ static void memory_init(void) {
         block_set_hhdm(hhdm_request.response->offset);
         fb_set_hhdm(hhdm_request.response->offset);
         compat_set_hhdm(hhdm_request.response->offset);
+        guisess_set_hhdm(hhdm_request.response->offset);
         heap_init(hhdm_request.response->offset);
         if (heap_is_ready()) {
             serial_write("[boot] heap: ");
