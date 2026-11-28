@@ -13,10 +13,30 @@
  * 入る。元は compat ディレクトリの .s ファイルで、
  * scripts/build-compat-guests.py が shell/sample_compat.h を作る。 */
 #include "sample_bmp.h"
+#include "sample_appguests.h"
 #include "sample_compat.h"
 #include "sample_macho.h"
 #include "sample_pe.h"
 #include "sample_pe2.h"
+#include "sample_guipe.h"
+#include "sample_evilgui.h"
+#include "sample_gui2pe.h"
+#include "sample_evilgui2.h"
+#include "sample_gui3pe.h"
+#include "sample_gui4pe.h"
+#include "sample_evilgui4.h"
+#include "sample_gui5pe.h"
+#include "sample_evilgui5.h"
+#include "sample_gui6pe.h"
+#include "sample_evilgui6.h"
+#include "sample_gui7pe.h"
+#include "sample_evilgui7.h"
+#include "sample_gui8pe.h"
+#include "sample_gui9pe.h"
+#include "sample_gui10pe.h"
+#include "sample_gui11pe.h"
+#include "sample_evilgui8.h"
+#include "sample_evilgui3.h"
 #include "sample_driver.h"
 #include "sample_wav.h"
 #include "sample_video_pv1.h"
@@ -288,10 +308,51 @@ static const struct {
     { "hello-pe.exe", compat_guest_hello_pe, compat_guest_hello_pe_len },
     { "hello2-pe.exe", compat_guest_hello_pe2,
       compat_guest_hello_pe2_len },
+    { "gui-pe.exe", compat_guest_gui_pe, compat_guest_gui_pe_len },
+    { "evilgui-pe.exe", compat_guest_evilgui_pe,
+      compat_guest_evilgui_pe_len },
+    { "gui2-pe.exe", compat_guest_gui2_pe, compat_guest_gui2_pe_len },
+    { "evilgui2-pe.exe", compat_guest_evilgui2_pe,
+      compat_guest_evilgui2_pe_len },
+    { "gui3-pe.exe", compat_guest_gui3_pe, compat_guest_gui3_pe_len },
+    { "evilgui3-pe.exe", compat_guest_evilgui3_pe,
+      compat_guest_evilgui3_pe_len },
+    { "gui4-pe.exe", compat_guest_gui4_pe, compat_guest_gui4_pe_len },
+    { "evilgui4-pe.exe", compat_guest_evilgui4_pe,
+      compat_guest_evilgui4_pe_len },
+    { "gui5-pe.exe", compat_guest_gui5_pe, compat_guest_gui5_pe_len },
+    { "evilgui5-pe.exe", compat_guest_evilgui5_pe,
+      compat_guest_evilgui5_pe_len },
+    { "gui6-pe.exe", compat_guest_gui6_pe, compat_guest_gui6_pe_len },
+    { "evilgui6-pe.exe", compat_guest_evilgui6_pe,
+      compat_guest_evilgui6_pe_len },
+    { "gui7-pe.exe", compat_guest_gui7_pe, compat_guest_gui7_pe_len },
+    { "evilgui7-pe.exe", compat_guest_evilgui7_pe,
+      compat_guest_evilgui7_pe_len },
+    { "gui8-pe.exe", compat_guest_gui8_pe, compat_guest_gui8_pe_len },
+    { "evilgui8-pe.exe", compat_guest_evilgui8_pe,
+      compat_guest_evilgui8_pe_len },
+    { "gui9-pe.exe", compat_guest_gui9_pe, compat_guest_gui9_pe_len },
+    { "gui10-pe.exe", compat_guest_gui10_pe,
+      compat_guest_gui10_pe_len },
+    { "gui11-pe.exe", compat_guest_gui11_pe,
+      compat_guest_gui11_pe_len },
     { "hello.macho", compat_guest_hello_macho,
       compat_guest_hello_macho_len },
     { "Hello.app/Contents/MacOS/Hello", compat_guest_hello_macho,
       compat_guest_hello_macho_len },
+    /* 分離アプリ (GUI セッション用ゲスト)。元は apps/ の
+     * .c ファイルで、scripts/build-app-guests.py が作る。 */
+    { "app-clock.elf", app_guest_clock, app_guest_clock_len },
+    { "app-calendar.elf", app_guest_calendar,
+      app_guest_calendar_len },
+    { "app-paint.elf", app_guest_paint, app_guest_paint_len },
+    { "app-contacts.elf", app_guest_contacts,
+      app_guest_contacts_len },
+    { "app-photos.elf", app_guest_photos, app_guest_photos_len },
+    { "app-music.elf", app_guest_music, app_guest_music_len },
+    { "app-notif.elf", app_guest_notif, app_guest_notif_len },
+    { "app-crash.elf", app_guest_crash, app_guest_crash_len },
 };
 
 void vfs_set_allocator(vfs_alloc_fn alloc, vfs_free_fn free_fn) {

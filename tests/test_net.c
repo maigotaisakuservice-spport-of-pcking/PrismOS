@@ -103,6 +103,27 @@ int main(void) {
     CHECK(net_ipv4_parse(pkt, 28, &proto, &ippl, &ipln, sip, dip) == 0);
     CHECK(proto == 17 && ipln == 8);
     CHECK(sip[3] == 15 && dip[3] == 2);
+    /* F4: total_length がヘッダ長未満なら拒否する (以前は
+     * payload_len が size_t 下溢れして巨大値になった)。 */
+    uint8_t bad[64];
+    memcpy(bad, pkt, 28);
+    net_write16(bad + 2, 0);
+    CHECK(net_ipv4_parse(bad, 28, &proto, &ippl, &ipln, sip, dip) != 0);
+    net_write16(bad + 2, 10);
+    CHECK(net_ipv4_parse(bad, 28, &proto, &ippl, &ipln, sip, dip) != 0);
+    net_write16(bad + 2, 19);
+    CHECK(net_ipv4_parse(bad, 28, &proto, &ippl, &ipln, sip, dip) != 0);
+    /* total_length == ヘッダ長は正常 (ペイロード長 0)。 */
+    net_write16(bad + 2, 20);
+    CHECK(net_ipv4_parse(bad, 28, &proto, &ippl, &ipln, sip, dip) == 0);
+    CHECK(ipln == 0);
+    /* オプション付きヘッダ (IHL 6 = 24 バイト) でも同じ。 */
+    bad[0] = 0x46;
+    net_write16(bad + 2, 20);
+    CHECK(net_ipv4_parse(bad, 28, &proto, &ippl, &ipln, sip, dip) != 0);
+    net_write16(bad + 2, 24);
+    CHECK(net_ipv4_parse(bad, 28, &proto, &ippl, &ipln, sip, dip) == 0);
+    CHECK(ipln == 0);
     uint8_t udp[16];
     const char *hello = "hello";
     net_udp_build(udp, 68, 67, 13, my_ip, gw_ip, (const uint8_t *)hello, 5);

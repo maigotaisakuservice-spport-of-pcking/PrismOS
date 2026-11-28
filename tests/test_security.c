@@ -410,6 +410,46 @@ int main(void) {
         CHECK(s3.lockout_seconds == 60);
     }
 
+    /* ---- ロックアウト状態機械 (F5: 管理者 PIN ゲート) ---- */
+    {
+        prism_lockout lo;
+        lockout_init(&lo);
+        const uint32_t now = 1700000000u;
+        CHECK(lockout_locked(&lo, now) == 0);
+        /* 許容回数 (3) 未満の失敗ではロックしない。 */
+        CHECK(lockout_fail(&lo, now, 3, 300) == 0);
+        CHECK(lockout_fail(&lo, now, 3, 300) == 0);
+        CHECK(lockout_locked(&lo, now) == 0);
+        /* 成功で数え直し。 */
+        lockout_success(&lo);
+        CHECK(lo.failures == 0);
+        CHECK(lockout_fail(&lo, now, 3, 300) == 0);
+        CHECK(lockout_fail(&lo, now, 3, 300) == 0);
+        CHECK(lockout_locked(&lo, now) == 0);
+        /* 3 回目でロックし、期限内はロック中。 */
+        CHECK(lockout_fail(&lo, now, 3, 300) == 1);
+        CHECK(lockout_locked(&lo, now) == 1);
+        CHECK(lockout_locked(&lo, now + 299) == 1);
+        /* 期限が過ぎたら数え直して受け付ける。 */
+        CHECK(lockout_locked(&lo, now + 300) == 0);
+        CHECK(lo.failures == 0);
+        CHECK(lockout_fail(&lo, now + 300, 3, 300) == 0);
+        /* seconds == 0 は「止まる」取り決め: 期限なしロック。 */
+        lockout_init(&lo);
+        CHECK(lockout_fail(&lo, now, 2, 0) == 0);
+        CHECK(lockout_fail(&lo, now, 2, 0) == 1);
+        CHECK(lockout_locked(&lo, now + 100000) == 1);
+        /* attempts の丸め: 0 → 1 (最初の失敗でロック)、
+         * 99 → 10。 */
+        lockout_init(&lo);
+        CHECK(lockout_fail(&lo, now, 0, 300) == 1);
+        lockout_init(&lo);
+        for (int i = 0; i < 9; i++) {
+            CHECK(lockout_fail(&lo, now, 99, 300) == 0);
+        }
+        CHECK(lockout_fail(&lo, now, 99, 300) == 1);
+    }
+
     printf("security tests: %d checks, %d failures\n", checks,
            failures);
     return failures == 0 ? 0 : 1;

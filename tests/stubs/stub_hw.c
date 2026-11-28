@@ -54,6 +54,11 @@ __attribute__((weak)) int keyboard_inject(int c) {
     return 0;
 }
 
+__attribute__((weak)) int keyboard_inject_keyup(int c) {
+    (void)c;
+    return 0;
+}
+
 __attribute__((weak)) void mouse_inject(int dx, int dy, int buttons) {
     (void)dx;
     (void)dy;

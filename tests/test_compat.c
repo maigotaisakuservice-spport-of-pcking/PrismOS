@@ -144,23 +144,230 @@ static int fake_net_close(int handle) {
 }
 
 static const compat_ext_io g_test_ext = {
-    fake_fb_fill,  fake_fb_blit,   fake_fb_text,  fake_fb_flush,
-    fake_net_resolve, fake_net_connect, fake_net_send,
-    fake_net_recv, fake_net_close,
+    .fb_fill = fake_fb_fill,
+    .fb_blit = fake_fb_blit,
+    .fb_text = fake_fb_text,
+    .fb_flush = fake_fb_flush,
+    .net_resolve = fake_net_resolve,
+    .net_connect = fake_net_connect,
+    .net_send = fake_net_send,
+    .net_recv = fake_net_recv,
+    .net_close = fake_net_close,
 };
 
 static const compat_io g_test_io = {
-    test_write_out,
-    test_read_in,
-    test_log_unsupported,
-    &g_test_ext,
+    .write_out = test_write_out,
+    .read_in = test_read_in,
+    .log_unsupported = test_log_unsupported,
+    .ext = &g_test_ext,
 };
 
 static const compat_io g_test_io_noext = {
-    test_write_out,
-    test_read_in,
-    test_log_unsupported,
-    NULL,
+    .write_out = test_write_out,
+    .read_in = test_read_in,
+    .log_unsupported = test_log_unsupported,
+    .ext = NULL,
+};
+
+/* ---- GUI セッション呼び出しの偽フック ---- */
+static int fake_gui_wait_ret;
+static int fake_gui_waits;
+
+static int fake_gui_wait(void) {
+    fake_gui_waits++;
+    return fake_gui_wait_ret;
+}
+
+static int fake_gui_time(compat_gui_time *out) {
+    memset(out, 0, sizeof(*out));
+    out->year = 2026;
+    out->month = 11;
+    out->day = 28;
+    out->hour = 12;
+    out->minute = 34;
+    out->second = 56;
+    out->epoch = 1796000000ULL;
+    return 0;
+}
+
+static int64_t fake_gui_text_aa(uint32_t x, uint32_t y, const char *s,
+                                uint32_t fg, int32_t bg, uint32_t px) {
+    (void)x;
+    (void)y;
+    (void)fg;
+    (void)bg;
+    (void)px;
+    return (int64_t)strlen(s) * 8;
+}
+
+static uint64_t fake_gui_text_aa_w(const char *s, uint32_t px) {
+    return (uint64_t)strlen(s) * (px / 2);
+}
+
+static int fake_gui_theme(compat_gui_theme *out) {
+    memset(out, 0, sizeof(*out));
+    out->accent = 0x4CC2FF;
+    out->text = 0xEBF0FF;
+    out->surf_w = 800;
+    out->surf_h = 600;
+    return 0;
+}
+
+static char fake_gui_logged[160];
+
+static void fake_gui_log(const char *s) {
+    size_t n = strlen(s);
+    if (n >= sizeof(fake_gui_logged)) {
+        n = sizeof(fake_gui_logged) - 1;
+    }
+    memcpy(fake_gui_logged, s, n);
+    fake_gui_logged[n] = '\0';
+}
+
+static compat_gui_alarm fake_gui_alarm_state;
+
+static int fake_gui_alarm(int set, compat_gui_alarm *a) {
+    if (set) {
+        fake_gui_alarm_state = *a;
+    } else {
+        *a = fake_gui_alarm_state;
+    }
+    return 0;
+}
+
+static uint64_t fake_gui_watch;
+
+static int fake_gui_timer_watch(uint64_t deadline) {
+    fake_gui_watch = deadline;
+    return 0;
+}
+
+static char fake_gui_file_name[32];
+static size_t fake_gui_file_len;
+
+static int fake_gui_file_write(const char *name, const uint8_t *data,
+                               size_t len) {
+    (void)data;
+    size_t n = strlen(name);
+    if (n >= sizeof(fake_gui_file_name)) {
+        n = sizeof(fake_gui_file_name) - 1;
+    }
+    memcpy(fake_gui_file_name, name, n);
+    fake_gui_file_name[n] = '\0';
+    fake_gui_file_len = len;
+    return 0;
+}
+
+static int fake_gui_file_list(compat_gui_file_ent *ent) {
+    if (strcmp(ent->suffix, ".wav") == 0 && ent->index == 0) {
+        memcpy(ent->name, "melody.wav", 11);
+        ent->size = 1234;
+        return 0;
+    }
+    return -1;
+}
+
+static long fake_gui_file_read(const char *name, uint8_t *buf,
+                               size_t cap) {
+    (void)name;
+    const char *body = "Ada\t1234\n";
+    size_t n = strlen(body);
+    if (n > cap) {
+        n = cap;
+    }
+    memcpy(buf, body, n);
+    return (long)n;
+}
+
+static compat_gui_image fake_gui_image_last;
+
+static int fake_gui_draw_image(compat_gui_image *req) {
+    fake_gui_image_last = *req;
+    req->img_w = 640;
+    req->img_h = 480;
+    return 0;
+}
+
+static char fake_gui_wallpaper_name[64];
+
+static int fake_gui_set_wallpaper(const char *name) {
+    size_t n = strlen(name);
+    if (n >= sizeof(fake_gui_wallpaper_name)) {
+        n = sizeof(fake_gui_wallpaper_name) - 1;
+    }
+    memcpy(fake_gui_wallpaper_name, name, n);
+    fake_gui_wallpaper_name[n] = '\0';
+    return 0;
+}
+
+static compat_gui_audio fake_gui_audio_last;
+
+static int fake_gui_audio(compat_gui_audio *a) {
+    fake_gui_audio_last = *a;
+    a->play_state = 1;
+    a->state = 0;
+    a->has_device = 1;
+    a->checked = 1;
+    a->volume = 80;
+    a->rate = 22050;
+    a->total = 44100;
+    a->played = 100;
+    memcpy(a->track, "melody.wav", 11);
+    return 0;
+}
+
+static int fake_gui_notif_cleared;
+
+static int fake_gui_notif(compat_gui_notif *n) {
+    if (n->op == COMPAT_GUI_NOTIF_CLEAR) {
+        fake_gui_notif_cleared = 1;
+    }
+    n->count = 2;
+    if (n->op == COMPAT_GUI_NOTIF_GET) {
+        memcpy(n->time, "09:41", 6);
+        memcpy(n->text, "Wallpaper set", 14);
+    }
+    return 0;
+}
+
+static const compat_gui_io g_test_gui = {
+    .wait_event = fake_gui_wait,
+    .time = fake_gui_time,
+    .text_aa = fake_gui_text_aa,
+    .text_aa_width = fake_gui_text_aa_w,
+    .theme = fake_gui_theme,
+    .log = fake_gui_log,
+    .alarm = fake_gui_alarm,
+    .timer_watch = fake_gui_timer_watch,
+    .file_write = fake_gui_file_write,
+    .file_list = fake_gui_file_list,
+    .file_read = fake_gui_file_read,
+    .draw_image = fake_gui_draw_image,
+    .set_wallpaper = fake_gui_set_wallpaper,
+    .audio = fake_gui_audio,
+    .notif = fake_gui_notif,
+};
+
+static const compat_ext_io g_test_ext_sess = {
+    .fb_fill = fake_fb_fill,
+    .fb_blit = fake_fb_blit,
+    .fb_text = fake_fb_text,
+    .fb_flush = fake_fb_flush,
+    .net_resolve = fake_net_resolve,
+    .net_connect = fake_net_connect,
+    .net_send = fake_net_send,
+    .net_recv = fake_net_recv,
+    .net_close = fake_net_close,
+    .fb_w = 800,
+    .fb_h = 600,
+};
+
+static const compat_io g_test_io_gui = {
+    .write_out = test_write_out,
+    .read_in = test_read_in,
+    .log_unsupported = test_log_unsupported,
+    .ext = &g_test_ext_sess,
+    .gui = &g_test_gui,
 };
 
 static compat_regs make_regs(uint64_t nr, uint64_t a0, uint64_t a1,
@@ -376,7 +583,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 55, "55 built-in files");
+    check(vfs_file_count() == 82, "82 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -674,6 +881,287 @@ int main(void) {
         r = make_regs5(COMPAT_SYS_FB_FILL, 0, 0, 10, 10, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
               "fb_fill without ext is ENOSYS");
+        compat_set_context(&g_test_io, &img, malloc, free);
+
+        /* GUI セッション呼び出し: gui フックが無い文脈では
+         * ENOSYS (分離アプリでないゲストには使わせない)。 */
+        r = make_regs(COMPAT_SYS_GUI_WAIT, 0, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_wait without gui io is ENOSYS");
+        r = make_regs(COMPAT_SYS_GUI_TIME, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_time without gui io is ENOSYS");
+        r = make_regs(COMPAT_SYS_GUI_THEME, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_theme without gui io is ENOSYS");
+
+        /* gui フックがある文脈では各呼び出しが届く。 */
+        compat_set_context(&g_test_io_gui, &img, malloc, free);
+
+        /* fb_info はセッションのサーフェス寸法を返す。 */
+        r = make_regs(COMPAT_SYS_FB_INFO, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "fb_info in a session returns 0");
+        check(*(uint32_t *)(stack + 512) == 800 &&
+                  *(uint32_t *)(stack + 516) == 600,
+              "fb_info reports the session surface 800x600");
+
+        /* gui_time: フックの時刻がそのまま入る。 */
+        memset(stack + 512, 0, 64);
+        r = make_regs(COMPAT_SYS_GUI_TIME, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_time returns 0");
+        {
+            compat_gui_time *t =
+                (compat_gui_time *)(stack + 512);
+            check(t->year == 2026 && t->month == 11 &&
+                      t->day == 28 && t->hour == 12 &&
+                      t->minute == 34 && t->second == 56 &&
+                      t->epoch == 1796000000ULL,
+                  "gui_time delivers the hook's time");
+        }
+        /* 範囲外ポインタは EFAULT。 */
+        r = make_regs(COMPAT_SYS_GUI_TIME, 0x1234, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_time with a bad pointer is EFAULT");
+
+        /* gui_theme: フックのテーマがそのまま入る。 */
+        memset(stack + 512, 0, sizeof(compat_gui_theme));
+        r = make_regs(COMPAT_SYS_GUI_THEME, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_theme returns 0");
+        {
+            compat_gui_theme *th =
+                (compat_gui_theme *)(stack + 512);
+            check(th->accent == 0x4CC2FF && th->surf_w == 800 &&
+                      th->surf_h == 600,
+                  "gui_theme delivers the hook's theme");
+        }
+
+        /* gui_wait: イベントありなら 1、無ければ 0 を返し
+         * yield 合図が立つ (ゲストの文脈保存はゲート側)。 */
+        fake_gui_wait_ret = 1;
+        gui_yield_pending = 0;
+        r = make_regs(COMPAT_SYS_GUI_WAIT, 0, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 1,
+              "gui_wait with an event returns 1");
+        check(gui_yield_pending == 0,
+              "gui_wait with an event does not yield");
+        fake_gui_wait_ret = 0;
+        r = make_regs(COMPAT_SYS_GUI_WAIT, 0, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_wait without an event returns 0");
+        check(gui_yield_pending == 1,
+              "gui_wait without an event sets the yield flag");
+        gui_yield_pending = 0;
+
+        /* gui_text_aa_w: フックの幅が返る。 */
+        memcpy(stack + 512, "hello", 6);
+        r = make_regs(COMPAT_SYS_GUI_TEXT_AA_W,
+                      (uint64_t)(stack + 512), 0, 0);
+        r.r9 = 16;
+        check(compat_syscall_dispatch_c(&r) == 40,
+              "gui_text_aa_w returns the hook's width");
+
+        /* gui_log: 文字列がフックへ届く。 */
+        fake_gui_logged[0] = '\0';
+        memcpy(stack + 512, "guest says hi", 14);
+        r = make_regs(COMPAT_SYS_GUI_LOG, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_log returns 0");
+        check(strcmp(fake_gui_logged, "guest says hi") == 0,
+              "gui_log delivered the string");
+
+        /* gui_alarm: 書き込み → 読み戻しが一致する。 */
+        {
+            compat_gui_alarm *a =
+                (compat_gui_alarm *)(stack + 512);
+            a->hour = 7;
+            a->minute = 30;
+            a->on = 1;
+        }
+        r = make_regs(COMPAT_SYS_GUI_ALARM, (uint64_t)(stack + 512),
+                      1, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_alarm set returns 0");
+        memset(stack + 512, 0, sizeof(compat_gui_alarm));
+        r = make_regs(COMPAT_SYS_GUI_ALARM, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_alarm get returns 0");
+        {
+            compat_gui_alarm *a =
+                (compat_gui_alarm *)(stack + 512);
+            check(a->hour == 7 && a->minute == 30 && a->on == 1,
+                  "gui_alarm round-trips through the hook");
+        }
+
+        /* gui_timer_watch: 期限がフックへ届く。 */
+        r = make_regs(COMPAT_SYS_GUI_TIMER_WATCH, 1796003600ULL,
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_timer_watch returns 0");
+        check(fake_gui_watch == 1796003600ULL,
+              "gui_timer_watch delivered the deadline");
+
+        /* gui_file_write: 名前と長さがフックへ届く。 */
+        memcpy(stack + 128, "paint.bmp", 10);
+        memcpy(stack + 512, "BMdata", 6);
+        r = make_regs(COMPAT_SYS_GUI_FILE_WRITE,
+                      (uint64_t)(stack + 128),
+                      (uint64_t)(stack + 512), 6);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_file_write returns 0");
+        check(strcmp(fake_gui_file_name, "paint.bmp") == 0 &&
+                  fake_gui_file_len == 6,
+              "gui_file_write delivered name and length");
+        /* 上限超えは EINVAL。 */
+        r = make_regs(COMPAT_SYS_GUI_FILE_WRITE,
+                      (uint64_t)(stack + 128),
+                      (uint64_t)(stack + 512),
+                      COMPAT_GUI_FILE_MAX + 1);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_file_write over the cap is EINVAL");
+
+        /* gui_file_list: フックが見つけた項目が戻る。 */
+        {
+            compat_gui_file_ent *e =
+                (compat_gui_file_ent *)(stack + 512);
+            memset(e, 0, sizeof(*e));
+            memcpy(e->suffix, ".wav", 5);
+            e->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_FILE_LIST,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_file_list hit returns 0");
+        {
+            compat_gui_file_ent *e =
+                (compat_gui_file_ent *)(stack + 512);
+            check(strcmp(e->name, "melody.wav") == 0 &&
+                      e->size == 1234,
+                  "gui_file_list delivered name and size");
+            e->index = 9;
+        }
+        r = make_regs(COMPAT_SYS_GUI_FILE_LIST,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOENT,
+              "gui_file_list miss is ENOENT");
+
+        /* gui_file_read: 中身がゲストへ届く。上限超えは EINVAL。 */
+        memcpy(stack + 128, "contacts.txt", 13);
+        r = make_regs(COMPAT_SYS_GUI_FILE_READ,
+                      (uint64_t)(stack + 128),
+                      (uint64_t)(stack + 512), 64);
+        check(compat_syscall_dispatch_c(&r) == 9,
+              "gui_file_read returns the length");
+        check(memcmp(stack + 512, "Ada\t1234\n", 9) == 0,
+              "gui_file_read delivered the bytes");
+        r = make_regs(COMPAT_SYS_GUI_FILE_READ,
+                      (uint64_t)(stack + 128),
+                      (uint64_t)(stack + 512),
+                      COMPAT_GUI_FILE_MAX + 1);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_file_read over the cap is EINVAL");
+
+        /* gui_draw_image: 寸法だけが書き戻る。rot 不正は EINVAL。 */
+        {
+            compat_gui_image *im =
+                (compat_gui_image *)(stack + 512);
+            memset(im, 0, sizeof(*im));
+            memcpy(im->name, "prism.bmp", 10);
+            im->dw = 96;
+            im->dh = 72;
+            im->sw = 800;
+            im->sh = 600;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DRAW_IMAGE,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_draw_image returns 0");
+        {
+            compat_gui_image *im =
+                (compat_gui_image *)(stack + 512);
+            check(im->img_w == 640 && im->img_h == 480 &&
+                      fake_gui_image_last.dw == 96 &&
+                      fake_gui_image_last.sw == 800,
+                  "gui_draw_image wrote back only the size");
+            im->rot = 4;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DRAW_IMAGE,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_draw_image with rot 4 is EINVAL");
+
+        /* gui_set_wallpaper: 名前がフックへ届く。 */
+        fake_gui_wallpaper_name[0] = '\0';
+        memcpy(stack + 128, "prism.bmp", 10);
+        r = make_regs(COMPAT_SYS_GUI_SET_WALLPAPER,
+                      (uint64_t)(stack + 128), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_set_wallpaper returns 0");
+        check(strcmp(fake_gui_wallpaper_name, "prism.bmp") == 0,
+              "gui_set_wallpaper delivered the name");
+
+        /* gui_audio: 状態が書き戻る。op 不正は EINVAL。 */
+        {
+            compat_gui_audio *a =
+                (compat_gui_audio *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_AUDIO_PLAY;
+            memcpy(a->name, "melody.wav", 11);
+        }
+        r = make_regs(COMPAT_SYS_GUI_AUDIO, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_audio returns 0");
+        {
+            compat_gui_audio *a =
+                (compat_gui_audio *)(stack + 512);
+            check(a->play_state == 1 && a->volume == 80 &&
+                      a->total == 44100 && a->played == 100 &&
+                      strcmp(a->track, "melody.wav") == 0 &&
+                      fake_gui_audio_last.op ==
+                          COMPAT_GUI_AUDIO_PLAY,
+                  "gui_audio round-trips the state");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_AUDIO, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_audio with a bad op is EINVAL");
+
+        /* gui_notif: 件数と 1 件が書き戻る。op 不正は EINVAL。 */
+        {
+            compat_gui_notif *n =
+                (compat_gui_notif *)(stack + 512);
+            memset(n, 0, sizeof(*n));
+            n->op = COMPAT_GUI_NOTIF_GET;
+            n->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_NOTIF, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_notif get returns 0");
+        {
+            compat_gui_notif *n =
+                (compat_gui_notif *)(stack + 512);
+            check(n->count == 2 && strcmp(n->time, "09:41") == 0 &&
+                      strcmp(n->text, "Wallpaper set") == 0,
+                  "gui_notif round-trips an entry");
+            n->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_NOTIF, (uint64_t)(stack + 512),
+                      0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_notif with a bad op is EINVAL");
+
         compat_set_context(&g_test_io, &img, malloc, free);
 
         /* 未対応の呼び出し: -38 を返し、ログに残る。 */
