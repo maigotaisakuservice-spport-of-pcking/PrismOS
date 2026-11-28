@@ -1,0 +1,285 @@
+/* PrismOS — 分離アプリ用ライブラリの実装 (ゲスト側)。 */
+#include "guilib.h"
+
+gui_theme g_theme;
+
+/* 引数は rdi/rsi/rdx/r10/r8/r9 の順 (呼び出し規約の
+ * 位置が固定でなければならないので、レジスタ指定付き
+ * 変数で組み立てる)。 */
+static long gui_call(long nr, uint64_t a, uint64_t b, uint64_t c,
+                     uint64_t d, uint64_t e, uint64_t f) {
+    long ret;
+    register uint64_t r10 __asm__("r10") = d;
+    register uint64_t r8 __asm__("r8") = e;
+    register uint64_t r9 __asm__("r9") = f;
+    __asm__ volatile("int $0x80"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a), "S"(b), "d"(c), "r"(r10),
+                       "r"(r8), "r"(r9)
+                     : "rcx", "r11", "memory");
+    return ret;
+}
+
+void gui_exit(int code) {
+    gui_call(SYS_EXIT, (uint64_t)code, 0, 0, 0, 0, 0);
+    for (;;) {
+        __asm__ volatile("hlt");
+    }
+}
+
+void gui_wait_event(gui_event *ev) {
+    gui_call(SYS_GUI_WAIT, 0, 0, 0, 0, 0, 0);
+    const volatile gui_event *mb =
+        (const volatile gui_event *)(uintptr_t)GUI_MAILBOX_VA;
+    ev->type = mb->type;
+    ev->code = mb->code;
+    ev->x = mb->x;
+    ev->y = mb->y;
+    ev->w = mb->w;
+    ev->h = mb->h;
+}
+
+void gui_now(gui_time *t) {
+    if (gui_call(SYS_GUI_TIME, (uint64_t)(uintptr_t)t, 0, 0, 0, 0,
+                 0) != 0) {
+        g_memset(t, 0, sizeof(*t));
+    }
+}
+
+void gui_theme_refresh(void) {
+    gui_call(SYS_GUI_THEME, (uint64_t)(uintptr_t)&g_theme, 0, 0, 0,
+             0, 0);
+}
+
+void gui_log(const char *s) {
+    gui_call(SYS_GUI_LOG, (uint64_t)(uintptr_t)s, 0, 0, 0, 0, 0);
+}
+
+void gui_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+              uint32_t rgb) {
+    gui_call(SYS_FB_FILL, x, y, w, h, rgb, 0);
+}
+
+void gui_fill_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                    uint32_t r, uint32_t rgb) {
+    gui_call(SYS_GUI_FILL_ROUND, x, y, w, h, r, rgb);
+}
+
+void gui_stroke_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                      uint32_t r, uint32_t rgb) {
+    gui_call(SYS_GUI_STROKE_ROUND, x, y, w, h, r, rgb);
+}
+
+uint32_t gui_text_aa(uint32_t x, uint32_t y, const char *s,
+                     uint32_t fg, int32_t bg, uint32_t px) {
+    long w = gui_call(SYS_GUI_TEXT_AA, x, y,
+                      (uint64_t)(uintptr_t)s, fg,
+                      (uint64_t)(int64_t)bg, px);
+    return w < 0 ? 0 : (uint32_t)w;
+}
+
+uint32_t gui_text_aa_w(const char *s, uint32_t px) {
+    long w = gui_call(SYS_GUI_TEXT_AA_W,
+                      (uint64_t)(uintptr_t)s, 0, 0, 0, 0, px);
+    return w < 0 ? 0 : (uint32_t)w;
+}
+
+uint32_t gui_text_small(uint32_t x, uint32_t y, const char *s,
+                        uint32_t fg, int32_t bg) {
+    return gui_text_aa(x, y, s, fg, bg, g_theme.aa_body_px);
+}
+
+void gui_clear(uint32_t rgb) {
+    gui_fill(0, 0, g_theme.surf_w, g_theme.surf_h, rgb);
+}
+
+int gui_hover(int x, int y, int w, int h) {
+    return g_theme.mouse_x >= x && g_theme.mouse_x < x + w &&
+           g_theme.mouse_y >= y && g_theme.mouse_y < y + h;
+}
+
+int gui_file_write(const char *name, const void *data, size_t len) {
+    return gui_call(SYS_GUI_FILE_WRITE, (uint64_t)(uintptr_t)name,
+                    (uint64_t)(uintptr_t)data, len, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_alarm_get(gui_alarm *a) {
+    return gui_call(SYS_GUI_ALARM, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_alarm_set(const gui_alarm *a) {
+    return gui_call(SYS_GUI_ALARM, (uint64_t)(uintptr_t)a, 1, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_timer_watch(uint64_t deadline_epoch) {
+    return gui_call(SYS_GUI_TIMER_WATCH, deadline_epoch, 0, 0, 0, 0,
+                    0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_file_list(const char *suffix, uint32_t index,
+                  gui_file_ent *out) {
+    g_memset(out, 0, sizeof(*out));
+    size_t p = 0;
+    while (suffix[p] != '\0' && p + 1 < sizeof(out->suffix)) {
+        out->suffix[p] = suffix[p];
+        p++;
+    }
+    out->suffix[p] = '\0';
+    out->index = index;
+    return gui_call(SYS_GUI_FILE_LIST, (uint64_t)(uintptr_t)out, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+long gui_file_read(const char *name, void *buf, size_t cap) {
+    return gui_call(SYS_GUI_FILE_READ, (uint64_t)(uintptr_t)name,
+                    (uint64_t)(uintptr_t)buf, cap, 0, 0, 0);
+}
+
+int gui_draw_image(gui_image *req) {
+    return gui_call(SYS_GUI_DRAW_IMAGE, (uint64_t)(uintptr_t)req, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_set_wallpaper(const char *name) {
+    return gui_call(SYS_GUI_SET_WALLPAPER,
+                    (uint64_t)(uintptr_t)name, 0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_audio(gui_audio_io *a) {
+    return gui_call(SYS_GUI_AUDIO, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_notif(gui_notif_io *n) {
+    return gui_call(SYS_GUI_NOTIF, (uint64_t)(uintptr_t)n, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+/* ---- 小物 ---- */
+
+size_t g_strlen(const char *s) {
+    size_t n = 0;
+    while (s[n] != '\0') {
+        n++;
+    }
+    return n;
+}
+
+void g_strcpy(char *dst, const char *src) {
+    while (*src != '\0') {
+        *dst++ = *src++;
+    }
+    *dst = '\0';
+}
+
+char *g_strcat(char *dst, const char *src) {
+    char *p = dst + g_strlen(dst);
+    g_strcpy(p, src);
+    return dst;
+}
+
+char *g_append_u32(char *dst, uint32_t v) {
+    char rev[10];
+    int n = 0;
+    if (v == 0) {
+        rev[n++] = '0';
+    }
+    while (v > 0) {
+        rev[n++] = (char)('0' + (v % 10));
+        v /= 10;
+    }
+    while (n > 0) {
+        *dst++ = rev[--n];
+    }
+    *dst = '\0';
+    return dst;
+}
+
+char *g_append_2digit(char *dst, uint32_t v) {
+    dst[0] = (char)('0' + (v / 10) % 10);
+    dst[1] = (char)('0' + v % 10);
+    dst[2] = '\0';
+    return dst + 2;
+}
+
+int g_weekday(int year, int month, int day) {
+    /* Zeller (kernel/rtc.c と同じ)。0 = 日曜。 */
+    int y = year;
+    int m = month;
+    if (m < 3) {
+        m += 12;
+        y -= 1;
+    }
+    int k = y % 100;
+    int j = y / 100;
+    int h = (day + (13 * (m + 1)) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
+    return (h + 6) % 7;
+}
+
+int g_days_in_month(int year, int month) {
+    static const int days[12] = {31, 28, 31, 30, 31, 30,
+                                 31, 31, 30, 31, 30, 31};
+    if (month < 1 || month > 12) {
+        return 30;
+    }
+    if (month == 2) {
+        int leap = (year % 4 == 0 && year % 100 != 0) ||
+                   (year % 400 == 0);
+        return leap ? 29 : 28;
+    }
+    return days[month - 1];
+}
+
+void *g_memset(void *dst, int v, size_t n) {
+    uint8_t *p = (uint8_t *)dst;
+    for (size_t i = 0; i < n; i++) {
+        p[i] = (uint8_t)v;
+    }
+    return dst;
+}
+
+void *g_memcpy(void *dst, const void *src, size_t n) {
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    for (size_t i = 0; i < n; i++) {
+        d[i] = s[i];
+    }
+    return dst;
+}
+
+/* libc 名の別名 (コンパイラが自動で呼ぶことがある)。 */
+void *memset(void *dst, int v, size_t n) {
+    return g_memset(dst, v, n);
+}
+void *memcpy(void *dst, const void *src, size_t n) {
+    return g_memcpy(dst, src, n);
+}
+size_t strlen(const char *s) {
+    return g_strlen(s);
+}
+
+/* 入口: スタックの argc/argv は使わない。 */
+__attribute__((used)) void _start(void) {
+    app_main();
+    gui_exit(0);
+}

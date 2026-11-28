@@ -87,6 +87,7 @@ KERNEL_C_SRCS := kernel/main.c kernel/serial.c kernel/string.c \
                  kernel/security.c kernel/entropy_hw.c \
                  shell/compat.c shell/pe.c shell/macho.c \
                  kernel/compat_run.c \
+                 kernel/guisess.c \
                  kernel/gdt.c kernel/sandbox.c \
                  shell/sha3.c shell/mlkem.c shell/mldsa.c \
                  kernel/ahci.c kernel/virtio_blk.c kernel/virtio_net.c kernel/nvme.c kernel/block.c kernel/smp.c kernel/acpi.c kernel/hda.c kernel/hda_cap.c kernel/sdhci.c kernel/vinput.c kernel/vbe.c kernel/virtio_gpu.c \
@@ -106,7 +107,7 @@ KERNEL_OBJS   := $(KERNEL_C_SRCS:%.c=$(BUILD)/obj/%.o) \
                  $(BUILD)/obj/kernel/wallpaper-img.o \
                  $(BUILD)/obj/kernel/logo-img.o
 
-.PHONY: all kernel iso test clock-test ping-test run boot-test boot-test-kbd desktop-test virtio-gpu-test settings-gui-test wallpaper-test power-menu-test install-test installer-test login-test fde-test crypto-test net-test nvme-test boot-anim-test smp-test hda-test hda-cap-test sdhci-test tablet-test res-test hub-test music-test video-audio-test recovery-test update-test kernel-update-test mail-test security-test compat-test compat-guests driver-test diskfs-test screenshot-test soak-test disk disk-boot-test live-usb live-usb-test vm-image vm-test kernel32 iso32 boot32-test arm-disk-test arm-users-test arm-net-test dualboot-disk dualboot-test dualboot-iso arm-check arm-kernel arm-boot-test store-test serve-test serve2-test xhci-test tcp6-test arm-totp-test net32-test gui32-test appguard-test users-rewrap-test dock-drop-test admin-destructive-test s3-mouse-test pe-guest check-asm clean distclean limine files-gui-test ime-apps-test undo-test notif-test settings-mouse-test widgets-test admin-gui-test apps-mgmt-test drag-test
+.PHONY: all kernel iso test clock-test ping-test run boot-test boot-test-kbd desktop-test virtio-gpu-test settings-gui-test wallpaper-test power-menu-test install-test installer-test login-test fde-test crypto-test net-test nvme-test boot-anim-test smp-test hda-test hda-cap-test sdhci-test tablet-test res-test hub-test music-test video-audio-test recovery-test update-test kernel-update-test mail-test security-test compat-test compat-guests driver-test diskfs-test screenshot-test soak-test disk disk-boot-test live-usb live-usb-test vm-image vm-test kernel32 iso32 boot32-test arm-disk-test arm-users-test arm-net-test dualboot-disk dualboot-test dualboot-iso arm-check arm-kernel arm-boot-test store-test serve-test serve2-test xhci-test tcp6-test arm-totp-test net32-test gui32-test appguard-test users-rewrap-test dock-drop-test admin-destructive-test s3-mouse-test pe-guest check-asm clean distclean limine files-gui-test ime-apps-test undo-test notif-test settings-mouse-test widgets-test admin-gui-test apps-mgmt-test drag-test appisolation-test
 
 all: $(ISO)
 
@@ -772,6 +773,9 @@ tcp6-test: $(ISO)
 appguard-test: $(ISO)
 > python3 scripts/appguard-test.py
 
+appisolation-test: $(ISO)
+> python3 scripts/appisolation-test.py
+
 users-rewrap-test: $(ISO)
 > python3 scripts/users-rewrap-test.py
 
@@ -827,6 +831,13 @@ compat-guests:
 
 pe-guest:
 > python3 scripts/build-pe-guest.py
+> python3 scripts/build-pe2-guest.py
+> python3 scripts/build-guipe-guest.py
+> python3 scripts/build-evilgui-guest.py
+> python3 scripts/build-gui2pe-guest.py
+> python3 scripts/build-evilgui2-guest.py
+> python3 scripts/build-gui3pe-guest.py
+> python3 scripts/build-evilgui3-guest.py
 
 install-test: $(ISO)
 > python3 scripts/install-test.py

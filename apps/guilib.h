@@ -1,0 +1,99 @@
+/* PrismOS — 分離アプリ用ライブラリ (ゲスト側)
+ *
+ * syscall ラッパと、デスクトップと同じ見た目を出すための
+ * 小さな描画ヘルパ。アプリは app_main() を実装し、この
+ * ライブラリの _start から呼ばれる。イベントループは
+ *   for (;;) { gui_wait_event(&ev); ...処理と描画... }
+ * の形にする (wait が戻るたびに 1 イベント)。
+ */
+#ifndef PRISM_GUILIB_H
+#define PRISM_GUILIB_H
+
+#include "guiabi.h"
+
+/* アプリ本体 (各アプリが実装する)。 */
+void app_main(void);
+
+/* 終了 (シェルがアプリを閉じる)。戻らない。 */
+void gui_exit(int code);
+
+/* イベントを 1 つ受け取る。イベントが無ければカーネル側で
+ * yield し、次のイベントで再開してから戻る。受け取った
+ * イベントはメールボックスから *ev へ写す。 */
+void gui_wait_event(gui_event *ev);
+
+/* 現在時刻 (RTC)。失敗したら 0 で埋める。 */
+void gui_now(gui_time *t);
+
+/* テーマと寸法を取り直す (描画の前に呼ぶ)。 */
+void gui_theme_refresh(void);
+/* 直近に取得したテーマ。 */
+extern gui_theme g_theme;
+/* 言語: 0 = 英語、1 = 日本語。 */
+#define LANG_JA (g_theme.language != 0)
+#define L(en, ja) (LANG_JA ? (ja) : (en))
+
+/* シリアルログ (シェル側で [app] 付きで出る)。 */
+void gui_log(const char *s);
+
+/* ---- 描画 (座標はサーフェス = 内容相対) ---- */
+void gui_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+              uint32_t rgb);
+void gui_fill_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                    uint32_t r, uint32_t rgb);
+void gui_stroke_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                      uint32_t r, uint32_t rgb);
+/* AA テキスト (y は上端)。戻り値は描画幅。bg = -1 で透明。 */
+uint32_t gui_text_aa(uint32_t x, uint32_t y, const char *s,
+                     uint32_t fg, int32_t bg, uint32_t px);
+uint32_t gui_text_aa_w(const char *s, uint32_t px);
+/* デスクトップの draw_text_small と同じ (本文 AA サイズ)。 */
+uint32_t gui_text_small(uint32_t x, uint32_t y, const char *s,
+                        uint32_t fg, int32_t bg);
+/* サーフェス全体を 1 色で塗る。 */
+void gui_clear(uint32_t rgb);
+
+/* ホバー判定 (テーマ取得時点のマウス位置)。 */
+int gui_hover(int x, int y, int w, int h);
+
+/* ---- ファイル ---- */
+/* ファイルへ書き出す (保護ファイル不可)。0 = 成功。 */
+int gui_file_write(const char *name, const void *data, size_t len);
+/* suffix に一致する index 番目のファイルを得る。
+ * 0 = 見つかった、-1 = もう無い/失敗。 */
+int gui_file_list(const char *suffix, uint32_t index,
+                  gui_file_ent *out);
+/* ファイルの中身を読む。戻り値は読んだ長さ (cap より
+ * 大きいファイルは cap まで)。失敗は負。 */
+long gui_file_read(const char *name, void *buf, size_t cap);
+
+/* ---- 画像・壁紙 (シェル側で解釈・保存する) ---- */
+/* BMP をサーフェスへ描く。0 = 成功。 */
+int gui_draw_image(gui_image *req);
+/* 画像を壁紙にする。0 = 成功、-1 = 24bit BMP でない。 */
+int gui_set_wallpaper(const char *name);
+
+/* ---- 音声・通知 (状態はシェル保持) ---- */
+/* 音声の操作と状態取得。0 = 成功。 */
+int gui_audio(gui_audio_io *a);
+/* 通知履歴の取得と消去。0 = 成功。 */
+int gui_notif(gui_notif_io *n);
+
+/* ---- 時計サービス (シェル保持) ---- */
+int gui_alarm_get(gui_alarm *a);
+int gui_alarm_set(const gui_alarm *a);
+int gui_timer_watch(uint64_t deadline_epoch);
+
+/* ---- 小物 ---- */
+size_t g_strlen(const char *s);
+void g_strcpy(char *dst, const char *src);
+char *g_strcat(char *dst, const char *src);
+/* 10 進で dst へ追加し、書き込み位置を返す。 */
+char *g_append_u32(char *dst, uint32_t v);
+char *g_append_2digit(char *dst, uint32_t v); /* ゼロ埋め 2 桁 */
+int g_weekday(int year, int month, int day);  /* 0 = 日曜 */
+int g_days_in_month(int year, int month);
+void *g_memset(void *dst, int v, size_t n);
+void *g_memcpy(void *dst, const void *src, size_t n);
+
+#endif /* PRISM_GUILIB_H */

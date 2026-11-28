@@ -56,6 +56,8 @@ compat_syscall_gate:
     mov %rbx, %rsp
     cmp $0, compat_exit_pending(%rip)
     jne .Lexit
+    cmpl $0, gui_yield_pending(%rip)
+    jne .Lyield
     mov %rax, (%rsp)        /* 戻り値を保存した rax に書く */
     pop %rax
     pop %rcx
@@ -76,6 +78,78 @@ compat_syscall_gate:
 .Lexit:
     mov compat_exit_code(%rip), %eax
     jmp .Lreturn
+
+/* 分離アプリの yield: ゲストの文脈 (汎用レジスタ 15 本 +
+ * iret フレーム 5 ワード = 20 ワード) を gui_saved_frame へ
+ * 保存し、COMPAT_YIELD を返してランナーへ戻る。ゲストは
+ * gui_resume_entry でこの文脈から再開できる。 */
+.Lyield:
+    lea gui_saved_frame(%rip), %rcx
+    xor %rdx, %rdx
+.Lyield_copy:
+    mov (%rbx,%rdx,8), %rax
+    mov %rax, (%rcx,%rdx,8)
+    inc %rdx
+    cmp $20, %rdx
+    jne .Lyield_copy
+    movl $0, gui_yield_pending(%rip)
+    mov $-2001, %eax        /* COMPAT_YIELD */
+    jmp .Lreturn
+
+/* void gui_resume_entry(const uint64_t *frame);
+ * compat_call_entry と同じ保存/CR3 切替を行い、frame の
+ * 20 ワード (ゲストの汎用レジスタ + iret フレーム) を
+ * 復元して iretq でゲストへ戻る。ゲスト側の終了は
+ * .Lreturn / compat_guest_bail 経由でここへ返る。 */
+    .globl gui_resume_entry
+gui_resume_entry:
+    push %rbx
+    push %rbp
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, compat_saved_rsp(%rip)
+    mov %cr3, %rax
+    mov %rax, compat_saved_cr3(%rip)
+    mov compat_guest_cr3(%rip), %rax
+    mov %rax, %cr3
+    push 152(%rdi)          /* SS */
+    push 144(%rdi)          /* ゲスト RSP */
+    push 136(%rdi)          /* RFLAGS */
+    push 128(%rdi)          /* CS */
+    push 120(%rdi)          /* RIP */
+    push 112(%rdi)          /* r15 */
+    push 104(%rdi)          /* r14 */
+    push 96(%rdi)           /* r13 */
+    push 88(%rdi)           /* r12 */
+    push 80(%rdi)           /* r11 */
+    push 72(%rdi)           /* r10 */
+    push 64(%rdi)           /* r9 */
+    push 56(%rdi)           /* r8 */
+    push 48(%rdi)           /* rdi */
+    push 40(%rdi)           /* rsi */
+    push 32(%rdi)           /* rbp */
+    push 24(%rdi)           /* rbx */
+    push 16(%rdi)           /* rdx */
+    push 8(%rdi)            /* rcx */
+    push 0(%rdi)            /* rax */
+    pop %rax
+    pop %rcx
+    pop %rdx
+    pop %rbx
+    pop %rbp
+    pop %rsi
+    pop %rdi
+    pop %r8
+    pop %r9
+    pop %r10
+    pop %r11
+    pop %r12
+    pop %r13
+    pop %r14
+    pop %r15
+    iretq
 
 /* int compat_call_entry(uint64_t entry, uint64_t stack_top);
  * ゲストの CR3 (compat_guest_cr3) に切り替え、iretq で
@@ -148,3 +222,7 @@ compat_saved_cr3:
     .globl compat_guest_cr3
 compat_guest_cr3:
     .skip 8
+    .globl gui_saved_frame
+    .align 8
+gui_saved_frame:
+    .skip 160               /* 20 ワード: GPR 15 + iret 5 */

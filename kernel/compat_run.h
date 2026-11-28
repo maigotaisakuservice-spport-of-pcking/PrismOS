@@ -16,6 +16,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../shell/compat.h"
+
 /* ゲストが異常終了させられたときの終了コード (通常の
  * exit コードと区別できる大きな負数)。 */
 #define COMPAT_KILL_FAULT (-1001)
@@ -42,6 +44,27 @@ int compat_guest_addr_in_range(uint64_t addr);
  * ない・対応していない、-3 = メモリが足りない。 */
 int compat_run_file(const char *name, const char *const *args, int nargs,
                     int *exit_code);
+
+/* ---- GUI セッション (kernel/guisess.c) 用の部品 ----
+ * セッション層が互換ランナーと同じローダとコピー経路を
+ * 使うための公開関数。ゲストスタックの配置は互換ゲストと
+ * 同じ。 */
+#define COMPAT_GUEST_STACK_VA 0x00007F0000000000ULL
+
+/* 静的 ELF (動的リンクなし) をサンドボックスへ載せる。
+ * 0 = 成功 (*out_pml4 / *out_stack_phys / img を埋める)。 */
+int compat_sandbox_load_static(const uint8_t *data, size_t len,
+                               uint64_t *out_pml4,
+                               uint64_t *out_stack_phys,
+                               compat_image *img);
+/* sandbox_destroy の別名 (スタックページもテーブル経由で
+ * 解放される)。 */
+void compat_sandbox_unload(uint64_t pml4);
+/* ゲストメモリとのコピー (ページ単位で HHDM 経由)。 */
+int compat_guest_copy_in(uint64_t pml4, uint64_t dst_va,
+                         const uint8_t *src, size_t len);
+int compat_guest_copy_out(uint64_t pml4, uint64_t src_va, uint8_t *dst,
+                          size_t len);
 
 /* 次のゲスト実行で fd 0 から読ませる内容を設定する
  * (シェルのパイプ用)。NULL/0 で解除。 */
