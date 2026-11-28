@@ -65,6 +65,10 @@ static uint64_t uhci_td_phys;
 typedef struct {
     int hid_toggle;
     uint8_t prev_report[8];
+    /* prev_report の各スロットの使用コードについて、
+     * 押下時に変換したコード (解放を同じコードで知ら
+     * せるため)。-1 = 無し。 */
+    int16_t prev_code[8];
     int bulk_in_toggle;
     int bulk_out_toggle;
     int hid_slot; /* 割り込み QH のスロット (0..1、-1=なし) */
@@ -768,31 +772,52 @@ void uhci_input_poll(void) {
             }
         } else {
             /* キーボード: 前回レポートに無い使用コードが
-             * 新しい押下。修飾は現在のレポートから取る。 */
+             * 新しい押下、今回レポートに無い前回の使用
+             * コードが解放。修飾は現在のレポートから取る
+             * が、解放は押下時に変換したコードで知らせる。 */
             int shift = (rep[0] & 0x22) != 0;
             int ctrl = (rep[0] & 0x11) != 0;
+            int16_t new_code[8];
+            for (int k = 0; k < 8; k++) {
+                new_code[k] = -1;
+            }
+            for (int j = 2; j < 8; j++) {
+                uint8_t usage = uhci_rts[idx].prev_report[j];
+                if (usage == 0) {
+                    continue;
+                }
+                int still = 0;
+                for (int k = 2; k < 8; k++) {
+                    if (rep[k] == usage) {
+                        still = 1;
+                        new_code[k] =
+                            uhci_rts[idx].prev_code[j];
+                    }
+                }
+                if (!still &&
+                    uhci_rts[idx].prev_code[j] >= 0) {
+                    keyboard_inject_keyup(
+                        uhci_rts[idx].prev_code[j]);
+                }
+            }
             for (int k = 2; k < 8; k++) {
                 uint8_t usage = rep[k];
                 if (usage == 0) {
                     continue;
                 }
-                int was = 0;
-                for (int j = 2; j < 8; j++) {
-                    if (uhci_rts[idx].prev_report[j] == usage) {
-                        was = 1;
-                    }
-                }
-                if (was) {
-                    continue;
+                if (new_code[k] >= 0) {
+                    continue; /* 押下継続中 */
                 }
                 int code = uhci_hid_key_code(usage, shift, ctrl);
                 if (code >= 0) {
                     keyboard_inject(code);
+                    new_code[k] = (int16_t)code;
                     serial_write_line("[usb] hid keyboard key");
                 }
             }
             for (int k = 0; k < 8; k++) {
                 uhci_rts[idx].prev_report[k] = rep[k];
+                uhci_rts[idx].prev_code[k] = new_code[k];
             }
         }
         uhci_hid_rearm(idx);

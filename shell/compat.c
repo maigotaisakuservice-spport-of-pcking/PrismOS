@@ -405,6 +405,24 @@ static const struct {
     { COMPAT_SYS_NET_SEND, "net_send" },
     { COMPAT_SYS_NET_RECV, "net_recv" },
     { COMPAT_SYS_NET_CLOSE, "net_close" },
+    { COMPAT_SYS_GUI_WAIT, "gui_wait" },
+    { COMPAT_SYS_GUI_TIME, "gui_time" },
+    { COMPAT_SYS_GUI_TEXT_AA, "gui_text_aa" },
+    { COMPAT_SYS_GUI_TEXT_AA_W, "gui_text_aa_w" },
+    { COMPAT_SYS_GUI_THEME, "gui_theme" },
+    { COMPAT_SYS_GUI_LOG, "gui_log" },
+    { COMPAT_SYS_GUI_FILL_ROUND, "gui_fill_round" },
+    { COMPAT_SYS_GUI_STROKE_ROUND, "gui_stroke_round" },
+    { COMPAT_SYS_GUI_ALARM, "gui_alarm" },
+    { COMPAT_SYS_GUI_TIMER_WATCH, "gui_timer_watch" },
+    { COMPAT_SYS_GUI_FILE_WRITE, "gui_file_write" },
+    { COMPAT_SYS_GUI_FILE_LIST, "gui_file_list" },
+    { COMPAT_SYS_GUI_FILE_READ, "gui_file_read" },
+    { COMPAT_SYS_GUI_DRAW_IMAGE, "gui_draw_image" },
+    { COMPAT_SYS_GUI_SET_WALLPAPER, "gui_set_wallpaper" },
+    { COMPAT_SYS_GUI_AUDIO, "gui_audio" },
+    { COMPAT_SYS_GUI_NOTIF, "gui_notif" },
+    { COMPAT_SYS_WNDPROC_RET, "wndproc_ret" },
 };
 
 const char *compat_syscall_name(uint64_t nr) {
@@ -519,7 +537,7 @@ typedef struct {
     uint64_t len;
 } compat_range;
 
-static compat_range g_ranges[COMPAT_MAX_SEGMENTS + 2];
+static compat_range g_ranges[COMPAT_MAX_SEGMENTS + 3];
 static int g_range_count;
 
 void compat_set_ranges(const compat_image *img, const uint8_t *stack_base,
@@ -545,6 +563,19 @@ void compat_set_ranges(const compat_image *img, const uint8_t *stack_base,
         g_ranges[g_range_count].len = (uint64_t)stack_size;
         g_range_count++;
     }
+}
+
+/* 範囲を 1 つ追加する (PE ランナーが WndProc 用の
+ * ディスパッチスタックを登録するために使う)。 */
+void compat_add_range(uint64_t base, size_t size) {
+    if (size == 0 ||
+        g_range_count >=
+            (int)(sizeof(g_ranges) / sizeof(g_ranges[0]))) {
+        return;
+    }
+    g_ranges[g_range_count].base = base;
+    g_ranges[g_range_count].len = (uint64_t)size;
+    g_range_count++;
 }
 
 void compat_clear_ranges(void) {
@@ -589,6 +620,7 @@ static int compat_copy_guest_string(uint64_t ptr, char *out, size_t cap) {
 
 int compat_exit_pending;
 int compat_exit_code;
+int gui_yield_pending;
 
 static const compat_io *g_io;
 static compat_image *g_img;
@@ -989,6 +1021,22 @@ static const compat_ext_io *ext_io(void) {
     return (g_io != NULL) ? g_io->ext : NULL;
 }
 
+static const compat_gui_io *gui_io(void) {
+    return (g_io != NULL) ? g_io->gui : NULL;
+}
+
+/* FB の境界: ext が寸法を持てばそれを使い (GUI セッション
+ * のサーフェス)、無ければ互換ゲスト窓の固定寸法。 */
+static uint32_t fb_bounds_w(void) {
+    const compat_ext_io *e = ext_io();
+    return (e != NULL && e->fb_w != 0) ? e->fb_w : COMPAT_FB_WIDTH;
+}
+
+static uint32_t fb_bounds_h(void) {
+    const compat_ext_io *e = ext_io();
+    return (e != NULL && e->fb_h != 0) ? e->fb_h : COMPAT_FB_HEIGHT;
+}
+
 /* ゲストの文字列をカーネル側のバッファへ写す。1 バイト
  * ずつ範囲を確かめる (終端のない文字列で暴走しない)。 */
 static int compat_copy_str(uint64_t ptr, char *out, size_t cap) {
@@ -1013,22 +1061,24 @@ static int64_t sys_fb_info(uint64_t ptr) {
         return -COMPAT_EFAULT;
     }
     uint32_t *out = (uint32_t *)(uintptr_t)ptr;
-    out[0] = COMPAT_FB_WIDTH;
-    out[1] = COMPAT_FB_HEIGHT;
+    out[0] = fb_bounds_w();
+    out[1] = fb_bounds_h();
     return 0;
 }
 
 /* 窓の範囲に切り取る。完全に外なら 0 (何もしない成功)。 */
 static int fb_clip(uint32_t *x, uint32_t *y, uint32_t *w,
                    uint32_t *h) {
-    if (*x >= COMPAT_FB_WIDTH || *y >= COMPAT_FB_HEIGHT) {
+    uint32_t bw = fb_bounds_w();
+    uint32_t bh = fb_bounds_h();
+    if (*x >= bw || *y >= bh) {
         return 0;
     }
-    if (*w > COMPAT_FB_WIDTH - *x) {
-        *w = COMPAT_FB_WIDTH - *x;
+    if (*w > bw - *x) {
+        *w = bw - *x;
     }
-    if (*h > COMPAT_FB_HEIGHT - *y) {
-        *h = COMPAT_FB_HEIGHT - *y;
+    if (*h > bh - *y) {
+        *h = bh - *y;
     }
     return *w > 0 && *h > 0;
 }
@@ -1088,7 +1138,7 @@ static int64_t sys_fb_text(uint64_t x, uint64_t y, uint64_t ptr,
     if (compat_copy_str(ptr, buf, sizeof(buf)) != 0) {
         return -COMPAT_EFAULT;
     }
-    if (x >= COMPAT_FB_WIDTH || y >= COMPAT_FB_HEIGHT) {
+    if (x >= fb_bounds_w() || y >= fb_bounds_h()) {
         return 0;
     }
     return e->fb_text((uint32_t)x, (uint32_t)y, buf,
@@ -1202,6 +1252,295 @@ static int64_t sys_net_close(uint64_t h) {
     return e->net_close((int)h) == 0 ? 0 : -COMPAT_EINVAL;
 }
 
+/* ---- GUI セッション (分離アプリ) の呼び出し ----
+ * すべて compat_io.gui のフック経由。フックが無い文脈
+ * (通常の互換ゲスト) では -ENOSYS を返す。文字列と構造体は
+ * compat_ptr_ok で検証してから触る。 */
+
+static int64_t sys_gui_wait(void) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->wait_event == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (g->wait_event()) {
+        return 1; /* イベントはメールボックスにある */
+    }
+    /* イベントなし: ゲートに文脈を保存させて yield する。
+     * 再開時、ゲートが復元した rax にシェルが 1 を入れる
+     * ので、ゲストからは「イベントありで戻った」ように
+     * 見える。 */
+    gui_yield_pending = 1;
+    return 0;
+}
+
+static int64_t sys_gui_time(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->time == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_time))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_time t;
+    if (g->time(&t) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_time *)(uintptr_t)ptr = t;
+    return 0;
+}
+
+static int64_t sys_gui_text_aa(uint64_t x, uint64_t y, uint64_t ptr,
+                               uint64_t fg, uint64_t bg,
+                               uint64_t px) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->text_aa == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    char buf[257];
+    if (compat_copy_str(ptr, buf, sizeof(buf)) != 0) {
+        return -COMPAT_EFAULT;
+    }
+    if (px == 0 || px > 128) {
+        return -COMPAT_EINVAL;
+    }
+    return g->text_aa((uint32_t)x, (uint32_t)y, buf, (uint32_t)fg,
+                      (int32_t)bg, (uint32_t)px);
+}
+
+static int64_t sys_gui_text_aa_w(uint64_t ptr, uint64_t px) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->text_aa_width == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    char buf[257];
+    if (compat_copy_str(ptr, buf, sizeof(buf)) != 0) {
+        return -COMPAT_EFAULT;
+    }
+    if (px == 0 || px > 128) {
+        return -COMPAT_EINVAL;
+    }
+    return (int64_t)g->text_aa_width(buf, (uint32_t)px);
+}
+
+static int64_t sys_gui_theme(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->theme == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_theme))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_theme t;
+    if (g->theme(&t) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_theme *)(uintptr_t)ptr = t;
+    return 0;
+}
+
+static int64_t sys_gui_log(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->log == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    char buf[257];
+    if (compat_copy_str(ptr, buf, sizeof(buf)) != 0) {
+        return -COMPAT_EFAULT;
+    }
+    g->log(buf);
+    return 0;
+}
+
+static int64_t sys_gui_fill_round(uint64_t x, uint64_t y, uint64_t w,
+                                  uint64_t h, uint64_t r,
+                                  uint64_t color, int stroke) {
+    const compat_gui_io *g = gui_io();
+    int (*fn)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+              uint32_t) = NULL;
+    if (g != NULL) {
+        fn = stroke ? g->stroke_round : g->fill_round;
+    }
+    if (fn == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    return fn((uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h,
+              (uint32_t)r, (uint32_t)color) == 0
+               ? 0
+               : -COMPAT_EINVAL;
+}
+
+static int64_t sys_gui_alarm(uint64_t ptr, uint64_t set) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->alarm == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_alarm))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_alarm a;
+    if (set) {
+        a = *(const compat_gui_alarm *)(uintptr_t)ptr;
+        if (a.hour > 23 || a.minute > 59 || a.on > 1) {
+            return -COMPAT_EINVAL;
+        }
+        return g->alarm(1, &a) == 0 ? 0 : -COMPAT_EINVAL;
+    }
+    if (g->alarm(0, &a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_alarm *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_timer_watch(uint64_t deadline) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->timer_watch == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    return g->timer_watch(deadline) == 0 ? 0 : -COMPAT_EINVAL;
+}
+
+static int64_t sys_gui_file_write(uint64_t name_ptr, uint64_t data_ptr,
+                                  uint64_t len) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->file_write == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    char name[32];
+    if (compat_copy_str(name_ptr, name, sizeof(name)) != 0) {
+        return -COMPAT_EFAULT;
+    }
+    if (compat_path_protected(name)) {
+        return -COMPAT_EACCES;
+    }
+    if (len > COMPAT_GUI_FILE_MAX) {
+        return -COMPAT_EINVAL;
+    }
+    if (!compat_ptr_ok(data_ptr, (size_t)len)) {
+        return -COMPAT_EFAULT;
+    }
+    return g->file_write(name, (const uint8_t *)(uintptr_t)data_ptr,
+                         (size_t)len) == 0
+               ? 0
+               : -COMPAT_ENOSPC;
+}
+
+static int64_t sys_gui_file_list(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->file_list == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_file_ent))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_file_ent ent =
+        *(const compat_gui_file_ent *)(uintptr_t)ptr;
+    /* 接尾辞は構造体内の固定長配列。NUL 終端を保証する。 */
+    ent.suffix[sizeof(ent.suffix) - 1] = '\0';
+    if (ent.suffix[0] == '\0') {
+        return -COMPAT_EINVAL;
+    }
+    if (g->file_list(&ent) != 0) {
+        return -COMPAT_ENOENT;
+    }
+    *(compat_gui_file_ent *)(uintptr_t)ptr = ent;
+    return 0;
+}
+
+static int64_t sys_gui_file_read(uint64_t name_ptr, uint64_t buf_ptr,
+                                 uint64_t cap) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->file_read == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    char name[64];
+    if (compat_copy_str(name_ptr, name, sizeof(name)) != 0) {
+        return -COMPAT_EFAULT;
+    }
+    if (cap > COMPAT_GUI_FILE_MAX) {
+        return -COMPAT_EINVAL;
+    }
+    if (cap > 0 && !compat_ptr_ok(buf_ptr, (size_t)cap)) {
+        return -COMPAT_EFAULT;
+    }
+    return g->file_read(name, (uint8_t *)(uintptr_t)buf_ptr,
+                        (size_t)cap);
+}
+
+static int64_t sys_gui_draw_image(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->draw_image == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_image))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_image req = *(const compat_gui_image *)(uintptr_t)ptr;
+    req.name[sizeof(req.name) - 1] = '\0';
+    if (req.name[0] == '\0' || req.rot > 3) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->draw_image(&req) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    /* 寸法だけを書き戻す (in 欄はゲストの値のまま)。 */
+    compat_gui_image *out = (compat_gui_image *)(uintptr_t)ptr;
+    out->img_w = req.img_w;
+    out->img_h = req.img_h;
+    return 0;
+}
+
+static int64_t sys_gui_set_wallpaper(uint64_t name_ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->set_wallpaper == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    char name[64];
+    if (compat_copy_str(name_ptr, name, sizeof(name)) != 0) {
+        return -COMPAT_EFAULT;
+    }
+    return g->set_wallpaper(name) == 0 ? 0 : -COMPAT_EINVAL;
+}
+
+static int64_t sys_gui_audio(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->audio == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_audio))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_audio a = *(const compat_gui_audio *)(uintptr_t)ptr;
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (a.op > COMPAT_GUI_AUDIO_VOLUME) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->audio(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_audio *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_notif(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->notif == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_notif))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_notif n = *(const compat_gui_notif *)(uintptr_t)ptr;
+    if (n.op > COMPAT_GUI_NOTIF_CLEAR) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->notif(&n) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_notif *)(uintptr_t)ptr = n;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
@@ -1251,6 +1590,45 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_net_recv(r->rdi, r->rsi, r->rdx);
     case COMPAT_SYS_NET_CLOSE:
         return sys_net_close(r->rdi);
+    case COMPAT_SYS_GUI_WAIT:
+        return sys_gui_wait();
+    case COMPAT_SYS_GUI_TIME:
+        return sys_gui_time(r->rdi);
+    case COMPAT_SYS_GUI_TEXT_AA:
+        return sys_gui_text_aa(r->rdi, r->rsi, r->rdx, r->r10,
+                               r->r8, r->r9);
+    case COMPAT_SYS_GUI_TEXT_AA_W:
+        return sys_gui_text_aa_w(r->rdi, r->r9);
+    case COMPAT_SYS_GUI_THEME:
+        return sys_gui_theme(r->rdi);
+    case COMPAT_SYS_GUI_LOG:
+        return sys_gui_log(r->rdi);
+    case COMPAT_SYS_GUI_FILL_ROUND:
+        return sys_gui_fill_round(r->rdi, r->rsi, r->rdx, r->r10,
+                                  r->r8, r->r9, 0);
+    case COMPAT_SYS_GUI_STROKE_ROUND:
+        return sys_gui_fill_round(r->rdi, r->rsi, r->rdx, r->r10,
+                                  r->r8, r->r9, 1);
+    case COMPAT_SYS_GUI_ALARM:
+        return sys_gui_alarm(r->rdi, r->rsi);
+    case COMPAT_SYS_GUI_TIMER_WATCH:
+        return sys_gui_timer_watch(r->rdi);
+    case COMPAT_SYS_GUI_FILE_WRITE:
+        return sys_gui_file_write(r->rdi, r->rsi, r->rdx);
+    case COMPAT_SYS_GUI_FILE_LIST:
+        return sys_gui_file_list(r->rdi);
+    case COMPAT_SYS_GUI_FILE_READ:
+        return sys_gui_file_read(r->rdi, r->rsi, r->rdx);
+    case COMPAT_SYS_GUI_DRAW_IMAGE:
+        return sys_gui_draw_image(r->rdi);
+    case COMPAT_SYS_GUI_SET_WALLPAPER:
+        return sys_gui_set_wallpaper(r->rdi);
+    case COMPAT_SYS_GUI_AUDIO:
+        return sys_gui_audio(r->rdi);
+    case COMPAT_SYS_GUI_NOTIF:
+        return sys_gui_notif(r->rdi);
+    case COMPAT_SYS_WNDPROC_RET:
+        return pe_wndproc_returned(r);
     default:
         if (g_io != NULL && g_io->log_unsupported != NULL) {
             g_io->log_unsupported(r->rax);

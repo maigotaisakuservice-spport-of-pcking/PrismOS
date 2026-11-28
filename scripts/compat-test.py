@@ -15,6 +15,112 @@ end to end, with the real guest apps:
   * `run unsup.elf` proves an unknown call returns -38
     (ENOSYS) instead of a fake success.
   * `run README.txt` / `run missing.elf` fail honestly.
+  * `run gui-pe.exe` (27H2 stage 3) opens a real window:
+    the paint is pixel-checked, a key press and a click
+    change the drawing, and 'Q' exits through WM_CLOSE
+    with code 0. `run evilgui-pe.exe` crashes inside its
+    WndProc during WM_CREATE and is contained.
+  * `run gui2-pe.exe` (27H2 stage 4) uses child windows
+    and host controls: typing into an EDIT, clicking a
+    BUTTON updates a STATIC through WM_COMMAND, a
+    checkbox toggles, and a MessageBox is dismissed.
+    `run evilgui2-pe.exe` crashes inside WM_COMMAND and
+    is contained.
+  * `run gui3-pe.exe` (27H2 stage 5) uses a menu bar,
+    a LISTBOX and the common file dialog: a menu command
+    is reported, a listbox selection round-trips through
+    LBN_SELCHANGE, and GetOpenFileNameA returns the
+    picked path. `run evilgui3-pe.exe` crashes inside a
+    menu command handler and is contained.
+  * `run gui4-pe.exe` (27H2 stage 6) opens two
+    overlapping top-level windows (the front one wins
+    the overlap, the exposed one repaints when the
+    front one is destroyed), reports WM_KEYDOWN and
+    WM_KEYUP, switches the pointer to an I-beam through
+    LoadCursorA/SetCursor (a bogus id is rejected),
+    draws text with a 28px bold and a 12px regular font
+    (CreateFontA + SelectObject), reports LBN_DBLCLK
+    for a listbox double-click, and walks a two-level
+    submenu to a leaf command. `run evilgui4-pe.exe`
+    crashes inside WM_KEYUP and is contained.
+  * `run gui5-pe.exe` (27H2 stage 7) round-trips the
+    clipboard text, receives WM_TIMER and a TIMERPROC
+    callback, moves a window with MoveWindow (the
+    exposed window repaints), lowers it with
+    SetWindowPos(HWND_BOTTOM) so the back window wins
+    the overlap again, and reads back two lines typed
+    into a multiline EDIT. `run evilgui5-pe.exe`
+    crashes inside a TIMERPROC and is contained.
+  * `run gui6-pe.exe` (27H2 stage 8) drives a
+    SCROLLBAR control through SetScrollRange /
+    SetScrollPos and the dialog helpers
+    (GetDlgItem, SetDlgItemTextA, GetDlgItemInt and
+    friends), receives WM_HSCROLL / WM_VSCROLL for
+    arrow clicks and a thumb drag (answering with
+    SetScrollPos like a real app), and has its BUTTON
+    disabled with EnableWindow (dimmed, clicks
+    ignored) and re-enabled. `run evilgui6-pe.exe`
+    crashes inside WM_HSCROLL and is contained.
+  * `run gui7-pe.exe` (27H2 stage 9) opens a modal
+    dialog from an in-memory template with
+    DialogBoxParamA (EDIT / STATIC / LISTBOX /
+    BUTTON items): WM_INITDIALOG fills the EDIT and
+    the LISTBOX, a listbox click reports
+    LBN_SELCHANGE, typing lands in the dialog EDIT,
+    and OK ends the dialog with EndDialog(42) whose
+    value the caller checks. It then exercises the
+    EDIT messages (EM_GETLINECOUNT / EM_SETSEL /
+    EM_GETSEL / EM_REPLACESEL) on a multiline EDIT
+    and opens the same template modeless with
+    CreateDialogParamA (EndDialog refuses it).
+    `run evilgui7-pe.exe` crashes inside its DlgProc
+    on a modal WM_COMMAND and is contained.
+  * `run gui8-pe.exe` (27H2 stage 10) drives a
+    COMBOBOX: items are added with CB_ADDSTRING, the
+    drop-down opens from the button (CBN_DROPDOWN),
+    a click in the list selects with CBN_SELCHANGE,
+    typing in the edit part fires CBN_EDITCHANGE,
+    Tab / Shift+Tab move focus between two EDITs and
+    a BUTTON (verified by where typing lands), Enter
+    clicks the focused button, and a template dialog
+    with a DROPDOWNLIST combo is driven by Tab,
+    arrow keys and list clicks, closed by Enter
+    through the default button (EndDialog 9) and
+    reopened and closed by Esc (IDCANCEL, EndDialog
+    2). `run evilgui8-pe.exe` crashes inside a
+    CBN_SELCHANGE handler and is contained.
+  * `run gui9-pe.exe` (27H2 stage 11) creates three
+    files under g9/, opens the multi-select Open
+    dialog (OFN_ALLOWMULTISELECT) where the test
+    marks two files and confirms (the guest parses
+    the "dir NUL name NUL name NUL NUL" result and
+    reports it), then opens the Save dialog with
+    OFN_OVERWRITEPROMPT and answers the overwrite
+    prompt No (back to the dialog) and then Yes.
+    It verifies the EDIT messages in-process
+    (EM_GETMODIFY rules, EM_UNDO, EM_GETLINE),
+    reports typing through EN_CHANGE, extends the
+    selection with Shift+Left and replaces it by
+    typing, and masks the EDIT with
+    EM_SETPASSWORDCHAR while GetWindowTextA keeps
+    returning the real text.
+  * `run gui10-pe.exe` (27H2 stage 12) verifies the
+    LISTBOX / COMBOBOX find messages and item data
+    in-process, round-trips CF_UNICODETEXT through
+    the clipboard (and reads it back as CF_TEXT),
+    draws underlined text with CreateFontA, and
+    lets the test watch the dotted focus rectangle
+    move from a button to an EDIT with Tab.
+  * `run gui11-pe.exe` (27H2 stage 13) verifies the
+    small combo/listbox messages in-process
+    (CB_GETITEMHEIGHT, LB_GETITEMHEIGHT,
+    CB_GETDROPPEDCONTROLRECT), then lets the test
+    drive the menu mnemonics (Alt+F opens a menu, a
+    letter key runs an item), walk an 8-level
+    submenu chain (the 9th level refuses to open),
+    and watch Esc close one popup level at a time
+    and the mnemonic underlines on the bar and in
+    the popup.
 
 Usage: python3 scripts/compat-test.py
   (exit code 0 = passed; standard library only)
@@ -173,10 +279,19 @@ def main():
         for name in ("hello.elf", "calc.elf", "cat.elf", "unsup.elf",
                      "evil.elf", "loop.elf", "maindyn.elf", "cp.elf",
                      "wc.elf", "gfxdemo.elf", "netdemo.elf",
-                     "hello-pe.exe", "hello2-pe.exe", "hello.macho",
-                     "Hello.app"):
+                     "hello-pe.exe", "hello2-pe.exe", "gui-pe.exe",
+                     "evilgui-pe.exe", "gui2-pe.exe",
+                     "evilgui2-pe.exe", "gui3-pe.exe",
+                     "evilgui3-pe.exe", "gui4-pe.exe",
+                     "evilgui4-pe.exe", "gui5-pe.exe",
+                     "evilgui5-pe.exe", "gui6-pe.exe",
+                     "evilgui6-pe.exe", "gui7-pe.exe",
+                     "evilgui7-pe.exe", "gui8-pe.exe",
+                     "evilgui8-pe.exe", "gui9-pe.exe",
+                     "gui10-pe.exe", "gui11-pe.exe",
+                     "hello.macho", "Hello.app"):
             b.wait_for(name, 20, "compat list shows %s" % name)
-        print("ok: compat list shows the 15 guest apps")
+        print("ok: compat list shows the 34 guest apps")
         b.wait_for("prismos> ", 20, "shell prompt")
 
         b.send("compat calls")
@@ -430,6 +545,1170 @@ def main():
         b.wait_for("compat: hello2-pe.exe exited with code 11.", 20,
                    "PE2 guest exit code 11")
         print("ok: run hello2-pe.exe (widened Win32 subset)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- GUI な PE ゲスト (gui-pe.exe、27H2 段階 3) ---
+        # 窓を作って描き、キーとクリックで描画が変わり、
+        # 'Q' で WM_CLOSE の経路を通って正常終了する。
+        b.send("run gui-pe.exe")
+        b.wait_for("gui-pe: window up", 20, "GUI PE window created")
+        shot_gui = os.path.join(ROOT, "build", "shots",
+                                "compat-gui.ppm")
+        # ゲスト窓サーフェスは画面中央 (外寸 656x512、内側は
+        # +8/+24)。gui-pe の窓はクライアント (40,30) 400x300。
+        fw0, fh0, _raw0 = b.screendump(shot_gui)
+        surf_x = (fw0 - 656) // 2 + 8
+        surf_y = (fh0 - 512) // 2 + 24
+
+        def gui_px(cx, cy):
+            w2, h2, raw2 = b.screendump(shot_gui)
+            k = ((surf_y + cy) * w2 + (surf_x + cx)) * 3
+            return raw2[k], raw2[k + 1], raw2[k + 2]
+
+        def wait_gui_pixel(cx, cy, rgb, timeout, what):
+            deadline = time.monotonic() + timeout
+            while True:
+                got = gui_px(cx, cy)
+                if all(abs(got[i] - rgb[i]) <= 10
+                       for i in range(3)):
+                    return
+                if time.monotonic() > deadline:
+                    raise CompatTestFailure(
+                        "%s: client pixel (%d,%d) is %r, want %r"
+                        % (what, cx, cy, got, rgb))
+                time.sleep(0.3)
+
+        # 初期描画: 全面が赤 (カウンタ 0)、Rectangle が緑、
+        # Ellipse が白。
+        wait_gui_pixel(240, 180, (0xC0, 0x39, 0x2B), 15,
+                       "GUI PE initial red fill")
+        print("ok: gui-pe.exe window painted red")
+        wait_gui_pixel(300, 110, (0x27, 0xAE, 0x60), 10,
+                       "GUI PE green rectangle")
+        print("ok: gui-pe.exe rectangle painted green")
+        wait_gui_pixel(140, 210, (0xFF, 0xFF, 0xFF), 10,
+                       "GUI PE white ellipse")
+        print("ok: gui-pe.exe ellipse painted white")
+        # "GUI PE OK" の文字 (黒) が (20,20) 付近にある。
+        dark = 0
+        w2, h2, raw2 = b.screendump(shot_gui)
+        for yy in range(surf_y + 50, surf_y + 82):
+            for xx in range(surf_x + 60, surf_x + 204):
+                k = (yy * w2 + xx) * 3
+                if raw2[k] < 60 and raw2[k + 1] < 60 \
+                        and raw2[k + 2] < 60:
+                    dark += 1
+        if dark < 20:
+            raise CompatTestFailure(
+                "GUI PE text not drawn (dark pixels: %d)" % dark)
+        print("ok: gui-pe.exe text drawn")
+
+        # キー 'a': カウンタが増えて背景が青に変わる。
+        b.hmp("sendkey a")
+        wait_gui_pixel(240, 180, (0x24, 0x71, 0xA3), 15,
+                       "GUI PE fill turns blue after key")
+        print("ok: gui-pe.exe reacted to WM_KEYDOWN (blue)")
+
+        # クリック: "COUNT n" の表示が変わる。まず左上へ
+        # 寄せて位置を確定させ、窓の中へ移動して押す。
+        def text_region():
+            w3, h3, raw3 = b.screendump(shot_gui)
+            out = bytearray()
+            for yy in range(surf_y + 90, surf_y + 122):
+                k0 = (yy * w3 + surf_x + 60) * 3
+                out += raw3[k0:(yy * w3 + surf_x + 172) * 3]
+            return bytes(out)
+
+        before_click = text_region()
+        # 大きな相対移動は QEMU の PS/2 配送で欠けるので、
+        # 他のテストと同じく ±200 以下のステップで動かす。
+        # まず左上に飽和させてから (500, 300) へ。
+        for _ in range(8):
+            b.hmp("mouse_move -200 -200")
+        for _ in range(4):
+            b.hmp("mouse_move 125 75")
+        time.sleep(0.5)
+        b.hmp("mouse_button 1")
+        time.sleep(0.5)
+        b.hmp("mouse_button 0")
+        deadline = time.monotonic() + 15
+        while text_region() == before_click:
+            if time.monotonic() > deadline:
+                raise CompatTestFailure(
+                    "GUI PE count text did not change after click")
+            time.sleep(0.3)
+        print("ok: gui-pe.exe reacted to WM_LBUTTONDOWN")
+
+        # 'Q': SendMessage(WM_CLOSE) → DestroyWindow →
+        # WM_DESTROY → PostQuitMessage で正常終了する。
+        b.hmp("sendkey q")
+        b.wait_for("gui-pe: done", 20, "GUI PE finished cleanly")
+        b.wait_for("compat: gui-pe.exe exited with code 0.", 20,
+                   "GUI PE exit code 0")
+        print("ok: run gui-pe.exe (GUI PE end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 子窓とコントロールの PE ゲスト (gui2-pe.exe、
+        # 27H2 段階 4) ---
+        # EDIT へ打ち、BUTTON のクリックで STATIC が書き
+        # 換わり (WM_COMMAND)、MessageBox を OK で閉じ、
+        # チェックボックスが反転する。
+        def click_at(sx, sy):
+            # 現在位置が不定なので左上に飽和させてから
+            # ±200 以下のステップで目標へ寄せる。
+            for _ in range(8):
+                b.hmp("mouse_move -200 -200")
+            x, y = sx, sy
+            while x > 0 or y > 0:
+                dx = min(200, x)
+                dy = min(200, y)
+                b.hmp("mouse_move %d %d" % (dx, dy))
+                x -= dx
+                y -= dy
+            time.sleep(0.4)
+            b.hmp("mouse_button 1")
+            time.sleep(0.5)
+            b.hmp("mouse_button 0")
+            time.sleep(0.3)
+
+        def static_region():
+            w3, h3, raw3 = b.screendump(shot_gui)
+            out = bytearray()
+            for yy in range(surf_y + 106, surf_y + 142):
+                k0 = (yy * w3 + surf_x + 60) * 3
+                out += raw3[k0:(yy * w3 + surf_x + 360) * 3]
+            return bytes(out)
+
+        b.send("run gui2-pe.exe")
+        b.wait_for("gui2: controls up", 20, "GUI2 controls created")
+        # 親 (40,30) 480x340、子は親クライアント相対:
+        # EDIT (60,50) 200x36、BUTTON (280,50) 80x36、
+        # STATIC (60,106) 300x36、チェック (380,50) 100x36。
+        wait_gui_pixel(500, 350, (0x2E, 0x40, 0x53), 15,
+                       "GUI2 parent background")
+        print("ok: gui2-pe.exe parent painted")
+        wait_gui_pixel(284, 54, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI2 button face")
+        print("ok: gui2-pe.exe BUTTON child painted")
+        wait_gui_pixel(64, 54, (0xFF, 0xFF, 0xFF), 10,
+                       "GUI2 edit face")
+        print("ok: gui2-pe.exe EDIT child painted")
+        wait_gui_pixel(200, 110, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI2 static face")
+        print("ok: gui2-pe.exe STATIC child painted")
+        static_before = static_region()
+        # EDIT をクリックして "hi" と打つ。
+        click_at(surf_x + 160, surf_y + 68)
+        b.hmp("sendkey h")
+        time.sleep(0.3)
+        b.hmp("sendkey i")
+        time.sleep(0.3)
+        # BUTTON をクリック: STATIC が "hi" に替わり、
+        # MessageBox が開く。
+        click_at(surf_x + 320, surf_y + 68)
+        b.wait_for("gui2: static=hi", 20,
+                   "GUI2 static updated from the edit text")
+        print("ok: gui2-pe.exe button click updated the static")
+        wait_gui_pixel(152, 168, (0x24, 0x56, 0xA6), 15,
+                       "GUI2 message box caption")
+        print("ok: gui2-pe.exe MessageBox opened")
+        wait_gui_pixel(282, 283, (0xE1, 0xE1, 0xE1), 10,
+                       "GUI2 message box OK button")
+        # OK をクリックして閉じる (箱はサーフェス中央
+        # (150,165) 340x150、OK は中心 (320,290))。
+        click_at(surf_x + 320, surf_y + 290)
+        b.wait_for("gui2: msgbox ok", 20,
+                   "GUI2 MessageBox dismissed with IDOK")
+        print("ok: gui2-pe.exe MessageBox returned IDOK")
+        deadline = time.monotonic() + 15
+        while static_region() == static_before:
+            if time.monotonic() > deadline:
+                raise CompatTestFailure(
+                    "GUI2 static region did not change")
+            time.sleep(0.3)
+        print("ok: gui2-pe.exe static text visibly changed")
+        # チェックボックスをクリックすると反転する。
+        click_at(surf_x + 430, surf_y + 68)
+        b.wait_for("gui2: check=1", 20, "GUI2 checkbox toggled")
+        print("ok: gui2-pe.exe checkbox toggled (BM_GETCHECK)")
+        # 親の空き地をクリックしてフォーカスを親へ戻し、
+        # 'Q' で正常終了する。
+        click_at(surf_x + 100, surf_y + 250)
+        b.hmp("sendkey q")
+        b.wait_for("gui2: done", 20, "GUI2 finished cleanly")
+        b.wait_for("compat: gui2-pe.exe exited with code 0.", 20,
+                   "GUI2 exit code 0")
+        print("ok: run gui2-pe.exe (child windows + controls)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 2 (evilgui2-pe.exe) ---
+        # WM_COMMAND の処理中にアドレス 0 へ書く。コント
+        # ロールの通知経路の中で落ちてもゲストだけが終わる。
+        b.send("run evilgui2-pe.exe")
+        b.wait_for("evil2: up", 20, "evil GUI2 started")
+        # ボタンは親相対 (20,20) 100x36 → 絶対中心 (110,68)。
+        click_at(surf_x + 110, surf_y + 68)
+        b.wait_for("run: evilgui2-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI2 guest killed in WM_COMMAND")
+        print("ok: run evilgui2-pe.exe killed inside WM_COMMAND")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI2 crash")
+        print("ok: compat layer alive after the GUI2 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- メニュー・LISTBOX・共通ダイアログの PE
+        # ゲスト (gui3-pe.exe、27H2 段階 5) ---
+        # メニューバーのクリックでポップアップが開き、
+        # コマンドが WM_COMMAND で届く。LISTBOX の選択は
+        # LBN_SELCHANGE で往復し、GetOpenFileNameA は
+        # 選んだパスを返す。
+        b.send("run gui3-pe.exe")
+        b.wait_for("gui3: lbcount=3", 20,
+                   "GUI3 listbox counted its items")
+        b.wait_for("gui3: up", 20, "GUI3 window created")
+        print("ok: gui3-pe.exe LB_GETCOUNT round-trip")
+        # 親は (40,30) 480x340。メニューバーは上端 24px。
+        wait_gui_pixel(44, 40, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI3 menu bar")
+        print("ok: gui3-pe.exe menu bar painted")
+        # LISTBOX は (60,70) 200x120、0 番が選択済み。
+        wait_gui_pixel(200, 85, (0x24, 0x56, 0xA6), 10,
+                       "GUI3 listbox selection")
+        print("ok: gui3-pe.exe LISTBOX painted with selection")
+        # 3 行目 ("three") をクリック: LBN_SELCHANGE が
+        # 親へ届き、ゲストが選択を報告する。
+        click_at(surf_x + 100, surf_y + 121)
+        b.wait_for("gui3: sel=2:three", 20,
+                   "GUI3 listbox selection reported")
+        print("ok: gui3-pe.exe LISTBOX LBN_SELCHANGE round-trip")
+        # Help メニューを開いて About を選ぶ。
+        click_at(surf_x + 160, surf_y + 42)
+        wait_gui_pixel(125, 60, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI3 help popup")
+        print("ok: gui3-pe.exe menu popup opened")
+        click_at(surf_x + 150, surf_y + 67)
+        b.wait_for("gui3: cmd=203", 20,
+                   "GUI3 menu command delivered")
+        print("ok: gui3-pe.exe menu WM_COMMAND delivered")
+        # File → Open...: 共通ダイアログが開き、初期名の
+        # about.txt を OK で確定するとパスが返る。
+        click_at(surf_x + 80, surf_y + 42)
+        click_at(surf_x + 80, surf_y + 67)
+        wait_gui_pixel(104, 90, (0x24, 0x56, 0xA6), 15,
+                       "GUI3 file dialog title")
+        print("ok: gui3-pe.exe file dialog opened")
+        click_at(surf_x + 388, surf_y + 386)
+        b.wait_for("gui3: picked=about.txt", 20,
+                   "GUI3 file dialog returned the path")
+        print("ok: gui3-pe.exe GetOpenFileNameA returned "
+              "about.txt")
+        # File → Exit で正常終了する。
+        click_at(surf_x + 80, surf_y + 42)
+        click_at(surf_x + 80, surf_y + 111)
+        b.wait_for("gui3: done", 20, "GUI3 finished cleanly")
+        b.wait_for("compat: gui3-pe.exe exited with code 0.", 20,
+                   "GUI3 exit code 0")
+        print("ok: run gui3-pe.exe (menus + listbox + dialog)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 3 (evilgui3-pe.exe) ---
+        # メニューコマンドの処理中にアドレス 0 へ書く。
+        # メニュー通知の経路の中で落ちてもゲストだけが
+        # 終わること。
+        b.send("run evilgui3-pe.exe")
+        b.wait_for("evil3: up", 20, "evil GUI3 started")
+        click_at(surf_x + 80, surf_y + 42)
+        click_at(surf_x + 80, surf_y + 67)
+        b.wait_for("run: evilgui3-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI3 guest killed in menu command")
+        print("ok: run evilgui3-pe.exe killed inside a menu "
+              "command handler")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI3 crash")
+        print("ok: compat layer alive after the GUI3 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 重なり窓・WM_KEYUP・カーソル・フォント・
+        # ダブルクリック・深いサブメニューの PE ゲスト
+        # (gui4-pe.exe、27H2 段階 6) ---
+        def move_to(sx, sy):
+            # click_at と同じ飽和+ステップ移動 (押さない)。
+            for _ in range(8):
+                b.hmp("mouse_move -200 -200")
+            x, y = sx, sy
+            while x > 0 or y > 0:
+                dx = min(200, x)
+                dy = min(200, y)
+                b.hmp("mouse_move %d %d" % (dx, dy))
+                x -= dx
+                y -= dy
+            time.sleep(0.4)
+
+        def white_count(x0, y0, x1, y1):
+            w3, h3, raw3 = b.screendump(shot_gui)
+            n = 0
+            for yy in range(y0, y1):
+                for xx in range(x0, x1):
+                    k = (yy * w3 + xx) * 3
+                    if (raw3[k] > 200 and raw3[k + 1] > 200
+                            and raw3[k + 2] > 200):
+                        n += 1
+            return n
+
+        b.send("run gui4-pe.exe")
+        b.wait_for("gui4: text-big", 20,
+                   "GUI4 painted text with fonts")
+        b.wait_for("gui4: up", 20, "GUI4 windows created")
+        print("ok: gui4-pe.exe painted with selected fonts")
+        # A (40,30) 360x280 紫、B (200,150) 360x280 青緑。
+        # 重なり (250,200) は後から作った B の色、A だけの
+        # 領域 (350,60) は A の色。
+        wait_gui_pixel(250, 200, (0x16, 0xA0, 0x85), 15,
+                       "GUI4 overlap shows the front window B")
+        print("ok: gui4-pe.exe overlap won by the front window")
+        wait_gui_pixel(350, 60, (0x8E, 0x44, 0xAD), 10,
+                       "GUI4 window A visible region")
+        print("ok: gui4-pe.exe back window painted outside "
+              "the overlap")
+        # フォント: 28px 太字の帯 (クライアント (240,30))
+        # は 12px 通常の帯 (240,90) より白ピクセルが多い。
+        big = white_count(surf_x + 280, surf_y + 60,
+                          surf_x + 360, surf_y + 88)
+        small = white_count(surf_x + 280, surf_y + 120,
+                            surf_x + 360, surf_y + 132)
+        if not (big > 40 and big > small * 3 // 2):
+            raise CompatTestFailure(
+                "GUI4 font sizes: big band %d white px, "
+                "small band %d" % (big, small))
+        print("ok: gui4-pe.exe 28px bold text is larger "
+              "than 12px text (white px %d vs %d)"
+              % (big, small))
+        # キー: 'A' の押下と解放が両方届く。
+        b.hmp("sendkey a")
+        b.wait_for("gui4: keydown", 20, "GUI4 WM_KEYDOWN")
+        b.wait_for("gui4: keyup", 20, "GUI4 WM_KEYUP")
+        print("ok: gui4-pe.exe WM_KEYDOWN and WM_KEYUP "
+              "delivered")
+        # カーソル: マウスを B の上 (300,250) へ寄せて
+        # 'C' で I ビームに切り替える。不正 ID は拒否。
+        move_to(surf_x + 300, surf_y + 250)
+        b.hmp("sendkey c")
+        b.wait_for("gui4: cursor=ibeam ok", 20,
+                   "GUI4 cursor switched")
+        b.wait_for("gui4: cursor-bad rejected", 20,
+                   "GUI4 bogus cursor id rejected")
+        print("ok: gui4-pe.exe LoadCursorA/SetCursor "
+              "round-trip")
+        # I ビームの縦棒: マウス列に白が縦に並ぶ。
+        stem = white_count(surf_x + 300, surf_y + 242,
+                           surf_x + 301, surf_y + 259)
+        if stem < 8:
+            raise CompatTestFailure(
+                "GUI4 I-beam stem: only %d white px in the "
+                "mouse column" % stem)
+        print("ok: gui4-pe.exe I-beam cursor visible "
+              "(stem %d white px)" % stem)
+        # LISTBOX 3 行目をダブルクリック: hmp の固定
+        # スリープ (0.4s) を経由するとダブルクリックの
+        # 間隔 (ホスト設定 1000ms) を超えるので、モニタ
+        # へ直接送って間隔を詰める。
+        def quick_button(state):
+            b.mon.sendall(("mouse_button %d\n" % state)
+                          .encode())
+            time.sleep(0.05)
+            try:
+                b.mon.recv(4096)
+            except Exception:
+                pass
+
+        move_to(surf_x + 160, surf_y + 121)
+        quick_button(1)
+        time.sleep(0.15)
+        quick_button(0)
+        time.sleep(0.15)
+        quick_button(1)
+        time.sleep(0.15)
+        quick_button(0)
+        b.wait_for("gui4: dblclk", 20, "GUI4 LBN_DBLCLK")
+        print("ok: gui4-pe.exe LBN_DBLCLK delivered")
+        # 深いサブメニュー: Deep → Sub → Leaf (501)。
+        click_at(surf_x + 80, surf_y + 42)
+        wait_gui_pixel(50, 60, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI4 first popup")
+        print("ok: gui4-pe.exe menu popup opened")
+        click_at(surf_x + 100, surf_y + 67)
+        wait_gui_pixel(170, 62, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI4 submenu")
+        print("ok: gui4-pe.exe submenu opened")
+        click_at(surf_x + 216, surf_y + 69)
+        b.wait_for("gui4: cmd=501", 20,
+                   "GUI4 submenu leaf command")
+        print("ok: gui4-pe.exe two-level submenu command "
+              "delivered")
+        # 'X' で B を壊すと、露出した A が塗り直されて
+        # 重なり部分が A の色に戻る。キー宛先を A へ戻す
+        # ため、まず A の本体 (コントロールの無い場所)
+        # をクリックする (ダブルクリックでフォーカスが
+        # LISTBOX へ移っている)。
+        click_at(surf_x + 350, surf_y + 100)
+        b.hmp("sendkey x")
+        b.wait_for("gui4: b-down", 20, "GUI4 B destroyed")
+        wait_gui_pixel(250, 200, (0x8E, 0x44, 0xAD), 15,
+                       "GUI4 exposed A repainted")
+        print("ok: gui4-pe.exe exposed window repainted "
+              "after the front window closed")
+        # 'Q' で正常終了する。
+        b.hmp("sendkey q")
+        b.wait_for("gui4: done", 20, "GUI4 finished cleanly")
+        b.wait_for("compat: gui4-pe.exe exited with code 0.",
+                   20, "GUI4 exit code 0")
+        print("ok: run gui4-pe.exe (stage 6 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 4 (evilgui4-pe.exe) ---
+        # WM_KEYUP の処理中にアドレス 0 へ書く。キー解放
+        # の経路の中で落ちてもゲストだけが終わること。
+        b.send("run evilgui4-pe.exe")
+        b.wait_for("evil4: ready", 20, "evil GUI4 started")
+        b.hmp("sendkey a")
+        b.wait_for("evil4: up", 20, "evil GUI4 saw WM_KEYUP")
+        b.wait_for("run: evilgui4-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI4 guest killed in WM_KEYUP")
+        print("ok: run evilgui4-pe.exe killed inside "
+              "WM_KEYUP")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI4 crash")
+        print("ok: compat layer alive after the GUI4 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- タイマー・クリップボード・窓配置・複数行
+        # EDIT の PE ゲスト (gui5-pe.exe、27H2 段階 7) ---
+        b.send("run gui5-pe.exe")
+        b.wait_for("gui5: up", 20, "GUI5 windows created")
+        # A (40,30) 360x280 紫、B (200,150) 360x280 青緑:
+        # 重なり (250,200) は B、A だけの領域 (100,45)
+        # は A の色。ゲストは 'N' を押すまで待つ。
+        wait_gui_pixel(250, 200, (0x16, 0xA0, 0x85), 15,
+                       "GUI5 overlap shows the front window B")
+        wait_gui_pixel(100, 45, (0x8E, 0x44, 0xAD), 10,
+                       "GUI5 window A visible region")
+        print("ok: gui5-pe.exe initial overlap")
+        b.hmp("sendkey n")
+        # クリップボードへ書いて読み戻し、一致を報告。
+        b.wait_for("gui5: clip=gui5-clip", 20,
+                   "GUI5 clipboard round trip")
+        print("ok: gui5-pe.exe clipboard text round trip")
+        # MoveWindow で B が (420,30) 200x150 へ逃げる:
+        # 新しい場所 (450,60) が B の色、重なり (250,200)
+        # は露出した A の色に戻る。ゲストは 'N' を押す
+        # までその段階で待つ。
+        b.wait_for("gui5: moved", 20, "GUI5 B moved away")
+        wait_gui_pixel(450, 60, (0x16, 0xA0, 0x85), 15,
+                       "GUI5 B at the moved position")
+        wait_gui_pixel(250, 200, (0x8E, 0x44, 0xAD), 15,
+                       "GUI5 exposed A repainted after move")
+        print("ok: gui5-pe.exe MoveWindow moved B and "
+              "exposed A repainted")
+        b.hmp("sendkey n")
+        # B が元の位置へ戻ると重なりは再び B の色。
+        b.wait_for("gui5: back", 20, "GUI5 B moved back")
+        wait_gui_pixel(250, 200, (0x16, 0xA0, 0x85), 15,
+                       "GUI5 overlap is B again")
+        print("ok: gui5-pe.exe MoveWindow restored B")
+        b.hmp("sendkey n")
+        # SetWindowPos(HWND_BOTTOM) で B を奥へ送ると
+        # 重なりは A の色になる。
+        b.wait_for("gui5: lowered", 20, "GUI5 B lowered")
+        wait_gui_pixel(250, 200, (0x8E, 0x44, 0xAD), 15,
+                       "GUI5 overlap is A after HWND_BOTTOM")
+        print("ok: gui5-pe.exe SetWindowPos HWND_BOTTOM "
+              "lowered B")
+        b.hmp("sendkey n")
+        # タイマーが張られたら、先に複数行 EDIT へ打ち
+        # 込む (読み戻しタイマーは 20 秒後)。EDIT は A
+        # のクライアント (20,40) 220x68 → 絶対 (60,70)。
+        b.wait_for("gui5: timers-set", 20, "GUI5 timers set")
+        click_at(surf_x + 80, surf_y + 90)
+        for key in ("a", "b", "ret", "c", "d"):
+            b.hmp("sendkey %s" % key)
+            time.sleep(0.3)
+        # WM_TIMER と TIMERPROC の両方が届く。
+        b.wait_for("gui5: timer", 30, "GUI5 WM_TIMER delivered")
+        print("ok: gui5-pe.exe WM_TIMER delivered")
+        b.wait_for("gui5: proc-timer", 30,
+                   "GUI5 TIMERPROC called")
+        print("ok: gui5-pe.exe TIMERPROC called")
+        # 20 秒タイマーが EDIT を読み戻す: 改行は R/N
+        # に置換されて "abRNcd" と報告される。
+        b.wait_for("gui5: edit=abRNcd", 40,
+                   "GUI5 multiline edit readback")
+        print("ok: gui5-pe.exe multiline EDIT holds "
+              "two lines")
+        # A の本体をクリックしてフォーカスを戻し、'Q'
+        # で正常終了する。
+        click_at(surf_x + 380, surf_y + 60)
+        b.hmp("sendkey q")
+        b.wait_for("gui5: done", 20, "GUI5 finished cleanly")
+        b.wait_for("compat: gui5-pe.exe exited with code 0.",
+                   20, "GUI5 exit code 0")
+        print("ok: run gui5-pe.exe (stage 7 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 5 (evilgui5-pe.exe) ---
+        # TIMERPROC の中でアドレス 0 へ書く。タイマーの
+        # コールバック経路の中で落ちてもゲストだけが
+        # 終わること。
+        b.send("run evilgui5-pe.exe")
+        b.wait_for("evil5: ready", 20, "evil GUI5 started")
+        b.wait_for("evil5: proc", 30,
+                   "evil GUI5 TIMERPROC entered")
+        b.wait_for("run: evilgui5-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI5 guest killed in TIMERPROC")
+        print("ok: run evilgui5-pe.exe killed inside "
+              "TIMERPROC")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI5 crash")
+        print("ok: compat layer alive after the GUI5 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- スクロールバー・ダイアログ補助・有効化の
+        # PE ゲスト (gui6-pe.exe、27H2 段階 8) ---
+        def drag_at(x0, y0, x1, y1):
+            # click_at と同じく左上に飽和させてから始点へ
+            # 寄せ、押したまま終点へ動かして離す。
+            for _ in range(8):
+                b.hmp("mouse_move -200 -200")
+            x, y = x0, y0
+            while x > 0 or y > 0:
+                dx = min(200, x)
+                dy = min(200, y)
+                b.hmp("mouse_move %d %d" % (dx, dy))
+                x -= dx
+                y -= dy
+            time.sleep(0.4)
+            b.hmp("mouse_button 1")
+            time.sleep(0.5)
+            b.hmp("mouse_move %d %d" % (x1 - x0, y1 - y0))
+            time.sleep(0.5)
+            b.hmp("mouse_button 0")
+            time.sleep(0.3)
+
+        b.send("run gui6-pe.exe")
+        b.wait_for("gui6: up", 20, "GUI6 window created")
+        b.wait_for("gui6: range=0-40", 20,
+                   "GUI6 scroll range set")
+        b.wait_for("gui6: pos=30", 20, "GUI6 scroll pos set")
+        b.wait_for("gui6: int=12345", 20,
+                   "GUI6 dialog int round trip")
+        b.wait_for("gui6: text=-77", 20,
+                   "GUI6 dialog text round trip")
+        b.wait_for("gui6: tick ok", 20, "GUI6 tick count")
+        b.wait_for("gui6: rel ok", 20, "GUI6 window relations")
+        print("ok: gui6-pe.exe scroll APIs and dialog helpers")
+        # 水平バー (50,40) 260x20、範囲 0..40・位置 30:
+        # つまみは相対 164 から長さ 27 → 中心 (227,50)。
+        # 軌道 (150,50)、矢印の面 (52,42)、縦バーの
+        # つまみ (490,110) も見る。
+        wait_gui_pixel(227, 50, (0xC8, 0xC8, 0xC8), 15,
+                       "GUI6 thumb at pos 30")
+        wait_gui_pixel(150, 50, (0xE8, 0xE8, 0xE8), 10,
+                       "GUI6 scroll track")
+        wait_gui_pixel(52, 42, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI6 arrow face")
+        wait_gui_pixel(490, 110, (0xC8, 0xC8, 0xC8), 10,
+                       "GUI6 vertical thumb")
+        print("ok: gui6-pe.exe scrollbar rendering")
+        # 右矢印 → SB_LINERIGHT、左矢印 → SB_LINELEFT、
+        # 縦バーの下矢印 → WM_VSCROLL。ゲストは本物の
+        # アプリと同じく SetScrollPos で応答する。
+        click_at(surf_x + 300, surf_y + 50)
+        b.wait_for("gui6: hscroll=1", 20,
+                   "GUI6 line right notified")
+        print("ok: gui6-pe.exe arrow click notified")
+        click_at(surf_x + 60, surf_y + 50)
+        b.wait_for("gui6: hscroll=0", 20,
+                   "GUI6 line left notified")
+        click_at(surf_x + 490, surf_y + 270)
+        b.wait_for("gui6: vscroll=1", 20,
+                   "GUI6 vertical scroll notified")
+        print("ok: gui6-pe.exe vertical scroll notified")
+        # つまみを +40px ドラッグ: THUMBTRACK を経て
+        # THUMBPOSITION の位置が 30 より進む。
+        drag_at(surf_x + 227, surf_y + 50, surf_x + 267,
+                surf_y + 50)
+        b.wait_for("gui6: thumbpos ok", 20,
+                   "GUI6 thumb drag notified")
+        print("ok: gui6-pe.exe thumb drag")
+        # 本体をクリックしてフォーカスを窓へ戻し、'N'
+        # で無効化の段階へ進む。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey n")
+        b.wait_for("gui6: disabled", 20, "GUI6 button disabled")
+        wait_gui_pixel(53, 123, (0xE0, 0xE0, 0xE0), 15,
+                       "GUI6 disabled button dimmed")
+        print("ok: gui6-pe.exe EnableWindow dims the button")
+        # 無効なボタンはクリックできない (押せていたら
+        # ゲストが bad-click を出して落ちる)。
+        click_at(surf_x + 100, surf_y + 134)
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey n")
+        b.wait_for("gui6: enabled", 20, "GUI6 button re-enabled")
+        print("ok: gui6-pe.exe disabled button ignored clicks")
+        click_at(surf_x + 100, surf_y + 134)
+        b.wait_for("gui6: clicked", 20,
+                   "GUI6 button click after enable")
+        print("ok: gui6-pe.exe re-enabled button clicks")
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui6: done", 20, "GUI6 finished cleanly")
+        b.wait_for("compat: gui6-pe.exe exited with code 0.",
+                   20, "GUI6 exit code 0")
+        print("ok: run gui6-pe.exe (stage 8 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # PE ゲスト (gui7-pe.exe、27H2 段階 9) ---
+        # テンプレート (30,20) 170x110 単位、8pt →
+        # 1 単位 2px: ダイアログは画面 (60,40) 340x220。
+        # EDIT は絶対 (80,60) 200x24、LISTBOX は
+        # (300,60) 90x60、OK は (300,220) 80x24。
+        b.send("run gui7-pe.exe")
+        b.wait_for("gui7: up", 20, "GUI7 window created")
+        b.wait_for("gui7: init", 20,
+                   "GUI7 dialog WM_INITDIALOG ran")
+        print("ok: gui7-pe.exe modal dialog created")
+        wait_gui_pixel(65, 45, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI7 dialog face color")
+        print("ok: gui7-pe.exe dialog background painted")
+        click_at(surf_x + 345, surf_y + 70)
+        b.wait_for("gui7: lbsel", 20,
+                   "GUI7 listbox selection notified")
+        print("ok: gui7-pe.exe LBN_SELCHANGE delivered")
+        click_at(surf_x + 180, surf_y + 72)
+        b.hmp("sendkey z")
+        click_at(surf_x + 340, surf_y + 232)
+        b.wait_for("gui7: edit=abcz", 20,
+                   "GUI7 dialog edit read back at IDOK")
+        b.wait_for("gui7: ret ok", 20,
+                   "GUI7 DialogBox returned 42")
+        print("ok: gui7-pe.exe modal dialog round trip")
+        b.wait_for("gui7: em ok", 20,
+                   "GUI7 EDIT messages verified")
+        print("ok: gui7-pe.exe EM_* messages")
+        b.wait_for("gui7: minit", 20,
+                   "GUI7 modeless WM_INITDIALOG ran")
+        b.wait_for("gui7: modeless up", 20,
+                   "GUI7 modeless dialog created")
+        b.wait_for("gui7: enddlg0", 20,
+                   "GUI7 EndDialog refused the modeless dialog")
+        wait_gui_pixel(65, 45, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI7 modeless dialog face color")
+        click_at(surf_x + 340, surf_y + 232)
+        b.wait_for("gui7: modeless ok", 20,
+                   "GUI7 modeless OK handled")
+        print("ok: gui7-pe.exe modeless dialog")
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui7: done", 20, "GUI7 finished cleanly")
+        b.wait_for("compat: gui7-pe.exe exited with code 0.",
+                   20, "GUI7 exit code 0")
+        print("ok: run gui7-pe.exe (stage 9 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 7 (evilgui7-pe.exe) ---
+        # モーダルダイアログの DlgProc が WM_COMMAND
+        # (IDOK) の処理中にアドレス 0 へ書く。モーダル
+        # 配送の経路の中で落ちてもゲストだけが終わる
+        # こと。
+        b.send("run evilgui7-pe.exe")
+        b.wait_for("evil7: ready", 20, "evil GUI7 started")
+        b.wait_for("evil7: init", 20,
+                   "evil GUI7 dialog initialised")
+        click_at(surf_x + 340, surf_y + 232)
+        b.wait_for("evil7: cmd", 20,
+                   "evil GUI7 saw WM_COMMAND")
+        b.wait_for("run: evilgui7-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI7 guest killed in DlgProc")
+        print("ok: run evilgui7-pe.exe killed inside "
+              "DlgProc")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI7 crash")
+        print("ok: compat layer alive after the GUI7 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- COMBOBOX とダイアログのキー処理の PE
+        # ゲスト (gui8-pe.exe、27H2 段階 10) ---
+        # 窓 A は (40,30) 480x340、コンボ 401 は絶対
+        # (50,40) 200x120 (編集部は上 24px、ボタンは
+        # 右端 18px)。ダイアログは gui7 と同じく
+        # (60,40) 340x220、コンボ 502 は絶対
+        # (80,100) 200x80。
+        b.send("run gui8-pe.exe")
+        b.wait_for("gui8: up", 20, "GUI8 window created")
+        b.wait_for("gui8: combo up", 20, "GUI8 combo filled")
+        print("ok: gui8-pe.exe window and combo created")
+        wait_gui_pixel(60, 50, (0xFF, 0xFF, 0xFF), 15,
+                       "GUI8 combo edit part")
+        wait_gui_pixel(234, 44, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI8 combo drop button")
+        print("ok: gui8-pe.exe combo rendering")
+        # ドロップボタンを押すと一覧が開く。
+        click_at(surf_x + 241, surf_y + 52)
+        b.wait_for("gui8: dropped", 20, "GUI8 CBN_DROPDOWN")
+        wait_gui_pixel(200, 74, (0x24, 0x56, 0xA6), 15,
+                       "GUI8 dropped list hot row")
+        wait_gui_pixel(200, 94, (0xFF, 0xFF, 0xFF), 10,
+                       "GUI8 dropped list body")
+        print("ok: gui8-pe.exe dropdown opened")
+        # 3 行目 (gamma) をクリックして確定する。
+        click_at(surf_x + 150, surf_y + 114)
+        b.wait_for("gui8: sel=2:gamma", 20,
+                   "GUI8 click selected gamma")
+        print("ok: gui8-pe.exe CBN_SELCHANGE from the list")
+        # 編集部の文字側をクリックして打鍵すると
+        # CBN_EDITCHANGE が来る。
+        click_at(surf_x + 100, surf_y + 52)
+        b.hmp("sendkey x")
+        b.wait_for("gui8: editchg", 20, "GUI8 CBN_EDITCHANGE")
+        print("ok: gui8-pe.exe edit change notified")
+        # Tab 移動: EDIT 402 → (Tab) → 403 →
+        # (Shift+Tab) → 402。打鍵の届き先で確かめる。
+        click_at(surf_x + 100, surf_y + 192)
+        b.hmp("sendkey a")
+        b.wait_for("gui8: e402", 20, "GUI8 typing in EDIT 402")
+        b.hmp("sendkey tab")
+        b.hmp("sendkey b")
+        b.wait_for("gui8: e403", 20,
+                   "GUI8 Tab moved to EDIT 403")
+        b.hmp("sendkey shift-tab")
+        b.hmp("sendkey c")
+        b.wait_for("gui8: e402", 20,
+                   "GUI8 Shift+Tab moved back to EDIT 402")
+        print("ok: gui8-pe.exe Tab navigation")
+        # Tab を 2 回でボタン 404 へ、Enter でクリック。
+        b.hmp("sendkey tab")
+        b.hmp("sendkey tab")
+        b.hmp("sendkey ret")
+        b.wait_for("gui8: btn", 20,
+                   "GUI8 Enter clicked the button")
+        print("ok: gui8-pe.exe button via Tab and Enter")
+        # 本体をクリックして 'D' でダイアログを開く。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey d")
+        b.wait_for("gui8: dlg init", 20, "GUI8 dialog opened")
+        wait_gui_pixel(65, 45, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI8 dialog face color")
+        print("ok: gui8-pe.exe dialog created")
+        # Tab でコンボへ移り、下キーで選択する。
+        b.hmp("sendkey tab")
+        b.hmp("sendkey down")
+        b.wait_for("gui8: dlgcb=0:one", 20,
+                   "GUI8 dialog combo selection")
+        print("ok: gui8-pe.exe dialog Tab and selection")
+        # ドロップを開いて 2 行目 (two) を選ぶ。
+        click_at(surf_x + 271, surf_y + 112)
+        wait_gui_pixel(250, 130, (0x24, 0x56, 0xA6), 15,
+                       "GUI8 dialog dropped hot row")
+        wait_gui_pixel(90, 172, (0xFF, 0xFF, 0xFF), 10,
+                       "GUI8 dialog dropped list body")
+        click_at(surf_x + 150, surf_y + 154)
+        b.wait_for("gui8: dlgcb=1:two", 20,
+                   "GUI8 dialog list click selected two")
+        print("ok: gui8-pe.exe dialog dropdown selection")
+        # Enter で既定ボタン (IDOK) が効く。
+        b.hmp("sendkey ret")
+        b.wait_for("gui8: dlg ok", 20,
+                   "GUI8 dialog default button")
+        b.wait_for("gui8: dlg ret ok", 20,
+                   "GUI8 DialogBox returned 9")
+        print("ok: gui8-pe.exe dialog Enter default")
+        # もう一度開いて Esc で IDCANCEL。
+        b.wait_for("gui8: dlg init", 20, "GUI8 dialog reopened")
+        b.hmp("sendkey esc")
+        b.wait_for("gui8: dlg esc", 20, "GUI8 dialog Esc")
+        b.wait_for("gui8: dlg esc ok", 20,
+                   "GUI8 DialogBox returned 2")
+        b.wait_for("gui8: done", 20, "GUI8 finished cleanly")
+        b.wait_for("compat: gui8-pe.exe exited with code 0.",
+                   20, "GUI8 exit code 0")
+        print("ok: run gui8-pe.exe (stage 10 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 8 (evilgui8-pe.exe) ---
+        # CBN_SELCHANGE の処理中にアドレス 0 へ書く。
+        b.send("run evilgui8-pe.exe")
+        b.wait_for("evil8: ready", 20, "evil GUI8 started")
+        b.wait_for("evil8: init", 20,
+                   "evil GUI8 dialog initialised")
+        click_at(surf_x + 271, surf_y + 72)
+        click_at(surf_x + 150, surf_y + 114)
+        b.wait_for("evil8: selchg", 20,
+                   "evil GUI8 saw CBN_SELCHANGE")
+        b.wait_for("run: evilgui8-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI8 guest killed in CBN_SELCHANGE")
+        print("ok: run evilgui8-pe.exe killed inside "
+              "CBN_SELCHANGE")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI8 crash")
+        print("ok: compat layer alive after the GUI8 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- ファイルダイアログの複数選択と EDIT の
+        # 仕上げの PE ゲスト (gui9-pe.exe、27H2 段階 11) ---
+        # ゲストが g9/ に 3 ファイル作ってから複数選択の
+        # Open ダイアログ (初期フォルダ g9) を開く。
+        # ダイアログは (100,75) 440x330、一覧は (112,139)
+        # から行高 20 で、行 0 = ".."、行 1 = a.txt、
+        # 行 2 = b.txt、行 3 = c.txt。
+        # ゲスト終了直後はシリアル送信がまれに落ちる
+        # (エコーが返らない) ので、エコーを確認して
+        # 届いていなければ再送する。
+        for _try in range(3):
+            b.send("run gui9-pe.exe")
+            try:
+                b.wait_for("run gui9-pe.exe", 5,
+                           "GUI9 run echo")
+                break
+            except CompatTestFailure:
+                if _try == 2:
+                    raise
+        wait_gui_pixel(200, 90, (0x24, 0x56, 0xA6), 20,
+                       "GUI9 open dialog title bar")
+        print("ok: gui9-pe.exe multi-select dialog opened")
+        click_at(surf_x + 200, surf_y + 169)   # a.txt に印
+        click_at(surf_x + 200, surf_y + 189)   # b.txt に印
+        wait_gui_pixel(200, 169, (0x3A, 0x6E, 0xA5), 15,
+                       "GUI9 marked row colour")
+        print("ok: gui9-pe.exe two files marked")
+        click_at(surf_x + 380, surf_y + 385)   # Open
+        b.wait_for("gui9: multi=g9|a.txt|b.txt", 20,
+                   "GUI9 multi-select result")
+        print("ok: gui9-pe.exe multi-select returned "
+              "dir and two names")
+        # 保存ダイアログと上書き確認: Save → 確認で
+        # No (ダイアログへ戻る) → Save → Yes (確定)。
+        wait_gui_pixel(200, 90, (0x24, 0x56, 0xA6), 20,
+                       "GUI9 save dialog title bar")
+        click_at(surf_x + 380, surf_y + 385)   # Save
+        wait_gui_pixel(230, 285, (0xE1, 0xE1, 0xE1), 15,
+                       "GUI9 overwrite prompt Yes button")
+        print("ok: gui9-pe.exe overwrite prompt shown")
+        click_at(surf_x + 370, surf_y + 290)   # No
+        wait_gui_pixel(230, 285, (0xFF, 0xFF, 0xFF), 15,
+                       "GUI9 prompt closed back to dialog")
+        print("ok: gui9-pe.exe No returned to the dialog")
+        click_at(surf_x + 380, surf_y + 385)   # Save
+        wait_gui_pixel(230, 285, (0xE1, 0xE1, 0xE1), 15,
+                       "GUI9 overwrite prompt again")
+        click_at(surf_x + 260, surf_y + 290)   # Yes
+        b.wait_for("gui9: saved=g9/a.txt", 20,
+                   "GUI9 save confirmed after Yes")
+        print("ok: gui9-pe.exe overwrite confirmed")
+        b.wait_for("gui9: up", 20, "GUI9 window created")
+        b.wait_for("gui9: editmsg ok", 20,
+                   "GUI9 EDIT message checks")
+        print("ok: gui9-pe.exe EDIT messages verified")
+        # EDIT 601 は絶対 (50,40) 200x24。打鍵すると
+        # EN_CHANGE で本文が報告される。
+        click_at(surf_x + 150, surf_y + 52)
+        b.hmp("sendkey a")
+        b.hmp("sendkey x")
+        b.hmp("sendkey c")
+        b.wait_for("gui9: edit=axc", 20, "GUI9 typing")
+        print("ok: gui9-pe.exe typing reported")
+        # Shift+左で末尾 1 文字を選択し、打鍵で置換。
+        b.hmp("sendkey shift-left")
+        b.hmp("sendkey z")
+        b.wait_for("gui9: edit=axz", 20,
+                   "GUI9 shift selection replaced")
+        print("ok: gui9-pe.exe shift selection replaced "
+              "by typing")
+        # パスワード文字: ボタン 602 (絶対 (50,80)
+        # 80x26) を押すと表示が伏せ字 (同じ字形が
+        # 並ぶ) になり、本文の報告は実文字列のまま。
+        def edit_cells():
+            w3, h3, raw3 = b.screendump(shot_gui)
+            cells = []
+            for cx0 in (54, 66, 78):
+                out = bytearray()
+                for yy in range(surf_y + 42, surf_y + 56):
+                    k0 = (yy * w3 + surf_x + cx0) * 3
+                    out += raw3[k0:(yy * w3 + surf_x +
+                                    cx0 + 12) * 3]
+                cells.append(bytes(out))
+            return cells
+
+        cells_before = edit_cells()
+        if cells_before[0] == cells_before[1]:
+            raise CompatTestFailure(
+                "GUI9 edit glyphs unexpectedly identical")
+        click_at(surf_x + 90, surf_y + 92)
+        b.wait_for("gui9: pwset", 20, "GUI9 password set")
+        b.wait_for("gui9: pwtext=axz", 20,
+                   "GUI9 real text kept")
+        cells_after = edit_cells()
+        if cells_after[0] != cells_after[1] or \
+                cells_after[1] != cells_after[2]:
+            raise CompatTestFailure(
+                "GUI9 masked glyphs are not uniform")
+        if cells_after[0] == cells_before[0]:
+            raise CompatTestFailure(
+                "GUI9 masked glyph did not change")
+        print("ok: gui9-pe.exe password char masks the "
+              "edit text")
+        # 本体をクリックして 'Q' で正常終了。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui9: done", 20, "GUI9 finished")
+        b.wait_for("compat: gui9-pe.exe exited with code 0.",
+                   20, "GUI9 exit code 0")
+        print("ok: run gui9-pe.exe (stage 11 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 検索・項目データ・CF_UNICODETEXT・
+        # フォーカス矩形・下線の PE ゲスト
+        # (gui10-pe.exe、27H2 段階 12) ---
+        # ゲスト終了直後は run のエコーがまれに
+        # 落ちる (gui9 と同じ) ので再送する。
+        for _attempt in range(3):
+            b.send("run gui10-pe.exe")
+            try:
+                b.wait_for("run gui10-pe.exe", 5,
+                           "GUI10 run echo")
+                break
+            except CompatTestFailure:
+                continue
+        b.wait_for("gui10: up", 20, "GUI10 window created")
+        b.wait_for("gui10: find ok", 20,
+                   "GUI10 listbox find and item data")
+        print("ok: gui10-pe.exe listbox find and item data")
+        b.wait_for("gui10: cbfind ok", 20,
+                   "GUI10 combo find and item data")
+        print("ok: gui10-pe.exe combo find and item data")
+        b.wait_for("gui10: clip=Hiあ", 20,
+                   "GUI10 clipboard conversion")
+        print("ok: gui10-pe.exe CF_UNICODETEXT round trip")
+        b.wait_for("gui10: font ok", 20,
+                   "GUI10 underline TextOut")
+        # 下線: 文字は表面 (50,320) から 32px。下端
+        # 内側の y 349 は黒く、取消線の位置 y 336 は
+        # 地色のまま (字形の届かない x 110 で見る)。
+        wait_gui_pixel(110, 349, (0x00, 0x00, 0x00), 15,
+                       "GUI10 underline pixel")
+        wait_gui_pixel(110, 336, (0x2E, 0x86, 0xC1), 10,
+                       "GUI10 no strikeout pixel")
+        print("ok: gui10-pe.exe underline drawn")
+        b.wait_for("gui10: ready", 20, "GUI10 ready")
+        # ボタン 603 (表面 (50,280)、80x26) の中央を
+        # クリックしてフォーカスさせ、点線を見る:
+        # 上端の (52,282) と (53,282) が黒、下端は
+        # (52,303) が点で (54,303) が地色の空き。
+        # 空きと消去の確認は下端で見る: ボタンの題字
+        # "Focus" は左上 (52,282) 付近に白インクで
+        # 描かれており、上端の空きは題字と重なって
+        # 地色にならないため。
+        click_at(surf_x + 90, surf_y + 293)
+        wait_gui_pixel(52, 282, (0x00, 0x00, 0x00), 15,
+                       "GUI10 button focus rect dot")
+        wait_gui_pixel(53, 282, (0x00, 0x00, 0x00), 10,
+                       "GUI10 button focus rect dot 2")
+        wait_gui_pixel(52, 303, (0x00, 0x00, 0x00), 10,
+                       "GUI10 button focus rect bottom")
+        wait_gui_pixel(54, 303, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI10 button focus rect gap")
+        print("ok: gui10-pe.exe focus rect on the button")
+        # Tab で EDIT 604 (表面 (140,280)) へ移動:
+        # ボタンの点は消え、EDIT に点が出る。消去の
+        # 確認も題字と重ならない下端の点で見る。
+        b.hmp("sendkey tab")
+        wait_gui_pixel(142, 282, (0x00, 0x00, 0x00), 15,
+                       "GUI10 edit focus rect dot")
+        wait_gui_pixel(52, 303, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI10 button focus rect cleared")
+        print("ok: gui10-pe.exe focus rect moved by Tab")
+        # 本体をクリックして 'Q' で正常終了。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui10: done", 20, "GUI10 finished")
+        b.wait_for("compat: gui10-pe.exe exited with code 0.",
+                   20, "GUI10 exit code 0")
+        print("ok: run gui10-pe.exe (stage 12 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 深いサブメニュー・ニーモニック・小さな
+        # API の PE ゲスト (gui11-pe.exe、27H2 段階 13) ---
+        for _attempt in range(3):
+            b.send("run gui11-pe.exe")
+            try:
+                b.wait_for("run gui11-pe.exe", 5,
+                           "GUI11 run echo")
+                break
+            except CompatTestFailure:
+                continue
+        b.wait_for("gui11: up", 20, "GUI11 window created")
+        b.wait_for("gui11: api ok", 20,
+                   "GUI11 small messages verified")
+        print("ok: gui11-pe.exe CB/LB item height and "
+              "dropped rect")
+        b.wait_for("gui11: ready", 20, "GUI11 ready")
+        # バーの下線: "&File" の F のセル (表面 x 48〜57、
+        # 下線は y 44〜45) の右端 (56,45) は字形が無く、
+        # 下線だけが白くする。"A&&B" (3 番目の項目、
+        # 文字は x 208 から) にはニーモニックが無い
+        # ので、A のセル (213,45) と B のセル (241,45)
+        # は地の黒のまま。
+        wait_gui_pixel(56, 45, (0xFF, 0xFF, 0xFF), 15,
+                       "GUI11 bar mnemonic underline")
+        wait_gui_pixel(213, 45, (0x00, 0x00, 0x00), 10,
+                       "GUI11 no underline for && (A)")
+        wait_gui_pixel(241, 45, (0x00, 0x00, 0x00), 10,
+                       "GUI11 no underline for && (B)")
+        print("ok: gui11-pe.exe bar mnemonic underline")
+        # Alt+F で File ポップアップ (表面 (40,54)
+        # 120x70) が開く。"&Open" の O の下線は
+        # (60,71)。3 行目 "A&B" の行には下線が無い
+        # ((65,115) は黒のまま)。
+        b.hmp("sendkey alt-f")
+        wait_gui_pixel(100, 100, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI11 File popup opened by Alt+F")
+        wait_gui_pixel(60, 71, (0xFF, 0xFF, 0xFF), 10,
+                       "GUI11 popup mnemonic underline")
+        wait_gui_pixel(65, 115, (0x00, 0x00, 0x00), 10,
+                       "GUI11 no underline in popup && item")
+        print("ok: gui11-pe.exe Alt+F opened the menu")
+        # 開いたメニュー内で x を押すと E&xit (412)。
+        b.hmp("sendkey x")
+        b.wait_for("gui11: cmd=412", 20,
+                   "GUI11 mnemonic ran E&xit")
+        print("ok: gui11-pe.exe mnemonic executed an item")
+        # Alt+H はバーのコマンド項目 &Help (402) を
+        # 直接実行する。
+        b.hmp("sendkey alt-h")
+        b.wait_for("gui11: cmd=402", 20,
+                   "GUI11 Alt+H ran the bar command")
+        print("ok: gui11-pe.exe Alt+H bar command")
+        # Alt+D で Deep を開き、Down+Enter で連鎖を
+        # 辿る。各段は 2 項目 (Next + 通常項目) で
+        # 高さ 48、位置は右へ 116px / 下へ 2px ずつ
+        # ずれ、右端で x=520 に止まる。7 回辿ると
+        # 8 階層目 (520,68) が開く。
+        b.hmp("sendkey alt-d")
+        wait_gui_pixel(130, 60, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI11 Deep level 1 opened")
+        for _lv in range(7):
+            b.hmp("sendkey down")
+            time.sleep(0.3)
+            b.hmp("sendkey ret")
+            time.sleep(0.3)
+        wait_gui_pixel(600, 100, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI11 submenu level 8 opened")
+        print("ok: gui11-pe.exe 8 submenu levels opened")
+        # 9 階層目は開かない: 開いていれば (522,117)
+        # に 9 段目の下枠 (灰色) が出るはずが、地の
+        # 黒のまま。そして Down+Enter は 8 階層目の
+        # &Bottom (420) を実行する (9 段目が開いて
+        # いればそちらの 421 になる)。
+        b.hmp("sendkey down")
+        time.sleep(0.3)
+        b.hmp("sendkey ret")
+        time.sleep(0.5)
+        wait_gui_pixel(522, 117, (0x00, 0x00, 0x00), 10,
+                       "GUI11 9th level did not open")
+        b.hmp("sendkey down")
+        time.sleep(0.3)
+        b.hmp("sendkey ret")
+        b.wait_for("gui11: cmd=420", 20,
+                   "GUI11 deepest command ran")
+        print("ok: gui11-pe.exe 9th level refused, "
+              "level 8 command ran")
+        # Esc は 1 階層ずつ閉じる: 4 階層開いて Esc、
+        # 最深だった場所 (474,62) は窓の地色に戻り、
+        # 残りの階層は顔色のまま ((360,90) は 3 階層目
+        # の 2 行目で、強調行ではない場所)。
+        b.hmp("sendkey alt-d")
+        wait_gui_pixel(130, 60, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI11 Deep reopened")
+        for _lv in range(3):
+            b.hmp("sendkey down")
+            time.sleep(0.3)
+            b.hmp("sendkey ret")
+            time.sleep(0.3)
+        wait_gui_pixel(474, 62, (0xF0, 0xF0, 0xF0), 15,
+                       "GUI11 level 4 opened")
+        b.hmp("sendkey esc")
+        wait_gui_pixel(474, 62, (0x2E, 0x86, 0xC1), 15,
+                       "GUI11 Esc closed the deepest level")
+        wait_gui_pixel(360, 90, (0xF0, 0xF0, 0xF0), 10,
+                       "GUI11 level 3 still open after Esc")
+        print("ok: gui11-pe.exe Esc closes one level")
+        b.hmp("sendkey esc")
+        time.sleep(0.3)
+        b.hmp("sendkey esc")
+        time.sleep(0.3)
+        b.hmp("sendkey esc")
+        wait_gui_pixel(122, 56, (0x2E, 0x86, 0xC1), 15,
+                       "GUI11 all levels closed")
+        print("ok: gui11-pe.exe Esc closed every level")
+        # 本体をクリックして 'Q' で正常終了。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui11: done", 20, "GUI11 finished")
+        b.wait_for("compat: gui11-pe.exe exited with code 0.",
+                   20, "GUI11 exit code 0")
+        print("ok: run gui11-pe.exe (stage 13 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 6 (evilgui6-pe.exe) ---
+        # WM_HSCROLL の処理中にアドレス 0 へ書く。新しい
+        # スクロール通知の経路の中で落ちてもゲストだけ
+        # が終わること。
+        b.send("run evilgui6-pe.exe")
+        b.wait_for("evil6: ready", 20, "evil GUI6 started")
+        click_at(surf_x + 300, surf_y + 50)
+        b.wait_for("evil6: scroll", 20,
+                   "evil GUI6 saw WM_HSCROLL")
+        b.wait_for("run: evilgui6-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI6 guest killed in WM_HSCROLL")
+        print("ok: run evilgui6-pe.exe killed inside "
+              "WM_HSCROLL")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI6 crash")
+        print("ok: compat layer alive after the GUI6 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト (evilgui-pe.exe) ---
+        # WndProc が WM_CREATE でアドレス 0 に書く。WndProc
+        # 呼び出しの最中でもゲストだけが終わること。
+        b.send("run evilgui-pe.exe")
+        b.wait_for("run: evilgui-pe.exe: guest killed "
+                   "(fault, sandbox)", 20,
+                   "evil GUI guest killed in WndProc")
+        print("ok: run evilgui-pe.exe killed inside WndProc")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI crash")
+        print("ok: compat layer alive after the GUI crash")
         b.wait_for("prismos> ", 20, "shell prompt")
 
         # --- Mach-O ゲスト (hello.macho) ---

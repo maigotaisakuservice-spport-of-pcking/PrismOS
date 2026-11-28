@@ -33,8 +33,12 @@
  * グラフィクスはゲスト専用の窓 (640x480) への矩形・
  * 画像・文字列描画、ネットワークは TCP クライアント
  * (接続・送受信・名前解決) に対応する。GUI ウィジェット
- * やサーバー側ソケットは未対応。カーネル内蔵アプリ自体
- * の隔離は無い (それらはカーネルの一部として動く)。
+ * やサーバー側ソケットは未対応。組み込みアプリの分離は
+ * GUI セッション (COMPAT_SYS_GUI_* と kernel/guisess.c)
+ * が担う: 移行済みアプリはこの呼び出しでシェルと通信し、
+ * 自分のアドレス空間で動く。未移行のアプリは従来通り
+ * カーネルの一部として動く (移行状況はリリースノートに
+ * 正直に記載)。
  */
 #ifndef PRISM_COMPAT_H
 #define PRISM_COMPAT_H
@@ -67,6 +71,200 @@
 #define COMPAT_SYS_NET_SEND 16    /* (handle, ptr, len) -> sent */
 #define COMPAT_SYS_NET_RECV 17    /* (handle, ptr, cap) -> n */
 #define COMPAT_SYS_NET_CLOSE 18   /* (handle) -> 0 */
+/* GUI セッション (分離した組み込みアプリ) 用。セッションの
+ * 文脈 (compat_io.gui が設定されているとき) でのみ有効で、
+ * それ以外は -ENOSYS。アプリはサーフェスへ描き、シェルから
+ * イベントを受けて動く (kernel/guisess.c)。 */
+#define COMPAT_SYS_GUI_WAIT 19 /* () -> 1: イベントがメール
+                                * ボックスにある。無ければ
+                                * ゲストは yield する */
+#define COMPAT_SYS_GUI_TIME 20 /* (ptr compat_gui_time) -> 0 */
+#define COMPAT_SYS_GUI_TEXT_AA 21 /* (x, y, ptr str, fg=r10,
+                                   * bg=r8 (-1 = 透明), px=r9)
+                                   * -> 描画幅 */
+#define COMPAT_SYS_GUI_TEXT_AA_W 22 /* (ptr str, px=r9) -> 幅 */
+#define COMPAT_SYS_GUI_THEME 23 /* (ptr compat_gui_theme) -> 0 */
+#define COMPAT_SYS_GUI_LOG 24   /* (ptr str) -> 0 (シリアル) */
+#define COMPAT_SYS_GUI_FILL_ROUND 25 /* (x, y, w, h, r=r8,
+                                      * color=r9) */
+#define COMPAT_SYS_GUI_STROKE_ROUND 26 /* (x, y, w, h, r=r8,
+                                        * color=r9) */
+/* アラームとタイマー完了通知はシェル側のサービス (アプリが
+ * 前景でなくても鳴らすため)。アプリは設定だけを渡す。 */
+#define COMPAT_SYS_GUI_ALARM 27 /* (ptr compat_gui_alarm,
+                                 * set=rsi: 0=読む 1=書く) */
+#define COMPAT_SYS_GUI_TIMER_WATCH 28 /* (deadline=rdi: epoch
+                                       * 秒、0 = 解除) */
+/* ファイル書き込み (セッション専用)。互換ゲストの fd 経由
+ * 書き込み (上限 4096 バイト) では足りないアプリの保存用。
+ * 保護ファイルには書けない (dispatcher が検証する)。 */
+#define COMPAT_SYS_GUI_FILE_WRITE 29 /* (ptr name, ptr data,
+                                      * len) -> 0 */
+#define COMPAT_GUI_FILE_MAX (256 * 1024)
+/* 第 2 バッチの分離アプリ (連絡先・写真・音楽・通知履歴)
+ * 用の追加呼び出し。どれもセッション文脈でのみ使える
+ * (フックが無ければ -ENOSYS)。 */
+#define COMPAT_SYS_GUI_FILE_LIST 31 /* (ptr compat_gui_file_ent)
+                                     * -> 0 / -ENOENT */
+#define COMPAT_SYS_GUI_FILE_READ 32 /* (ptr name, ptr buf,
+                                     * cap) -> 読んだ長さ */
+#define COMPAT_SYS_GUI_DRAW_IMAGE 33 /* (ptr compat_gui_image)
+                                      * -> 0 / -EINVAL */
+#define COMPAT_SYS_GUI_SET_WALLPAPER 34 /* (ptr name)
+                                         * -> 0 / -EINVAL */
+#define COMPAT_SYS_GUI_AUDIO 35 /* (ptr compat_gui_audio)
+                                 * -> 0 / -EINVAL */
+#define COMPAT_SYS_GUI_NOTIF 36 /* (ptr compat_gui_notif)
+                                 * -> 0 / -EINVAL */
+/* PE ゲストの WndProc 戻り (27H2 段階 3)。ランナーが
+ * WndProc を呼ぶとき、戻り先スタブがこの番号を呼び、
+ * WndProc の戻り値を r10 で渡す。振り分けは pe.c 側の
+ * 状態機械が受け、ランナーへ yield する。PE の文脈が
+ * 無ければ -ENOSYS。 */
+#define COMPAT_SYS_WNDPROC_RET 30
+
+/* yield の戻りコード: ゲストが GUI_WAIT で止まり、文脈が
+ * gui_saved_frame に保存されたことをランナーへ伝える。 */
+#define COMPAT_YIELD (-2001)
+
+/* 分離アプリのアドレス配置 (セッション専用 PML4 内)。
+ * メールボックスはイベント受け渡し用、サーフェスは描画先
+ * (シェルが合成する)。どちらもゲストから読み書きできる。 */
+#define GUI_MAILBOX_VA 0x0000600000000000ULL
+#define GUI_SURFACE_VA 0x0000600000100000ULL
+#define GUI_SURFACE_MAX (64ULL * 1024 * 1024)
+
+/* シェル → アプリのイベント (メールボックス先頭に置く)。 */
+#define GUI_EV_NONE 0
+#define GUI_EV_INIT 1   /* 起動直後: 初回描画せよ */
+#define GUI_EV_KEY 2    /* code = キーコード (DESK_KEY_* 含む) */
+#define GUI_EV_CLICK 3  /* 左ボタン押下: x, y (内容相対) */
+#define GUI_EV_MOVE 4   /* 移動: x, y、code = ボタン状態 (bit0) */
+#define GUI_EV_TICK 5   /* 約 1 秒周期 */
+#define GUI_EV_RESIZE 6 /* w, h = 新しいサーフェス寸法 */
+#define GUI_EV_REDRAW 7 /* テーマ変更など: 全面再描画せよ */
+#define GUI_EV_CRASH 8  /* テスト専用: わざとフォルトせよ */
+
+typedef struct {
+    uint32_t type;
+    uint32_t code;
+    int32_t x;
+    int32_t y;
+    uint32_t w;
+    uint32_t h;
+} compat_gui_event;
+
+/* GUI_TIME の結果。year は西暦 (2000+RTC 年)。 */
+typedef struct {
+    uint32_t year;
+    uint32_t month;
+    uint32_t day;
+    uint32_t hour;
+    uint32_t minute;
+    uint32_t second;
+    uint64_t epoch; /* 秒 (rtc_to_unix と同じ基準) */
+} compat_gui_time;
+
+/* GUI_ALARM の受け渡し用。 */
+typedef struct {
+    uint32_t hour;
+    uint32_t minute;
+    uint32_t on;
+} compat_gui_alarm;
+
+/* GUI_FILE_LIST の受け渡し用。suffix に一致する (末尾
+ * 一致、大文字小文字は区別しない) ファイルのうち index
+ * 番目 (VFS の並び順) の名前と大きさが返る。 */
+typedef struct {
+    char suffix[16]; /* in: ".bmp" など */
+    uint32_t index;  /* in */
+    char name[64];   /* out */
+    uint32_t size;   /* out */
+} compat_gui_file_ent;
+
+/* GUI_DRAW_IMAGE の受け渡し用。name の 24bit BMP を、
+ * 回転 (rot: 0..3、90 度単位で時計回り) してから元画像
+ * の (sx, sy, sw, sh) を切り出し、サーフェスの
+ * (dx, dy, dw, dh) へ拡縮して描く。dw か dh が 0 の
+ * ときは描かず、回転後の寸法だけを img_w/img_h に返す
+ * (ゲストが切り出し範囲を決めるために使う)。 */
+typedef struct {
+    char name[64]; /* in */
+    int32_t dx;    /* in */
+    int32_t dy;    /* in */
+    uint32_t dw;   /* in */
+    uint32_t dh;   /* in */
+    int32_t sx;    /* in */
+    int32_t sy;    /* in */
+    uint32_t sw;   /* in */
+    uint32_t sh;   /* in */
+    uint32_t rot;  /* in */
+    uint32_t img_w; /* out: 回転後の幅 */
+    uint32_t img_h; /* out: 回転後の高さ */
+} compat_gui_image;
+
+/* GUI_AUDIO の操作番号。 */
+#define COMPAT_GUI_AUDIO_GET_STATE 0
+#define COMPAT_GUI_AUDIO_PLAY 1 /* name のファイルを再生 */
+#define COMPAT_GUI_AUDIO_STOP 2
+#define COMPAT_GUI_AUDIO_PAUSE 3 /* 一時停止/再開の切り替え */
+#define COMPAT_GUI_AUDIO_VOLUME 4 /* delta だけ音量を変える */
+
+/* GUI_AUDIO の受け渡し用。操作のたびに最新の状態が
+ * out 欄へ戻る (シェルが音声デバイスと再生状態を保持
+ * する。アラームと同じ考え方)。 */
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t delta;  /* in: VOLUME のとき */
+    char name[64];  /* in: PLAY のとき */
+    uint32_t play_state; /* out: 0 停止, 1 再生中, 2 一時停止 */
+    int32_t state;  /* out: 0 通常, 1 再生済み, -1 失敗,
+                     * -2 デバイスなし */
+    uint32_t has_device; /* out */
+    uint32_t checked;    /* out: デバイス確認済みか */
+    uint32_t volume;     /* out: 0..100 */
+    uint32_t rate;       /* out: サンプルレート */
+    uint32_t total;      /* out: 総サンプル数 */
+    uint32_t played;     /* out: 再生済みサンプル数 */
+    char track[64];      /* out: 再生中のファイル名 */
+} compat_gui_audio;
+
+/* GUI_NOTIF の操作番号。 */
+#define COMPAT_GUI_NOTIF_COUNT 0 /* 件数だけを得る */
+#define COMPAT_GUI_NOTIF_GET 1 /* index (新しい順) を得る */
+#define COMPAT_GUI_NOTIF_CLEAR 2 /* 履歴を全部消す */
+
+/* GUI_NOTIF の受け渡し用。通知履歴はシェルが保持する
+ * (新しい通知はアプリが前面でなくても届くため)。 */
+typedef struct {
+    uint32_t op;    /* in */
+    uint32_t index; /* in: GET のとき (0 = 最新) */
+    uint32_t count; /* out: 履歴の件数 */
+    char time[8];   /* out: "HH:MM" (無ければ空) */
+    char text[64];  /* out: 本文 */
+} compat_gui_notif;
+
+/* GUI_THEME の結果。色は 0xRRGGBB。セル寸法と AA 本文
+ * サイズはデスクトップの現在の設定に一致する。マウス位置
+ * は内容相対 (ホバー判定用)。 */
+typedef struct {
+    uint32_t text;
+    uint32_t window_bg;
+    uint32_t accent;
+    uint32_t title_bg;
+    uint32_t dim;
+    uint32_t border;
+    uint32_t hover;
+    uint32_t card;
+    uint32_t language; /* 0 = 英語、1 = 日本語 */
+    uint32_t cell_w;
+    uint32_t cell_h;
+    uint32_t aa_body_px;
+    uint32_t surf_w;
+    uint32_t surf_h;
+    int32_t mouse_x;
+    int32_t mouse_y;
+} compat_gui_theme;
 
 #define COMPAT_FB_WIDTH 640
 #define COMPAT_FB_HEIGHT 480
@@ -172,13 +370,69 @@ typedef struct {
                    const uint32_t *pixels);
     int (*fb_text)(uint32_t x, uint32_t y, const char *s,
                    uint32_t rgb);
+    /* AA フォントで描く (PE ゲストのフォント選択用)。
+     * x, y は文字列の左上、px は em サイズ (12..64)、
+     * bold は太字マスターの選択。NULL のときフォント
+     * 選択済みの TextOut は fb_text へ落ちる。 */
+    int (*fb_text_aa)(uint32_t x, uint32_t y, const char *s,
+                      uint32_t rgb, int32_t px, int bold);
     int (*fb_flush)(void);
+    /* 1 画素を読む (PE ゲストの GetPixel 用)。失敗は負。
+     * NULL のとき GetPixel は失敗を返す (嘘の成功はしない)。 */
+    int (*fb_get_pixel)(uint32_t x, uint32_t y, uint32_t *rgb_out);
     int (*net_resolve)(const char *host, uint8_t ip_out[4]);
     int (*net_connect)(const char *host, uint16_t port);
     int (*net_send)(int handle, const uint8_t *data, size_t len);
     int (*net_recv)(int handle, uint8_t *buf, size_t cap);
     int (*net_close)(int handle);
+    /* FB の境界 (0 なら COMPAT_FB_WIDTH/HEIGHT)。GUI
+     * セッションがサーフェス寸法を渡すために使う。 */
+    uint32_t fb_w;
+    uint32_t fb_h;
 } compat_ext_io;
+
+/* GUI セッション用フック (分離アプリ)。カーネル側の
+ * セッション層 (kernel/guisess.c) が実物を渡す。色は
+ * 0xRRGGBB で受け渡し、画面形式への変換はフック側で行う。 */
+typedef struct {
+    /* イベントがメールボックスにあれば 1、無ければ 0
+     * (0 のときゲストは yield する)。 */
+    int (*wait_event)(void);
+    int (*time)(compat_gui_time *out);
+    /* AA テキストをサーフェスへ描く。bg < 0 で背景なし。
+     * 戻り値は描画幅 (失敗は負)。 */
+    int64_t (*text_aa)(uint32_t x, uint32_t y, const char *s,
+                       uint32_t fg_rgb, int32_t bg_rgb, uint32_t px);
+    uint64_t (*text_aa_width)(const char *s, uint32_t px);
+    int (*theme)(compat_gui_theme *out);
+    void (*log)(const char *s);
+    int (*fill_round)(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                      uint32_t r, uint32_t rgb);
+    int (*stroke_round)(uint32_t x, uint32_t y, uint32_t w,
+                        uint32_t h, uint32_t r, uint32_t rgb);
+    /* アラーム設定の読み書き (シェルが保持する)。 */
+    int (*alarm)(int set, compat_gui_alarm *a);
+    /* タイマー完了通知の予約 (epoch 秒、0 = 解除)。 */
+    int (*timer_watch)(uint64_t deadline_epoch);
+    /* ファイルへ書き出す (名前は検証済み、保護対象外)。 */
+    int (*file_write)(const char *name, const uint8_t *data,
+                      size_t len);
+    /* 末尾一致でファイルを列挙する (VFS の並び順)。 */
+    int (*file_list)(compat_gui_file_ent *ent);
+    /* ファイルの中身をゲストのバッファへ読む。読んだ
+     * 長さを返す (cap より大きいファイルは cap まで)。 */
+    int64_t (*file_read)(const char *name, uint8_t *buf,
+                         size_t cap);
+    /* BMP 画像をサーフェスへ描く (シェル側で解釈する。
+     * AA テキストと同じ考え方)。 */
+    int (*draw_image)(compat_gui_image *req);
+    /* 表示中の画像を壁紙にする (設定の保存までシェル側)。 */
+    int (*set_wallpaper)(const char *name);
+    /* 音声の再生状態の読み書き (シェルが保持する)。 */
+    int (*audio)(compat_gui_audio *a);
+    /* 通知履歴の読み取りと消去 (シェルが保持する)。 */
+    int (*notif)(compat_gui_notif *n);
+} compat_gui_io;
 
 /* 入出力のフック。 */
 typedef struct {
@@ -186,6 +440,7 @@ typedef struct {
     int (*read_in)(char *buf, size_t len);
     void (*log_unsupported)(uint64_t nr);
     const compat_ext_io *ext; /* 任意 (NULL 可) */
+    const compat_gui_io *gui; /* 任意 (NULL 可、セッション用) */
 } compat_io;
 
 typedef void *(*compat_alloc_fn)(size_t size);
@@ -210,6 +465,9 @@ void compat_free_image(compat_image *img, compat_free_fn free_fn);
 /* ゲストのポインタ検証: ランナーが有効な範囲を登録する。 */
 void compat_set_ranges(const compat_image *img, const uint8_t *stack_base,
                        size_t stack_size);
+/* 範囲を 1 つ追加する (PE の WndProc 用ディスパッチ
+ * スタックなど、イメージと別枠の領域用)。 */
+void compat_add_range(uint64_t base, size_t size);
 void compat_clear_ranges(void);
 int compat_ptr_ok(uint64_t ptr, size_t len);
 
@@ -217,6 +475,16 @@ int compat_ptr_ok(uint64_t ptr, size_t len);
 void compat_reset_state(void);
 extern int compat_exit_pending;
 extern int compat_exit_code;
+
+/* GUI セッションの yield 合図: GUI_WAIT でイベントが無い
+ * とき dispatcher が立て、ゲート (compat_gate.S) が文脈を
+ * gui_saved_frame へ保存して COMPAT_YIELD で戻る。 */
+extern int gui_yield_pending;
+extern uint64_t gui_saved_frame[20];
+/* gui_saved_frame の文脈でゲストを再開する (compat_gate.S)。
+ * 戻り値は compat_call_entry と同じ (終了コード / YIELD /
+ * COMPAT_KILL_*)。 */
+int gui_resume_entry(const uint64_t *frame);
 
 /* 呼び出しの入口が呼ぶ C の関数。フックとイメージは
  * compat_set_context で先に渡しておく。 */

@@ -27,6 +27,7 @@
 #include "drvload.h"
 #include "block.h"
 #include "compat_run.h"
+#include "guisess.h"
 #include "crypto.h"
 #include "desktop.h"
 #include "fb.h"
@@ -458,6 +459,43 @@ static void wait_seconds(uint32_t seconds) {
     }
 }
 
+/* 管理者 PIN ゲートのロックアウト (ペネトレーションテスト
+ * F5)。ログイン／ロック画面と同じ設定 (lockout_attempts /
+ * lockout_seconds) を使い、共有の状態機械 (security.c) で
+ * 連続失敗を数える。状態はメモリ上のみ (再起動でリセット)。 */
+static prism_lockout admin_lockout;
+
+static uint32_t admin_now_epoch(void) {
+    prism_rtc_time t;
+    if (rtc_read(&t) != 0) {
+        return 0;
+    }
+    return rtc_epoch_seconds(&t);
+}
+
+/* ロックアウト中ならその旨を出して 1 を返す (照合自体を
+ * しない)。監査にも残す。 */
+static int admin_gate_locked(void) {
+    if (!lockout_locked(&admin_lockout, admin_now_epoch())) {
+        return 0;
+    }
+    serial_write_line("Admin PIN locked. Try again later.");
+    audit_log_event("lockout", "admin PIN attempt while locked");
+    return 1;
+}
+
+/* 照合失敗を記録する。従来どおり監査に残し、許容回数に
+ * 達したらロックアウトも監査に残す。 */
+static void admin_gate_failed(void) {
+    audit_log_event("security-fail", "admin PIN rejected");
+    if (lockout_fail(&admin_lockout, admin_now_epoch(),
+                     shell_settings.lockout_attempts,
+                     (uint32_t)shell_settings.lockout_seconds)) {
+        audit_log_event("lockout", "too many wrong admin PINs");
+        serial_write_line("Too many wrong admin PINs. Locked.");
+    }
+}
+
 /* 管理者 PIN の確認。アカウントが無ければ「先に passwd」、
  * 間違っていればその旨を出して 0 を返す。成功したら 1。 */
 static int admin_check(void) {
@@ -465,6 +503,9 @@ static int admin_check(void) {
     const char *text = vfs_read_ptr(PRISM_ACCOUNT_FILE, &len);
     if (text == NULL) {
         serial_write_line("No PIN is set. Run `passwd` first.");
+        return 0;
+    }
+    if (admin_gate_locked()) {
         return 0;
     }
     char pin[PIN_CAP];
@@ -476,9 +517,10 @@ static int admin_check(void) {
     }
     if (rc != 1) {
         serial_write_line("Wrong PIN.");
-        audit_log_event("security-fail", "admin PIN rejected");
+        admin_gate_failed();
         return 0;
     }
+    lockout_success(&admin_lockout);
     return 1;
 }
 
@@ -5690,18 +5732,22 @@ static int admin_check_pin(char *pin_out, size_t pin_cap) {
         serial_write_line("No PIN is set. Run `passwd` first.");
         return 0;
     }
+    if (admin_gate_locked()) {
+        return 0;
+    }
     char pin[PIN_CAP];
     serial_write("Admin PIN: ");
     read_secret(pin, sizeof(pin));
     int rc = account_verify(pin, text, len);
     if (rc != 1) {
         serial_write_line("Wrong PIN.");
-        audit_log_event("security-fail", "admin PIN rejected");
+        admin_gate_failed();
         for (size_t i = 0; pin[i] != '\0'; i++) {
             pin[i] = 0;
         }
         return 0;
     }
+    lockout_success(&admin_lockout);
     if (pin_out != NULL && pin_cap > 0) {
         size_t i = 0;
         while (pin[i] != '\0' && i + 1 < pin_cap) {
@@ -7839,6 +7885,17 @@ session_start:
         }
         if (line_eq(line, "appguard test")) {
             desktop_appguard_selftest();
+            continue;
+        }
+        if (line_eq(line, "appisol")) {
+            serial_write_line(
+                "appisol: clock, calendar and paint run isolated "
+                "in their own address spaces (GUI sessions); "
+                "the other built-in apps still run in-shell");
+            continue;
+        }
+        if (line_eq(line, "appisol test")) {
+            guisess_selftest();
             continue;
         }
         if (line_eq(line, "uvc")) {

@@ -93,6 +93,29 @@ int memcmp(const void *a, const void *b, size_t n) {
     return 0;
 }
 
+char *strchr(const char *s, int c) {
+    for (size_t i = 0;; i++) {
+        if (s[i] == (char)c) {
+            return (char *)(s + i);
+        }
+        if (s[i] == '\0') {
+            return NULL;
+        }
+    }
+}
+
+char *strrchr(const char *s, int c) {
+    const char *last = NULL;
+    for (size_t i = 0;; i++) {
+        if (s[i] == (char)c) {
+            last = s + i;
+        }
+        if (s[i] == '\0') {
+            return (char *)last;
+        }
+    }
+}
+
 char *strstr(const char *haystack, const char *needle) {
     if (needle[0] == '\0') {
         return (char *)haystack;
