@@ -253,16 +253,46 @@ static int fake_fb_flush(void) {
     return 0;
 }
 
+/* 画素読みのモード (段階 14): 0 = 固定色 (従来)、
+ * 1 = 座標を符号化した値 (シアーの検証用)。 */
+static int fake_px_mode;
+
 static int fake_fb_get_pixel(uint32_t x, uint32_t y,
                              uint32_t *rgb_out) {
+    if (fake_px_mode == 1) {
+        *rgb_out = ((x & 0x3FFu) << 12) | (y & 0xFFFu);
+        return 0;
+    }
     (void)x;
     (void)y;
     *rgb_out = 0xAABBCC;
     return 0;
 }
 
+/* blit の記録 (段階 14): 回数と寸法と画素の写し。 */
+static int fake_blit_calls;
+static uint32_t fake_blit_wh[2];
+static uint32_t fake_blit_xy[2];
+static uint32_t fake_blit_px[656 * 64];
+
+static int fake_fb_blit(uint32_t x, uint32_t y, uint32_t w,
+                        uint32_t h, const uint32_t *pixels) {
+    fake_blit_calls++;
+    fake_blit_xy[0] = x;
+    fake_blit_xy[1] = y;
+    fake_blit_wh[0] = w;
+    fake_blit_wh[1] = h;
+    size_t n = (size_t)w * h;
+    if (n > sizeof(fake_blit_px) / sizeof(fake_blit_px[0])) {
+        n = sizeof(fake_blit_px) / sizeof(fake_blit_px[0]);
+    }
+    memcpy(fake_blit_px, pixels, n * sizeof(uint32_t));
+    return 0;
+}
+
 static const compat_ext_io g_fake_ext = {
     .fb_fill = fake_fb_fill,
+    .fb_blit = fake_fb_blit,
     .fb_text = fake_fb_text,
     .fb_text_aa = fake_fb_text_aa,
     .fb_flush = fake_fb_flush,
@@ -433,7 +463,9 @@ static uint8_t *tp_item(uint8_t *base, uint8_t *p, uint32_t style,
 /* ダイアログテンプレートを組む。
  * kind 0: DS_SETFONT 8pt、項目 4 (EDIT 101 / STATIC 100 /
  *         LISTBOX 102 / BUTTON 1)、(10,10) 100x60
- * kind 1: DLGTEMPLATEEX (失敗するはず)
+ * kind 1: DLGTEMPLATEEX だがメニューが序数を指す
+ *         (段階 14 で EX は読めるようになったため、
+ *         失敗理由をメニュー側へ移した)
  * kind 2: メニューが序数を指す (失敗するはず)
  * kind 3: 項目が登録クラス名 (失敗するはず)
  * kind 4: 項目が ComboBox アトム (段階 10 で成功する)
@@ -447,10 +479,16 @@ static void build_dlg_tmpl(uint8_t *b, int kind) {
     if (kind == 1) {
         p = tp16(p, 1);      /* dlgVer */
         p = tp16(p, 0xFFFF); /* 署名 */
-        p = tp32(p, 0);
-        p = tp32(p, 0);
+        p = tp32(p, 0);      /* helpID */
+        p = tp32(p, 0);      /* exStyle */
         p = tp32(p, 0x90000040);
-        p = tp16(p, 0);
+        p = tp16(p, 0);      /* cDlgItems */
+        p = tp16(p, 10);
+        p = tp16(p, 10);
+        p = tp16(p, 100);
+        p = tp16(p, 60);
+        p = tp16(p, 0xFFFF); /* メニュー序数 (失敗) */
+        p = tp16(p, 5);
         return;
     }
     int nofont = (kind == 5);
@@ -511,6 +549,456 @@ static void build_dlg_tmpl(uint8_t *b, int kind) {
     }
 }
 
+/* ---- 段階 14 用の定型 ---- */
+
+/* DLGTEMPLATEEX の項目 1 つ (先頭から 4 バイト境界)。 */
+static uint8_t *tp_item_ex(uint8_t *base, uint8_t *p,
+                           uint32_t style, int x, int y,
+                           int cx, int cy, uint32_t id,
+                           uint16_t atom, const char *title) {
+    while (((size_t)(p - base) & 3u) != 0) {
+        *p++ = 0;
+    }
+    p = tp32(p, 0); /* helpID */
+    p = tp32(p, 0); /* exStyle */
+    p = tp32(p, style);
+    p = tp16(p, (uint16_t)x);
+    p = tp16(p, (uint16_t)y);
+    p = tp16(p, (uint16_t)cx);
+    p = tp16(p, (uint16_t)cy);
+    p = tp32(p, id);
+    p = tp16(p, 0xFFFF);
+    p = tp16(p, atom);
+    if (title != NULL) {
+        p = tpstr(p, title);
+    } else {
+        p = tp16(p, 0);
+    }
+    return tp16(p, 0); /* extraCount */
+}
+
+/* DLGTEMPLATEEX を組む。
+ * kind 0: DS_SHELLFONT 8pt、(10,10) 200x120、
+ *         LISTBOX 601 (OWNERDRAWFIXED) / BUTTON 1 /
+ *         STATIC 0x12345678 (DWORD ID の確認用)
+ * kind 1: DS_SETFONT 8pt、EDIT 101 / BUTTON 1
+ * kind 2: LISTBOX 601 が OWNERDRAWVARIABLE
+ *         (段階 14 では失敗、段階 16 で作成可) */
+static void build_dlg_tmpl_ex(uint8_t *b, int kind) {
+    memset(b, 0, 512);
+    uint8_t *p = b;
+    p = tp16(p, 1);      /* dlgVer */
+    p = tp16(p, 0xFFFF); /* 署名 */
+    p = tp32(p, 0x1234); /* helpID (反映されない) */
+    p = tp32(p, 0);      /* exStyle */
+    p = tp32(p, (kind == 1) ? 0x90000040u : 0x90000048u);
+    p = tp16(p, (uint16_t)((kind == 0) ? 3 : (kind == 1) ? 2
+                                                       : 1));
+    p = tp16(p, 10);
+    p = tp16(p, 10);
+    p = tp16(p, 200);
+    p = tp16(p, 120);
+    p = tp16(p, 0); /* メニュー無し */
+    p = tp16(p, 0); /* クラス無し */
+    p = tpstr(p, "ExDlg");
+    /* EX のフォントブロック: 8 ポイント、太さ 700、
+     * 斜体 1、文字集合 0、書体名。 */
+    p = tp16(p, 8);
+    p = tp16(p, 700);
+    *p++ = 1; /* italic */
+    *p++ = 0; /* charset */
+    p = tpstr(p, "ExFace");
+    if (kind == 0) {
+        p = tp_item_ex(b, p, 0x50000010, 10, 10, 120, 60,
+                       601, 0x83, NULL);
+        p = tp_item_ex(b, p, 0x50000000, 140, 10, 40, 12,
+                       1, 0x80, "OK");
+        p = tp_item_ex(b, p, 0x50000000, 140, 30, 50, 10,
+                       0x12345678u, 0x82, "St");
+    } else if (kind == 1) {
+        p = tp_item_ex(b, p, 0x50000000, 40, 5, 50, 9,
+                       101, 0x81, NULL);
+        p = tp_item_ex(b, p, 0x50000000, 70, 50, 25, 8,
+                       1, 0x80, "OK");
+    } else {
+        p = tp_item_ex(b, p, 0x50000020, 10, 10, 120, 60,
+                       601, 0x83, NULL);
+    }
+}
+
+/* 段階 14 の偽ゲスト手続き。ginfo14 の番号で API を
+ * 呼ぶ (17 = FillRect、18 = SendMessageA、26 =
+ * EndDialog、27 = GetDlgItem)。呼び出しの記録は
+ * fp_* の大域変数へ残し、検証は main 側で行う。 */
+static uint64_t fp_frame[24];
+static int fp_seq;
+static int fp_measure_h; /* MEASUREITEM で返す高さ */
+static int fp_n_measure;
+static int fp_measure_seq;
+static uint32_t fp_m_type[8];
+static uint32_t fp_m_id[8];
+static int32_t fp_m_itemid[8];
+static int32_t fp_m_h_in[8];
+static int fp_n_draw;
+static uint32_t fp_d_type[64];
+static uint32_t fp_d_id[64];
+static int32_t fp_d_item[64];
+static uint32_t fp_d_action[64];
+static uint32_t fp_d_state[64];
+static int32_t fp_d_rc[64][4];
+static uint32_t fp_d_data[64];
+static uint64_t fp_d_hwnd[64];
+static int fp_n_init;
+static int fp_init_seq;
+static uint64_t fp_init_hwnd;
+static uint64_t fp_init_wp;
+static uint64_t fp_init_lp;
+static int fp_init_add_items;
+static int fp_end_on_selchg;
+static int fp_cmd_seen;
+static uint64_t fp_brush;
+
+static int64_t fp_send(uint64_t hwnd, uint32_t msg,
+                       uint64_t wp, uint64_t lp) {
+    compat_regs *r = frame_regs(fp_frame, 0x1000 + 18);
+    r->rcx = hwnd;
+    r->rdx = msg;
+    r->r8 = wp;
+    r->r9 = lp;
+    return pe_win32_dispatch(18, r);
+}
+
+static int64_t fp_proc(uint64_t hwnd, uint32_t msg,
+                       uint64_t wp, uint64_t lp) {
+    fp_seq++;
+    if (msg == 0x2C) { /* WM_MEASUREITEM */
+        const uint32_t *q = (const uint32_t *)(uintptr_t)lp;
+        int i = fp_n_measure;
+        if (i < 8) {
+            fp_m_type[i] = q[0];
+            fp_m_id[i] = q[1];
+            fp_m_itemid[i] = (int32_t)q[2];
+            fp_m_h_in[i] = (int32_t)q[4];
+        }
+        fp_n_measure++;
+        fp_measure_seq = fp_seq;
+        *(int32_t *)(uintptr_t)(lp + 16) = fp_measure_h;
+        return 0;
+    }
+    if (msg == 0x2B) { /* WM_DRAWITEM */
+        const uint32_t *q = (const uint32_t *)(uintptr_t)lp;
+        int i = fp_n_draw;
+        if (i < 64) {
+            fp_d_type[i] = q[0];
+            fp_d_id[i] = q[1];
+            fp_d_item[i] = (int32_t)q[2];
+            fp_d_action[i] = q[3];
+            fp_d_state[i] = q[4];
+            fp_d_hwnd[i] = *(const uint64_t *)(uintptr_t)(lp + 24);
+            const int32_t *rc =
+                (const int32_t *)(uintptr_t)(lp + 40);
+            fp_d_rc[i][0] = rc[0];
+            fp_d_rc[i][1] = rc[1];
+            fp_d_rc[i][2] = rc[2];
+            fp_d_rc[i][3] = rc[3];
+            fp_d_data[i] = q[14];
+        }
+        fp_n_draw++;
+        /* rcItem へ緑で塗って「ゲストが描いた」証拠を
+         * 残す。 */
+        int32_t *rcbuf = (int32_t *)(uintptr_t)(arena + 26000);
+        const int32_t *rc =
+            (const int32_t *)(uintptr_t)(lp + 40);
+        rcbuf[0] = rc[0];
+        rcbuf[1] = rc[1];
+        rcbuf[2] = rc[2];
+        rcbuf[3] = rc[3];
+        compat_regs *r = frame_regs(fp_frame, 0x1000 + 17);
+        r->rcx = *(const uint64_t *)(uintptr_t)(lp + 32);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 26000);
+        r->r8 = fp_brush;
+        pe_win32_dispatch(17, r);
+        return 1;
+    }
+    if (msg == 0x110) { /* WM_INITDIALOG */
+        fp_n_init++;
+        fp_init_seq = fp_seq;
+        fp_init_hwnd = hwnd;
+        fp_init_wp = wp;
+        fp_init_lp = lp;
+        if (fp_init_add_items) {
+            compat_regs *r = frame_regs(fp_frame, 0x1000 + 27);
+            r->rcx = hwnd;
+            r->rdx = 601;
+            uint64_t lb = (uint64_t)pe_win32_dispatch(27, r);
+            memcpy(arena + 25000, "one", 4);
+            memcpy(arena + 25010, "two", 4);
+            memcpy(arena + 25020, "three", 6);
+            fp_send(lb, 0x180, 0,
+                    (uint64_t)(uintptr_t)(arena + 25000));
+            fp_send(lb, 0x180, 0,
+                    (uint64_t)(uintptr_t)(arena + 25010));
+            fp_send(lb, 0x180, 0,
+                    (uint64_t)(uintptr_t)(arena + 25020));
+            fp_send(lb, 0x19A, 2, 0xBEEF); /* SETITEMDATA */
+            fp_send(lb, 0x186, 0, 0);      /* SETCURSEL 0 */
+        }
+        return 1;
+    }
+    if (msg == 0x111) { /* WM_COMMAND */
+        if ((wp & 0xFFFF) == 601 &&
+            ((wp >> 16) & 0xFFFF) == 1) {
+            fp_cmd_seen = 1;
+            if (fp_end_on_selchg) {
+                compat_regs *r =
+                    frame_regs(fp_frame, 0x1000 + 26);
+                r->rcx = hwnd;
+                r->rdx = 42;
+                pe_win32_dispatch(26, r);
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* 保留中のゲスト呼び出しを fp_proc で捌き続ける。 */
+static void fp_service(void) {
+    for (int guard = 0; guard < 128; guard++) {
+        int pend = pe_gui_pending();
+        if (pend != PE_GUI_Y_CALL &&
+            pend != PE_GUI_Y_CALL_AGAIN) {
+            return;
+        }
+        uint64_t proc, a[4];
+        pe_gui_call(&proc, a);
+        int64_t res = fp_proc(a[0], (uint32_t)a[1], a[2],
+                              a[3]);
+        compat_regs *cr = frame_regs(fp_frame, 30);
+        cr->r10 = (uint64_t)res;
+        pe_wndproc_returned(cr);
+    }
+}
+
+/* 実ランナー (kernel/compat_run.c) と同じ捌き方:
+ * 呼び出しを取り出したら pending を落としてから
+ * プロシージャを実行する。この形ではコールバック
+ * 中のネストした API 呼び出しが gui_yield_pending
+ * = 0 の状態で走るので、オーナードローの配送が
+ * ネストした呼び出しの戻り値を奪わないことの
+ * 回帰確認になる (段階 14 の実機不具合)。 */
+static void fp_service2(void) {
+    for (int guard = 0; guard < 128; guard++) {
+        int pend = pe_gui_pending();
+        if (pend != PE_GUI_Y_CALL &&
+            pend != PE_GUI_Y_CALL_AGAIN) {
+            return;
+        }
+        uint64_t proc, a[4];
+        pe_gui_call(&proc, a);
+        pe_gui_clear_pending();
+        int64_t res = fp_proc(a[0], (uint32_t)a[1], a[2],
+                              a[3]);
+        compat_regs *cr = frame_regs(fp_frame, 30);
+        cr->r10 = (uint64_t)res;
+        pe_wndproc_returned(cr);
+    }
+}
+
+/* ---- 段階 15 用の定型 ----
+ * 偽ゲスト手続き mp_proc。ginfo15 の番号で API を
+ * 呼ぶ (17 = FillRect、36 = GetWindowLongA、37 =
+ * GetWindowContextHelpId、38 = SetWindowContextHelpId、
+ * 41 = EndDialog、42 = GetDlgItem)。メニューの
+ * MEASUREITEM / DRAWITEM (CtlType = ODT_MENU = 1) の
+ * 記録と、WM_INITDIALOG での helpID / exStyle の
+ * 探査を行う。 */
+static int mp_measure_w; /* MEASUREITEM で返す幅 */
+static int mp_measure_h; /* MEASUREITEM で返す高さ */
+static int mp_measure_var; /* 段階 16: 項目ごとに高さを変える */
+static int mp_n_measure;
+static uint32_t mp_m_type[8];
+static uint32_t mp_m_id[8];
+static int32_t mp_m_itemid[8];
+static int32_t mp_m_w_in[8];
+static int32_t mp_m_h_in[8];
+static uint32_t mp_m_data[8];
+static int mp_n_draw;
+static uint32_t mp_d_type[64];
+static uint32_t mp_d_id[64];
+static int32_t mp_d_item[64];
+static uint32_t mp_d_action[64];
+static uint32_t mp_d_state[64];
+static int32_t mp_d_rc[64][4];
+static uint32_t mp_d_data[64];
+static uint64_t mp_d_hwnd[64];
+static uint64_t mp_d_hdc[64];
+static uint64_t mp_brush;
+static int mp_n_init;
+static int mp_init_probe;
+static uint32_t mp_probe_child_id;
+static int mp_end_in_init;
+static int64_t mp_init_result;
+static uint64_t mp_probe_child;
+static int64_t mp_probe_help_dlg;
+static int64_t mp_probe_help_child;
+static int64_t mp_probe_help_child2;
+static int64_t mp_probe_ex_child;
+static int64_t mp_probe_ex_dlg;
+static int64_t mp_probe_style_dlg;
+static int64_t mp_probe_id_child;
+static int64_t mp_probe_set_ok;
+static int mp_n_cmd;
+static uint32_t mp_cmd_last;
+
+static int64_t mp_call1(int idx, uint64_t a1, uint64_t a2) {
+    compat_regs *r = frame_regs(fp_frame, 0x1000 + idx);
+    r->rcx = a1;
+    r->rdx = a2;
+    return pe_win32_dispatch(idx, r);
+}
+
+static int64_t mp_proc(uint64_t hwnd, uint32_t msg,
+                       uint64_t wp, uint64_t lp) {
+    (void)wp;
+    if (msg == 0x2C) { /* WM_MEASUREITEM */
+        const uint32_t *q = (const uint32_t *)(uintptr_t)lp;
+        int i = mp_n_measure;
+        if (i < 8) {
+            mp_m_type[i] = q[0];
+            mp_m_id[i] = q[1];
+            mp_m_itemid[i] = (int32_t)q[2];
+            mp_m_w_in[i] = (int32_t)q[3];
+            mp_m_h_in[i] = (int32_t)q[4];
+            mp_m_data[i] = q[6];
+        }
+        mp_n_measure++;
+        if (mp_measure_w > 0) {
+            *(int32_t *)(uintptr_t)(lp + 12) = mp_measure_w;
+        }
+        if (mp_measure_var && (int32_t)q[2] >= 0) {
+            /* 段階 16: 項目ごとに異なる高さを返す
+             * (18 + 添字 x 7)。 */
+            *(int32_t *)(uintptr_t)(lp + 16) =
+                18 + (int32_t)q[2] * 7;
+        } else {
+            *(int32_t *)(uintptr_t)(lp + 16) = mp_measure_h;
+        }
+        return 0;
+    }
+    if (msg == 0x2B) { /* WM_DRAWITEM */
+        const uint32_t *q = (const uint32_t *)(uintptr_t)lp;
+        int i = mp_n_draw;
+        if (i < 64) {
+            mp_d_type[i] = q[0];
+            mp_d_id[i] = q[1];
+            mp_d_item[i] = (int32_t)q[2];
+            mp_d_action[i] = q[3];
+            mp_d_state[i] = q[4];
+            mp_d_hwnd[i] =
+                *(const uint64_t *)(uintptr_t)(lp + 24);
+            mp_d_hdc[i] =
+                *(const uint64_t *)(uintptr_t)(lp + 32);
+            const int32_t *rc =
+                (const int32_t *)(uintptr_t)(lp + 40);
+            mp_d_rc[i][0] = rc[0];
+            mp_d_rc[i][1] = rc[1];
+            mp_d_rc[i][2] = rc[2];
+            mp_d_rc[i][3] = rc[3];
+            mp_d_data[i] = q[14];
+        }
+        mp_n_draw++;
+        /* rcItem へ塗って「ゲストが描いた」証拠を残す
+         * (fp_proc と同じ流儀)。 */
+        int32_t *rcbuf = (int32_t *)(uintptr_t)(arena + 26000);
+        const int32_t *rc =
+            (const int32_t *)(uintptr_t)(lp + 40);
+        rcbuf[0] = rc[0];
+        rcbuf[1] = rc[1];
+        rcbuf[2] = rc[2];
+        rcbuf[3] = rc[3];
+        compat_regs *r = frame_regs(fp_frame, 0x1000 + 17);
+        r->rcx = *(const uint64_t *)(uintptr_t)(lp + 32);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 26000);
+        r->r8 = mp_brush;
+        pe_win32_dispatch(17, r);
+        return 1;
+    }
+    if (msg == 0x110) { /* WM_INITDIALOG */
+        mp_n_init++;
+        if (mp_init_probe) {
+            mp_probe_help_dlg = mp_call1(37, hwnd, 0);
+            mp_probe_child =
+                (uint64_t)mp_call1(42, hwnd, mp_probe_child_id);
+            mp_probe_help_child =
+                mp_call1(37, mp_probe_child, 0);
+            mp_probe_ex_child =
+                mp_call1(36, mp_probe_child,
+                         (uint64_t)(int64_t)-20);
+            mp_probe_ex_dlg =
+                mp_call1(36, hwnd, (uint64_t)(int64_t)-20);
+            mp_probe_style_dlg =
+                mp_call1(36, hwnd, (uint64_t)(int64_t)-16);
+            mp_probe_id_child =
+                mp_call1(36, mp_probe_child,
+                         (uint64_t)(int64_t)-12);
+            mp_probe_set_ok =
+                mp_call1(38, mp_probe_child, 0x999);
+            mp_probe_help_child2 =
+                mp_call1(37, mp_probe_child, 0);
+            if (mp_end_in_init) {
+                mp_call1(41, hwnd, (uint64_t)mp_init_result);
+            }
+        }
+        return 1;
+    }
+    if (msg == 0x111) { /* WM_COMMAND */
+        mp_n_cmd++;
+        mp_cmd_last = (uint32_t)(wp & 0xFFFF);
+        return 1;
+    }
+    return 0;
+}
+
+/* 実ランナーと同じ捌き方で保留中の呼び出しを
+ * mp_proc で捌き続ける (fp_service2 と同じ形)。 */
+static void mp_service(void) {
+    for (int guard = 0; guard < 128; guard++) {
+        int pend = pe_gui_pending();
+        if (pend != PE_GUI_Y_CALL &&
+            pend != PE_GUI_Y_CALL_AGAIN) {
+            return;
+        }
+        uint64_t proc, a[4];
+        pe_gui_call(&proc, a);
+        pe_gui_clear_pending();
+        int64_t res = mp_proc(a[0], (uint32_t)a[1], a[2],
+                              a[3]);
+        compat_regs *cr = frame_regs(fp_frame, 30);
+        cr->r10 = (uint64_t)res;
+        pe_wndproc_returned(cr);
+    }
+}
+
+/* SendMessageA の定型 (段階 16): 配送連鎖 (測定・描画)
+ * で yield したら mp_service で捌き、確定した結果を
+ * 返す。連鎖が始まらなければ直接の戻り値。 */
+static int64_t send16(uint64_t frame[24], uint64_t hwnd,
+                      uint32_t msg, uint64_t wp, uint64_t lp) {
+    int64_t direct = send_msg(frame, hwnd, msg, wp, lp);
+    if (pe_gui_pending() == PE_GUI_Y_NONE) {
+        return direct;
+    }
+    mp_service();
+    if (pe_gui_pending() == PE_GUI_Y_RET) {
+        int64_t v = (int64_t)pe_gui_final_result();
+        pe_gui_clear_pending();
+        return v;
+    }
+    pe_gui_clear_pending();
+    return direct;
+}
+
 /* ---- 拡大した Win32 API の名前表 (先頭 6 件は上の合成 PE と同じ) ---- */
 
 static const char *const XNAMES[] = {
@@ -542,6 +1030,100 @@ static int xidx(const char *name) {
         }
     }
     return -1;
+}
+
+/* 段階 C5 用の合成 PE: エクスポート (名前 2 + 序数
+ * のみ 1 + フォワーダ 1) と .pdata / .xdata を持つ。
+ * 関数 A (RVA 0x1000-0x1100) は PUSH_NONVOL rbx +
+ * ALLOC_SMALL 0x20 のプロローグとハンドラ
+ * (RVA 0x1800) を持ち、関数 B (0x1100-0x1200) は
+ * ハンドラ無し。dll_flag で DLL 特性ビットを切り
+ * 替える。ファイルサイズは 0x1200。 */
+static size_t build_pe_c5(uint8_t *d, int dll_flag) {
+    memset(d, 0, 0x1200);
+    d[0] = 'M';
+    d[1] = 'Z';
+    put32(d, 0x3C, 0x80);
+    size_t nt = 0x80;
+    memcpy(d + nt, "PE\0\0", 4);
+    put16(d, nt + 4, 0x8664);
+    put16(d, nt + 6, 2);       /* sections */
+    put16(d, nt + 20, 240);    /* optional size */
+    if (dll_flag) {
+        put16(d, nt + 22, 0x2022); /* DLL + executable */
+    } else {
+        put16(d, nt + 22, 0x0022);
+    }
+    size_t opt = nt + 24;
+    put16(d, opt, 0x20B);
+    put32(d, opt + 16, 0x1000);          /* entry */
+    put64(d, opt + 24, 0x140000000ULL);  /* image base */
+    put32(d, opt + 32, 0x1000);
+    put32(d, opt + 36, 0x200);
+    put32(d, opt + 56, 0x4000);          /* size of image */
+    put32(d, opt + 60, 0x200);           /* size of headers */
+    put16(d, opt + 68, 3);
+    put32(d, opt + 108, 16);
+    /* エクスポート (dir 0) と例外 (dir 3) */
+    put32(d, opt + 112 + 0, 0x2000);
+    put32(d, opt + 112 + 4, 0x100);
+    put32(d, opt + 112 + 24, 0x2200);
+    put32(d, opt + 112 + 28, 24);
+    size_t sec = opt + 240;
+    memcpy(d + sec, ".text", 5);
+    put32(d, sec + 8, 0x800);
+    put32(d, sec + 12, 0x1000);
+    put32(d, sec + 16, 0x800);
+    put32(d, sec + 20, 0x200);
+    put32(d, sec + 36, 0x60000020);
+    memcpy(d + sec + 40, ".rdata", 6);
+    put32(d, sec + 40 + 8, 0x800);
+    put32(d, sec + 40 + 12, 0x2000);
+    put32(d, sec + 40 + 16, 0x800);
+    put32(d, sec + 40 + 20, 0xA00);
+    put32(d, sec + 40 + 36, 0x40000040);
+    /* エクスポートディレクトリ (RVA 0x2000 = 0xA00) */
+    size_t ed = 0xA00;
+    put32(d, ed + 16, 1);      /* ordinal base */
+    put32(d, ed + 20, 3);      /* number of functions */
+    put32(d, ed + 24, 2);      /* number of names */
+    put32(d, ed + 28, 0x2100); /* AddressOfFunctions */
+    put32(d, ed + 32, 0x2120); /* AddressOfNames */
+    put32(d, ed + 36, 0x2140); /* AddressOfNameOrdinals */
+    put32(d, 0xB00, 0x1100);   /* func[0] */
+    put32(d, 0xB04, 0x1200);   /* func[1] */
+    put32(d, 0xB08, 0x2080);   /* func[2] = forwarder */
+    memcpy(d + 0xA80, "OTHER.func", 11); /* forwarder str */
+    put32(d, 0xB20, 0x2180);   /* names[0] */
+    put32(d, 0xB24, 0x21A0);   /* names[1] */
+    put16(d, 0xB40, 0);        /* ordinals[0] */
+    put16(d, 0xB42, 1);        /* ordinals[1] */
+    memcpy(d + 0xB80, "alpha", 6);
+    memcpy(d + 0xBA0, "beta", 5);
+    /* .pdata (RVA 0x2200 = 0xC00): 2 エントリ */
+    put32(d, 0xC00, 0x1000);
+    put32(d, 0xC04, 0x1100);
+    put32(d, 0xC08, 0x2300);
+    put32(d, 0xC0C, 0x1100);
+    put32(d, 0xC10, 0x1200);
+    put32(d, 0xC14, 0x2320);
+    /* UNWIND_INFO A (RVA 0x2300 = 0xD00) */
+    d[0xD00] = 0x09; /* version 1, flags EHANDLER */
+    d[0xD01] = 8;    /* prolog size */
+    d[0xD02] = 2;    /* code count */
+    d[0xD03] = 0;    /* frame reg none */
+    d[0xD04] = 1;    /* code0 offset */
+    d[0xD05] = 0x30; /* PUSH_NONVOL rbx */
+    d[0xD06] = 2;    /* code1 offset */
+    d[0xD07] = 0x32; /* ALLOC_SMALL 0x20 */
+    put32(d, 0xD08, 0x1800); /* handler RVA */
+    put32(d, 0xD0C, 1);      /* scope table count */
+    /* UNWIND_INFO B (RVA 0x2320 = 0xD20) */
+    d[0xD20] = 0x01; /* version 1, no handler */
+    d[0xD21] = 0;
+    d[0xD22] = 0;
+    d[0xD23] = 0;
+    return 0x1200;
 }
 
 int main(void) {
@@ -725,6 +1307,212 @@ int main(void) {
               "clean PE still parses after crafted cases");
     }
 
+    /* ---- 段階 C1: TLS ディレクトリの解析 ---- */
+    {
+        static uint8_t tpe[4096];
+        size_t tlen = build_pe(tpe, 0);
+        size_t topt = 0x80 + 24;
+        /* TLS ディレクトリ (index 9) → RVA 0x2200。
+         * .idata のファイルオフセットは RVA - 0x2000 +
+         * 0x400 なので、ディレクトリ本体は 0x600。 */
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        size_t td = 0x600;
+        put64(tpe, td + 0, 0x140000000ULL + 0x2240);  /* Start */
+        put64(tpe, td + 8, 0x140000000ULL + 0x2250);  /* End */
+        put64(tpe, td + 16, 0x140000000ULL + 0x2260); /* Index */
+        put64(tpe, td + 24, 0x140000000ULL + 0x2280); /* Cbs */
+        put32(tpe, td + 32, 8);                       /* ZeroFill */
+        memcpy(tpe + 0x640, "PrismTLS-C1-1234", 16);  /* テンプレート */
+        put32(tpe, 0x660, 0xFFFFFFFFu);               /* _tls_index */
+        put64(tpe, 0x680, 0x140000000ULL + 0x1000);   /* cb 1 */
+        put64(tpe, 0x688, 0x140000000ULL + 0x1010);   /* cb 2 */
+        put64(tpe, 0x690, 0);                         /* 終端 */
+        pe_info tinfo;
+        check(pe_parse(tpe, tlen, &tinfo) == 0,
+              "C1 TLS: PE with TLS directory parses");
+        check(tinfo.tls_present == 1, "C1 TLS: present");
+        check(tinfo.tls_template_rva == 0x2240,
+              "C1 TLS: template RVA");
+        check(tinfo.tls_template_size == 16,
+              "C1 TLS: template size");
+        check(tinfo.tls_zero_fill == 8, "C1 TLS: zero fill");
+        check(tinfo.tls_index_rva == 0x2260,
+              "C1 TLS: index RVA");
+        check(tinfo.tls_callbacks_rva == 0x2280,
+              "C1 TLS: callbacks RVA");
+        check(tinfo.tls_callback_count == 2,
+              "C1 TLS: two callbacks held");
+        check(tinfo.tls_callbacks[0] == 0x1000 &&
+                  tinfo.tls_callbacks[1] == 0x1010,
+              "C1 TLS: callback RVAs held");
+        check(tinfo.size_of_stack_reserve == 0,
+              "C1: stack reserve read (0 in synthetic PE)");
+        check(pe_tls_total_size(&tinfo) == 24,
+              "C1 TLS: total size");
+        uint8_t block[64];
+        memset(block, 0xEE, sizeof(block));
+        check(pe_tls_build_block(&tinfo, tpe, tlen, block) == 0,
+              "C1 TLS: block builds");
+        check(memcmp(block, "PrismTLS-C1-1234", 16) == 0,
+              "C1 TLS: template copied into the block");
+        int zf = 1;
+        for (int i = 16; i < 24; i++) {
+            if (block[i] != 0) {
+                zf = 0;
+            }
+        }
+        check(zf, "C1 TLS: zero fill is zero");
+
+        /* 不正な TLS は可視に失敗する。 */
+        tlen = build_pe(tpe, 0);
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        put64(tpe, td + 0, 0x140000000ULL + 0x2240);
+        put64(tpe, td + 8, 0x140000000ULL + 0x4000); /* イメージ外 */
+        put64(tpe, td + 16, 0x140000000ULL + 0x2260);
+        put32(tpe, td + 32, 0);
+        check(pe_parse(tpe, tlen, &tinfo) != 0,
+              "C1 TLS: template past the image rejected");
+        tlen = build_pe(tpe, 0);
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        put64(tpe, td + 0, 0x140000000ULL + 0x2250); /* Start > End */
+        put64(tpe, td + 8, 0x140000000ULL + 0x2240);
+        put64(tpe, td + 16, 0x140000000ULL + 0x2260);
+        put32(tpe, td + 32, 0);
+        check(pe_parse(tpe, tlen, &tinfo) != 0,
+              "C1 TLS: reversed template range rejected");
+        tlen = build_pe(tpe, 0);
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        put64(tpe, td + 0, 0x140000000ULL + 0x2240);
+        put64(tpe, td + 8, 0x140000000ULL + 0x2250);
+        put64(tpe, td + 16, 0x140000000ULL + 0x9000); /* index 外 */
+        put32(tpe, td + 32, 0);
+        check(pe_parse(tpe, tlen, &tinfo) != 0,
+              "C1 TLS: index outside the image rejected");
+        tlen = build_pe(tpe, 0);
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        put64(tpe, td + 0, 0x140000000ULL + 0x2240);
+        put64(tpe, td + 8, 0x140000000ULL + 0x2250);
+        put64(tpe, td + 16, 0x140000000ULL + 0x2260);
+        put64(tpe, td + 24, 0x140000000ULL + 0x2280);
+        put32(tpe, td + 32, 0);
+        put64(tpe, 0x680, 0x1000); /* ベース未満のコールバック */
+        put64(tpe, 0x688, 0);
+        check(pe_parse(tpe, tlen, &tinfo) != 0,
+              "C1 TLS: callback below the image rejected");
+        tlen = build_pe(tpe, 0);
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        put64(tpe, td + 0, 0x140000000ULL + 0x2240);
+        put64(tpe, td + 8, 0x140000000ULL + 0x2250);
+        put64(tpe, td + 16, 0x140000000ULL + 0x2260);
+        put32(tpe, td + 32, 2u * 1024 * 1024); /* ゼロ埋め過大 */
+        check(pe_parse(tpe, tlen, &tinfo) != 0,
+              "C1 TLS: oversized zero fill rejected");
+        tlen = build_pe(tpe, 0);
+        put32(tpe, topt + 112 + 72, 0x2200);
+        put32(tpe, topt + 112 + 76, 40);
+        put64(tpe, td + 0, 0x140000000ULL + 0x2F00); /* 裏付け無し */
+        put64(tpe, td + 8, 0x140000000ULL + 0x2F10);
+        put64(tpe, td + 16, 0x140000000ULL + 0x2260);
+        put32(tpe, td + 32, 0);
+        check(pe_parse(tpe, tlen, &tinfo) != 0,
+              "C1 TLS: unbacked template rejected");
+        /* TLS の無い PE は従来どおり。 */
+        tlen = build_pe(tpe, 0);
+        check(pe_parse(tpe, tlen, &tinfo) == 0 &&
+                  tinfo.tls_present == 0 &&
+                  pe_tls_total_size(&tinfo) == 0,
+              "C1 TLS: absent TLS stays absent");
+    }
+
+    /* ---- 段階 C1: インポート 200 個の合成 PE ---- */
+    {
+        static uint8_t many[64 * 1024];
+        memset(many, 0, sizeof(many));
+        many[0] = 'M';
+        many[1] = 'Z';
+        put32(many, 0x3C, 0x80);
+        size_t nt = 0x80;
+        memcpy(many + nt, "PE\0\0", 4);
+        put16(many, nt + 4, 0x8664);
+        put16(many, nt + 6, 1);      /* sections */
+        put16(many, nt + 20, 240);   /* optional size */
+        size_t opt = nt + 24;
+        put16(many, opt, 0x20B);
+        put32(many, opt + 16, 0x1000);
+        put64(many, opt + 24, 0x140000000ULL);
+        put32(many, opt + 32, 0x1000);
+        put32(many, opt + 36, 0x200);
+        put32(many, opt + 56, 0x6000); /* size of image */
+        put32(many, opt + 60, 0x200);  /* size of headers */
+        put16(many, opt + 68, 3);
+        put64(many, opt + 72, 0x100000); /* stack reserve 1 MB */
+        put32(many, opt + 108, 16);
+        put32(many, opt + 112 + 8, 0x2000); /* import dir */
+        put32(many, opt + 112 + 12, 100);
+        size_t sec = opt + 240;
+        memcpy(many + sec, ".idata", 6);
+        put32(many, sec + 8, 0x4000);
+        put32(many, sec + 12, 0x2000);
+        put32(many, sec + 16, 0x4000);
+        put32(many, sec + 20, 0x200);
+        put32(many, sec + 36, 0xC0000040);
+        static const char *const dlls[4] = {
+            "KERNEL32.dll", "USER32.dll",
+            "api-ms-win-crt-runtime-l1-1-0.dll", "GDI32.dll",
+        };
+        /* .idata 本体 (ファイル 0x200 = RVA 0x2000)。
+         * ディスクリプタの後ろに DLL ごとの ILT / IAT /
+         * 名前列 / DLL 名を並べる。 */
+        size_t cur = 0x200 + 5 * 20;
+        int fi = 0;
+        for (int d = 0; d < 4; d++) {
+            size_t desc = 0x200 + (size_t)d * 20;
+            uint32_t ilt_rva = 0x2000 + (uint32_t)(cur - 0x200);
+            for (int t = 0; t < 50; t++) {
+                char fn[16];
+                snprintf(fn, sizeof(fn), "Func%03d", fi);
+                size_t name_file = cur + 51 * 16 +
+                                   (size_t)t * 24;
+                uint32_t name_rva =
+                    0x2000 + (uint32_t)(name_file - 0x200);
+                put64(many, cur + (size_t)t * 8, name_rva);
+                put64(many, cur + 51 * 8 + (size_t)t * 8,
+                      name_rva);
+                memcpy(many + name_file + 2, fn, strlen(fn) + 1);
+                fi++;
+            }
+            size_t dllname_file = cur + 51 * 16 + 50 * 24;
+            uint32_t dllname_rva =
+                0x2000 + (uint32_t)(dllname_file - 0x200);
+            memcpy(many + dllname_file, dlls[d],
+                   strlen(dlls[d]) + 1);
+            put32(many, desc + 0, ilt_rva);
+            put32(many, desc + 12, dllname_rva);
+            put32(many, desc + 16, ilt_rva + 51 * 8);
+            cur = dllname_file + 64;
+        }
+        pe_info minfo;
+        check(pe_parse(many, sizeof(many), &minfo) == 0,
+              "C1: 200-import PE parses");
+        check(minfo.import_count == 200,
+              "C1: 200 imports counted");
+        check(strcmp(minfo.imports[0].func, "Func000") == 0,
+              "C1: first import name");
+        check(strcmp(minfo.imports[199].func, "Func199") == 0,
+              "C1: last import name");
+        check(strcmp(minfo.imports[100].dll,
+                     "api-ms-win-crt-runtime-l1-1-0.dll") == 0,
+              "C1: 33-char DLL name survives parsing");
+        check(minfo.size_of_stack_reserve == 0x100000,
+              "C1: stack reserve read");
+    }
+
     /* ---- 振り分け ---- */
     len = build_pe(pe, 0);
     check(pe_parse(pe, len, &info) == 0, "PE re-parsed for dispatch");
@@ -790,7 +1578,9 @@ int main(void) {
     r = frame_regs(frame, 0x1000 + 5);
     r->rcx = (uint64_t)h;
     check(pe_win32_dispatch(5, r) == 1, "CloseHandle returns TRUE");
-    /* HeapAlloc: brk から切り出され、2 回目は後ろに進む。 */
+    /* HeapAlloc: brk から切り出され、2 回目は後ろに進む。
+     * 段階 C1 でフリーリスト方式になったため、戻り値は
+     * ブロックヘッダ (16 バイト) の後ろを指す。 */
     pe_info hinfo = info;
     hinfo.import_count = 7;
     memset(hinfo.imports[6].dll, 0, sizeof(hinfo.imports[6].dll));
@@ -803,13 +1593,199 @@ int main(void) {
     r->rcx = 0x10000;
     r->r8 = 100;
     int64_t p1 = pe_win32_dispatch(6, r);
-    check(p1 == (int64_t)(uintptr_t)(arena + 16384),
-          "HeapAlloc returns the brk start");
+    check(p1 == (int64_t)(uintptr_t)(arena + 16384 + 16),
+          "HeapAlloc returns the brk start + header (C1)");
     r = frame_regs(frame, 0x1000 + 6);
     r->rcx = 0x10000;
     r->r8 = 100;
     int64_t p2 = pe_win32_dispatch(6, r);
     check(p2 > p1, "HeapAlloc advances");
+
+    /* ---- 段階 C1: ヒープの解放・再利用・ReAlloc・Size ---- */
+    {
+        pe_info c1info = info;
+        const char *const heap_apis[4] = {"HeapAlloc", "HeapFree",
+                                          "HeapReAlloc", "HeapSize"};
+        for (int i = 0; i < 4; i++) {
+            int idx = 6 + i;
+            memset(c1info.imports[idx].dll, 0,
+                   sizeof(c1info.imports[idx].dll));
+            memcpy(c1info.imports[idx].dll, "KERNEL32.dll", 13);
+            memset(c1info.imports[idx].func, 0,
+                   sizeof(c1info.imports[idx].func));
+            memcpy(c1info.imports[idx].func, heap_apis[i],
+                   strlen(heap_apis[i]) + 1);
+            check(pe_import_supported(&c1info.imports[idx]),
+                  "C1 heap API recognised");
+        }
+        c1info.import_count = 10;
+        pe_set_context(&c1info, &pio, &img);
+        compat_reset_state();
+
+        /* 併合の確認を先に (まっさらなヒープで)。 */
+        int64_t x1, x2, x3;
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 1000;
+        x1 = pe_win32_dispatch(6, r);
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 1000;
+        x2 = pe_win32_dispatch(6, r);
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 1000;
+        x3 = pe_win32_dispatch(6, r);
+        check(x1 != 0 && x2 > x1 && x3 > x2,
+              "C1 heap: three sequential allocations");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)x1;
+        check(pe_win32_dispatch(7, r) == 1, "C1 heap: free x1");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)x3;
+        check(pe_win32_dispatch(7, r) == 1, "C1 heap: free x3");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)x2;
+        check(pe_win32_dispatch(7, r) == 1, "C1 heap: free x2");
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 2500;
+        int64_t big = pe_win32_dispatch(6, r);
+        check(big == x1,
+              "C1 heap: freed neighbours coalesce and are reused");
+
+        /* 解放した場所の再利用、HeapSize、二重解放の拒否。 */
+        pe_set_context(&c1info, &pio, &img);
+        compat_reset_state();
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 100;
+        int64_t a = pe_win32_dispatch(6, r);
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 100;
+        int64_t b = pe_win32_dispatch(6, r);
+        check(a != 0 && b > a, "C1 heap: alloc a and b");
+        check((((uint64_t)a - (uint64_t)(uintptr_t)arena) & 15) ==
+                  0,
+              "C1 heap: 16-aligned");
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)b;
+        int64_t bsz = pe_win32_dispatch(9, r);
+        check(bsz >= 100 && bsz < 4096, "C1 heap: HeapSize of b");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)a;
+        check(pe_win32_dispatch(7, r) == 1, "C1 heap: free a");
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 50;
+        int64_t c = pe_win32_dispatch(6, r);
+        check(c == a, "C1 heap: freed block is reused");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)(b + 16);
+        check(pe_win32_dispatch(7, r) == 0,
+              "C1 heap: interior pointer free rejected");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)c;
+        check(pe_win32_dispatch(7, r) == 1, "C1 heap: free c");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)c;
+        check(pe_win32_dispatch(7, r) == 0,
+              "C1 heap: double free rejected");
+
+        /* ReAlloc: 拡大で中身が保たれ、縮小はその場で。 */
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 64;
+        int64_t d = pe_win32_dispatch(6, r);
+        check(d != 0, "C1 heap: alloc d");
+        memset((void *)(uintptr_t)d, 0x5A, 64);
+        r = frame_regs(frame, 0x1000 + 8);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)d;
+        r->r9 = 4000;
+        int64_t d2 = pe_win32_dispatch(8, r);
+        check(d2 != 0, "C1 heap: HeapReAlloc grows");
+        int kept = 1;
+        for (int i = 0; i < 64; i++) {
+            if (((const uint8_t *)(uintptr_t)d2)[i] != 0x5A) {
+                kept = 0;
+            }
+        }
+        check(kept, "C1 heap: HeapReAlloc preserves contents");
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)d2;
+        check(pe_win32_dispatch(9, r) >= 4000,
+              "C1 heap: HeapSize after grow");
+        r = frame_regs(frame, 0x1000 + 8);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)d2;
+        r->r9 = 32;
+        int64_t d3 = pe_win32_dispatch(8, r);
+        check(d3 == d2, "C1 heap: HeapReAlloc shrinks in place");
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)d3;
+        int64_t dsz = pe_win32_dispatch(9, r);
+        check(dsz >= 32 && dsz < 1000,
+              "C1 heap: HeapSize after shrink");
+        r = frame_regs(frame, 0x1000 + 8);
+        r->rcx = 0x10000;
+        r->r8 = 0;
+        r->r9 = 128;
+        check(pe_win32_dispatch(8, r) != 0,
+              "C1 heap: HeapReAlloc NULL allocates");
+
+        /* HEAP_ZERO_MEMORY は本当にゼロで埋める。 */
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 256;
+        int64_t g = pe_win32_dispatch(6, r);
+        memset((void *)(uintptr_t)g, 0xAA, 256);
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = 0x10000;
+        r->r8 = (uint64_t)g;
+        check(pe_win32_dispatch(7, r) == 1, "C1 heap: free g");
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0x8; /* HEAP_ZERO_MEMORY */
+        r->r8 = 256;
+        int64_t f = pe_win32_dispatch(6, r);
+        check(f == g, "C1 heap: zero-memory alloc reuses block");
+        int zeroed = 1;
+        for (int i = 0; i < 256; i++) {
+            if (((const uint8_t *)(uintptr_t)f)[i] != 0) {
+                zeroed = 0;
+            }
+        }
+        check(zeroed, "C1 heap: HEAP_ZERO_MEMORY zeroes");
+
+        /* 領域を超える確保は 0 で失敗する。 */
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = 0x10000;
+        r->rdx = 0;
+        r->r8 = 32u * 1024 * 1024;
+        check(pe_win32_dispatch(6, r) == 0,
+              "C1 heap: oversized allocation fails");
+    }
     /* ExitProcess(7) */
     pe_set_context(&info, &pio, &img);
     compat_reset_state();
@@ -5372,7 +6348,7 @@ int main(void) {
     int64_t hdc12 = pe_win32_dispatch(9, r);
     check(hdc12 != 0, "stage12 BeginPaint");
     gsargs[5] = 400; /* weight */
-    gsargs[6] = 0;   /* italic (未反映) */
+    gsargs[6] = 0;   /* italic なし */
     gsargs[7] = 1;   /* underline */
     gsargs[8] = 0;   /* strikeOut */
     r = frame_regs(frame, 0x1000 + UN + 10);
@@ -5886,6 +6862,3387 @@ int main(void) {
 #undef CLICK13
 #undef KEY13
 #undef DRAIN13
+
+    /* ---- 段階 14: DLGTEMPLATEEX、フォント斜体、
+     * オーナードロー ---- */
+    pe_info ginfo14;
+    memset(&ginfo14, 0, sizeof(ginfo14));
+    ginfo14.image_base = 0x140000000ULL;
+    {
+        static const char *const N14U[] = {
+            "RegisterClassExA", "CreateWindowExA",
+            "ShowWindow",       "GetMessageA",
+            "PeekMessageA",     "TranslateMessage",
+            "DispatchMessageA", "PostQuitMessage",
+            "InvalidateRect",   "BeginPaint",
+            "EndPaint",         "DefWindowProcA",
+            "DestroyWindow",    "IsWindow",
+            "GetClientRect",    "SetWindowTextA",
+            "GetWindowTextA",   "FillRect",
+            "SendMessageA",     "MessageBoxA",
+            "SetFocus",         "GetFocus",
+            "DialogBoxParamA",  "DialogBoxIndirectParamA",
+            "CreateDialogParamA",
+            "CreateDialogIndirectParamA", "EndDialog",
+            "GetDlgItem",       "SetDlgItemTextA",
+            "GetDlgItemTextA",
+        };
+        static const char *const N14G[] = {
+            "CreateSolidBrush", "SelectObject", "TextOutA",
+            "DeleteObject",     "CreateFontA",
+            "CreateFontIndirectA",
+        };
+        for (int i = 0; i < 30; i++) {
+            memcpy(ginfo14.imports[i].dll, "USER32.dll",
+                   11);
+            memcpy(ginfo14.imports[i].func, N14U[i],
+                   strlen(N14U[i]) + 1);
+            check(pe_import_supported(&ginfo14.imports[i]),
+                  "stage14 USER32 import recognised");
+        }
+        for (int i = 0; i < 6; i++) {
+            memcpy(ginfo14.imports[30 + i].dll,
+                   "GDI32.dll", 10);
+            memcpy(ginfo14.imports[30 + i].func, N14G[i],
+                   strlen(N14G[i]) + 1);
+            check(pe_import_supported(
+                      &ginfo14.imports[30 + i]),
+                  "stage14 GDI32 import recognised");
+        }
+        memcpy(ginfo14.imports[36].dll, "KERNEL32.dll",
+               13);
+        memcpy(ginfo14.imports[36].func, "GetLastError",
+               13);
+        check(pe_import_supported(&ginfo14.imports[36]),
+              "stage14 GetLastError recognised");
+        ginfo14.import_count = 37;
+    }
+    uint8_t *tmpl14 = arena + 24000;
+    uint64_t dlgproc14 = (uint64_t)(uintptr_t)(arena + 60000);
+#define RESET14()                                               \
+    do {                                                        \
+        pe_set_context(&ginfo14, &gpio, &img);                  \
+        compat_reset_state();                                   \
+        gui_yield_pending = 0;                                  \
+        fp_n_measure = 0;                                       \
+        fp_n_draw = 0;                                          \
+        fp_n_init = 0;                                          \
+        fp_cmd_seen = 0;                                        \
+        fp_init_add_items = 0;                                  \
+        fp_end_on_selchg = 0;                                   \
+        r = frame_regs(frame, 0x1000 + 0);                      \
+        r->rcx = (uint64_t)(uintptr_t)wc;                       \
+        pe_win32_dispatch(0, r);                                \
+    } while (0)
+
+    /* --- A: CreateWindow のオーナードロー LISTBOX --- */
+    RESET14();
+    uint64_t win14 = create_app_window(frame, gsargs, 40, 30,
+                                       480, 340);
+    check(win14 != 0, "stage14 window created");
+    r = frame_regs(frame, 0x1000 + 30); /* CreateSolidBrush */
+    r->rcx = 0x00FF00;
+    fp_brush = (uint64_t)pe_win32_dispatch(30, r);
+    check(fp_brush != 0, "stage14 brush created");
+    fp_measure_h = 28;
+    memcpy(arena + 9100, "LISTBOX", 8);
+    gsargs[5] = 10;
+    gsargs[6] = 10;
+    gsargs[7] = 200;
+    gsargs[8] = 120;
+    gsargs[9] = win14;
+    gsargs[10] = 701;
+    gsargs[11] = 0;
+    gsargs[12] = 0;
+    r = frame_regs(frame, 0x1000 + 1);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 9100);
+    r->r8 = 0;
+    r->r9 = 0x50000010; /* 子 | 表示 | OWNERDRAWFIXED */
+    pe_win32_dispatch(1, r);
+    check(pe_gui_pending() == PE_GUI_Y_CALL,
+          "stage14 measure yields at create");
+    fp_service();
+    check(pe_gui_pending() == PE_GUI_Y_RET,
+          "stage14 create completed after measure");
+    uint64_t lb14 = pe_gui_final_result();
+    check(lb14 != 0, "stage14 owner-draw listbox created");
+    pe_gui_clear_pending();
+    check(fp_n_measure == 1 && fp_m_type[0] == 2 &&
+              fp_m_id[0] == 701 && fp_m_itemid[0] == -1 &&
+              fp_m_h_in[0] == 20,
+          "stage14 MEASUREITEM struct fields");
+    check(fp_n_draw == 1 && fp_d_item[0] == -1 &&
+              fp_d_action[0] == 1,
+          "stage14 empty list gets a DRAWITEM");
+    check(send_msg(frame, lb14, 0x1A1, 0, 0) == 28,
+          "stage14 LB_GETITEMHEIGHT is measured");
+    /* 項目を 3 つ足す。追加のたびに可視項目の
+     * DRAWENTIRE が届く (累積 1 + 2 + 3 件)。 */
+    fill_hist_n = 0;
+    fp_n_draw = 0;
+    send_msg(frame, lb14, 0x180, 0, str_at(9400, "one"));
+    fp_service();
+    check(pe_gui_final_result() == 0,
+          "stage14 addstring result held over drawitem");
+    pe_gui_clear_pending();
+    send_msg(frame, lb14, 0x180, 0, str_at(9400, "two"));
+    fp_service();
+    check(pe_gui_final_result() == 1,
+          "stage14 second addstring result");
+    pe_gui_clear_pending();
+    send_msg(frame, lb14, 0x180, 0, str_at(9400, "three"));
+    fp_service();
+    check(pe_gui_final_result() == 2,
+          "stage14 third addstring result");
+    pe_gui_clear_pending();
+    check(fp_n_draw == 6, "stage14 drawentire per add");
+    check(fp_d_item[3] == 0 && fp_d_action[3] == 1 &&
+              fp_d_rc[3][0] == 1 && fp_d_rc[3][1] == 1 &&
+              fp_d_rc[3][2] == 199 && fp_d_rc[3][3] == 29 &&
+              fp_d_item[5] == 2 && fp_d_rc[5][1] == 57 &&
+              fp_d_rc[5][3] == 85,
+          "stage14 drawitem rects use measured height");
+    /* ゲストが rcItem へ描いた証拠 (絶対座標)。 */
+    check(fill_seen(51, 69, 198, 28, 0x00FF00),
+          "stage14 guest drew into rcItem");
+    send_msg(frame, lb14, 0x19A, 2, 0xBEEF);
+    check(pe_gui_pending() == PE_GUI_Y_NONE,
+          "stage14 setitemdata does not draw");
+    /* 選択が無い間のフォーカス移動では何も届かない。 */
+    r = frame_regs(frame, 0x1000 + 20); /* SetFocus */
+    r->rcx = lb14;
+    pe_win32_dispatch(20, r);
+    check(pe_gui_pending() == PE_GUI_Y_NONE &&
+              fp_n_draw == 6,
+          "stage14 focus without selection is quiet");
+    fp_n_draw = 0;
+    send_msg(frame, lb14, 0x186, 2, 0); /* SETCURSEL 2 */
+    fp_service();
+    pe_gui_clear_pending();
+    check(fp_n_draw == 1 && fp_d_item[0] == 2 &&
+              fp_d_action[0] == 2 &&
+              fp_d_state[0] == (0x1u | 0x8u) &&
+              fp_d_data[0] == 0xBEEF,
+          "stage14 ODA_SELECT with state and data");
+    fp_n_draw = 0;
+    send_msg(frame, lb14, 0x186, 0, 0); /* SETCURSEL 0 */
+    fp_service();
+    pe_gui_clear_pending();
+    check(fp_n_draw == 2 && fp_d_item[0] == 0 &&
+              fp_d_action[0] == 2 &&
+              fp_d_state[0] == (0x1u | 0x8u) &&
+              fp_d_item[1] == 2 &&
+              fp_d_state[1] == 0x8u,
+          "stage14 ODA_SELECT pair on reselect");
+    /* フォーカスを外すと選択項目へ ODA_FOCUS。 */
+    fp_n_draw = 0;
+    r = frame_regs(frame, 0x1000 + 20);
+    r->rcx = win14;
+    pe_win32_dispatch(20, r);
+    fp_service();
+    pe_gui_clear_pending();
+    check(fp_n_draw == 1 && fp_d_item[0] == 0 &&
+              fp_d_action[0] == 4 &&
+              fp_d_state[0] == 0x1u,
+          "stage14 ODA_FOCUS on focus loss");
+    /* クリックの当たり判定も行高 28: 相対 y=70 は
+     * 項目 2 (行高 20 なら項目 3 で範囲外)。 */
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = PE_IN_MOUSE;
+    ev.x = 60;
+    ev.y = 110;
+    ev.buttons = 0;
+    pe_gui_push_input(&ev);
+    ev.buttons = 1;
+    pe_gui_push_input(&ev);
+    ev.buttons = 0;
+    pe_gui_push_input(&ev);
+    send_msg(frame, lb14, 0x188, 0, 0); /* GETCURSEL */
+    fp_service();
+    check(pe_gui_final_result() == 2,
+          "stage14 click uses the measured row height");
+    pe_gui_clear_pending();
+    for (int i = 0; i < 40; i++) {
+        gsargs[5] = 1; /* PM_REMOVE */
+        r = frame_regs(frame, 0x1000 + 4);
+        r->rcx = msgp;
+        if (pe_win32_dispatch(4, r) != 1) {
+            break;
+        }
+    }
+    pe_gui_clear_pending();
+    destroy_app_window(frame, win14);
+
+    /* --- B: DLGTEMPLATEEX のモーダルダイアログ --- */
+    RESET14();
+    uint64_t win14b = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win14b != 0, "stage14B window created");
+    r = frame_regs(frame, 0x1000 + 30);
+    r->rcx = 0x00FF00;
+    fp_brush = (uint64_t)pe_win32_dispatch(30, r);
+    fp_measure_h = 28;
+    fp_init_add_items = 1;
+    fp_end_on_selchg = 1;
+    build_dlg_tmpl_ex(tmpl14, 0);
+    gsargs[5] = 0x55;
+    r = frame_regs(frame, 0x1000 + 23);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)tmpl14;
+    r->r8 = win14b;
+    r->r9 = dlgproc14;
+    pe_win32_dispatch(23, r);
+    check(pe_gui_pending() == PE_GUI_Y_CALL,
+          "stage14 EX dialog yields");
+    /* 実ランナーと同じ捌き方 (pending を落として
+     * から実行) でも壊れないことをここで確かめる。 */
+    fp_service2();
+    check(pe_gui_pending() == PE_GUI_Y_DIALOGBOX,
+          "stage14 EX dialog waits modally");
+    pe_gui_clear_pending();
+    check(fp_n_measure == 1 && fp_m_type[0] == 2 &&
+              fp_m_id[0] == 601 &&
+              fp_measure_seq < fp_init_seq,
+          "stage14 EX measure before initdialog");
+    check(fp_n_init == 1 && fp_init_lp == 0x55,
+          "stage14 EX initdialog param");
+    check(fp_n_draw == 3,
+          "stage14 EX initial drawitems");
+    check(fp_d_item[0] == 0 && fp_d_action[0] == 1 &&
+              fp_d_state[0] == (0x1u | 0x8u) &&
+              fp_d_rc[0][1] == 1 && fp_d_rc[0][3] == 29 &&
+              fp_d_item[2] == 2 &&
+              fp_d_data[2] == 0xBEEF &&
+              fp_d_rc[2][1] == 57 && fp_d_rc[2][3] == 85,
+          "stage14 EX drawitem fields");
+    uint64_t dlg14 = fp_init_hwnd;
+    r = frame_regs(frame, 0x1000 + 27); /* GetDlgItem */
+    r->rcx = dlg14;
+    r->rdx = 601;
+    check((uint64_t)pe_win32_dispatch(27, r) ==
+              fp_d_hwnd[0],
+          "stage14 EX GetDlgItem 601");
+    r = frame_regs(frame, 0x1000 + 27);
+    r->rcx = dlg14;
+    r->rdx = 0x12345678;
+    check(pe_win32_dispatch(27, r) != 0,
+          "stage14 EX GetDlgItem DWORD id");
+    check(send_msg(frame, fp_d_hwnd[0], 0x1A1, 0, 0) ==
+              28,
+          "stage14 EX measured height in dialog");
+    /* 項目 2 をクリック: ODA_SELECT の後に
+     * LBN_SELCHANGE が届き、EndDialog(42) で戻る。 */
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = PE_IN_MOUSE;
+    ev.x = 60;
+    ev.y = 110;
+    ev.buttons = 0;
+    pe_gui_push_input(&ev);
+    ev.buttons = 1;
+    pe_gui_push_input(&ev);
+    ev.buttons = 0;
+    pe_gui_push_input(&ev);
+    uint64_t take14 = 0;
+    check(pe_gui_dialog_take(&take14) == 0 &&
+              pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+          "stage14 EX click starts drawitem chain");
+    fp_n_draw = 0;
+    fp_service2();
+    check(fp_n_draw == 2 && fp_d_item[0] == 0 &&
+              fp_d_action[0] == 2 &&
+              fp_d_state[0] == 0x8u &&
+              fp_d_item[1] == 2 &&
+              fp_d_state[1] == (0x1u | 0x8u),
+          "stage14 EX ODA_SELECT after click");
+    check(pe_gui_pending() == PE_GUI_Y_DIALOGBOX,
+          "stage14 EX back to modal wait");
+    pe_gui_clear_pending();
+    check(pe_gui_dialog_take(&take14) == 0 &&
+              pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+          "stage14 EX command delivery");
+    fp_service2();
+    check(fp_cmd_seen == 1, "stage14 EX selchange seen");
+    check(pe_gui_pending() == PE_GUI_Y_RET &&
+              pe_gui_final_result() == 42,
+          "stage14 EX DialogBox returns 42");
+    pe_gui_clear_pending();
+    r = frame_regs(frame, 0x1000 + 13); /* IsWindow */
+    r->rcx = dlg14;
+    check(pe_win32_dispatch(13, r) == 0,
+          "stage14 EX dialog gone");
+    destroy_app_window(frame, win14b);
+
+    /* --- C: モードレス EX と失敗する EX --- */
+    RESET14();
+    uint64_t win14c = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win14c != 0, "stage14C window created");
+    build_dlg_tmpl_ex(tmpl14, 1);
+    gsargs[5] = 0x66;
+    r = frame_regs(frame, 0x1000 + 25);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)tmpl14;
+    r->r8 = win14c;
+    r->r9 = dlgproc14;
+    pe_win32_dispatch(25, r);
+    check(pe_gui_pending() == PE_GUI_Y_CALL,
+          "stage14 modeless EX yields initdialog");
+    fp_service();
+    check(pe_gui_pending() == PE_GUI_Y_RET &&
+              pe_gui_final_result() != 0,
+          "stage14 modeless EX returns hwnd");
+    uint64_t mdlg14 = pe_gui_final_result();
+    pe_gui_clear_pending();
+    check(fp_n_init == 1 && fp_init_lp == 0x66,
+          "stage14 modeless EX init param");
+    r = frame_regs(frame, 0x1000 + 27);
+    r->rcx = mdlg14;
+    r->rdx = 101;
+    check(pe_win32_dispatch(27, r) != 0,
+          "stage14 modeless EX edit exists");
+    r = frame_regs(frame, 0x1000 + 12); /* DestroyWindow */
+    r->rcx = mdlg14;
+    pe_win32_dispatch(12, r);
+    fp_service();
+    pe_gui_clear_pending();
+    r = frame_regs(frame, 0x1000 + 13);
+    r->rcx = mdlg14;
+    check(pe_win32_dispatch(13, r) == 0,
+          "stage14 modeless EX destroyed");
+    /* 項目数が上限を超える EX は失敗する。 */
+    build_dlg_tmpl_ex(tmpl14, 1);
+    tmpl14[16] = 99; /* cDlgItems */
+    gsargs[5] = 0;
+    r = frame_regs(frame, 0x1000 + 23);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)tmpl14;
+    r->r8 = win14c;
+    r->r9 = dlgproc14;
+    check(pe_win32_dispatch(23, r) == -1 &&
+              pe_gui_pending() == PE_GUI_Y_NONE,
+          "stage14 EX too many items fails visibly");
+    /* OWNERDRAWVARIABLE の項目を持つ EX は段階 16
+     * から作成できる (項目ごとの測定は追加時に届く)。 */
+    build_dlg_tmpl_ex(tmpl14, 2);
+    gsargs[5] = 0;
+    r = frame_regs(frame, 0x1000 + 25);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)tmpl14;
+    r->r8 = win14c;
+    r->r9 = dlgproc14;
+    pe_win32_dispatch(25, r);
+    fp_service();
+    check(pe_gui_pending() == PE_GUI_Y_RET &&
+              pe_gui_final_result() != 0,
+          "stage16 EX variable item now created");
+    uint64_t vdlg14 = pe_gui_final_result();
+    pe_gui_clear_pending();
+    r = frame_regs(frame, 0x1000 + 27);
+    r->rcx = vdlg14;
+    r->rdx = 601;
+    check(pe_win32_dispatch(27, r) != 0,
+          "stage16 EX variable listbox exists");
+    r = frame_regs(frame, 0x1000 + 12); /* DestroyWindow */
+    r->rcx = vdlg14;
+    pe_win32_dispatch(12, r);
+    fp_service();
+    pe_gui_clear_pending();
+    /* メニューが序数を指す EX は失敗。 */
+    build_dlg_tmpl(tmpl14, 1);
+    r = frame_regs(frame, 0x1000 + 23);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)tmpl14;
+    r->r8 = win14c;
+    r->r9 = dlgproc14;
+    check(pe_win32_dispatch(23, r) == -1 &&
+              pe_gui_pending() == PE_GUI_Y_NONE,
+          "stage14 EX menu ordinal fails visibly");
+    destroy_app_window(frame, win14c);
+
+    /* --- D: オーナードロー COMBOBOX と作成の拒否 --- */
+    RESET14();
+    uint64_t win14d = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win14d != 0, "stage14D window created");
+    r = frame_regs(frame, 0x1000 + 30);
+    r->rcx = 0x00FF00;
+    fp_brush = (uint64_t)pe_win32_dispatch(30, r);
+    fp_measure_h = 28;
+    memcpy(arena + 9100, "COMBOBOX", 9);
+    gsargs[5] = 10;
+    gsargs[6] = 10;
+    gsargs[7] = 200;
+    gsargs[8] = 120;
+    gsargs[9] = win14d;
+    gsargs[10] = 801;
+    gsargs[11] = 0;
+    gsargs[12] = 0;
+    r = frame_regs(frame, 0x1000 + 1);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 9100);
+    r->r8 = 0;
+    r->r9 = 0x50000011; /* 子 | 表示 | SIMPLE | FIXED */
+    pe_win32_dispatch(1, r);
+    fp_service();
+    uint64_t cb14 = pe_gui_final_result();
+    check(cb14 != 0 && fp_n_measure == 1 &&
+              fp_m_type[0] == 3 && fp_m_id[0] == 801,
+          "stage14 combo measured as ODT_COMBOBOX");
+    pe_gui_clear_pending();
+    fp_n_draw = 0;
+    send_msg(frame, cb14, 0x143, 0, str_at(9400, "one"));
+    fp_service();
+    pe_gui_clear_pending();
+    send_msg(frame, cb14, 0x143, 0, str_at(9400, "two"));
+    fp_service();
+    pe_gui_clear_pending();
+    check(fp_n_draw >= 1 && fp_d_rc[0][0] == 1 &&
+              fp_d_rc[0][1] == 25 && fp_d_rc[0][3] == 53,
+          "stage14 combo rect below the edit part");
+    check(send_msg(frame, cb14, 0x154, 0, 0) == 28,
+          "stage14 CB_GETITEMHEIGHT is measured");
+    /* 段階 16: 可変高とドロップダウン側のオーナー
+     * ドローは作成できるようになった (以前は拒否)。
+     * 作成直後の描画連鎖で yield するので、戻り値は
+     * サービス後の最終結果で判定する。 */
+    {
+        int64_t v14 = create_child(frame, gsargs, win14d,
+                                   "LISTBOX", NULL,
+                                   0x50000020, 10, 150, 100,
+                                   60, 802);
+        if (pe_gui_pending() != PE_GUI_Y_NONE) {
+            fp_service();
+            v14 = (int64_t)pe_gui_final_result();
+            pe_gui_clear_pending();
+        }
+        check(v14 != 0,
+              "stage16 variable listbox now created");
+    }
+    fp_measure_h = 26;
+    memcpy(arena + 9100, "COMBOBOX", 9);
+    gsargs[5] = 10;
+    gsargs[6] = 220;
+    gsargs[7] = 100;
+    gsargs[8] = 60;
+    gsargs[9] = win14d;
+    gsargs[10] = 803;
+    gsargs[11] = 0;
+    gsargs[12] = 0;
+    r = frame_regs(frame, 0x1000 + 1);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 9100);
+    r->r8 = 0;
+    r->r9 = 0x50000012; /* 子 | 表示 | DROPDOWN | FIXED */
+    pe_win32_dispatch(1, r);
+    fp_service();
+    check(pe_gui_final_result() != 0,
+          "stage16 dropdown owner-draw now created");
+    pe_gui_clear_pending();
+    {
+        int64_t v14 = create_child(frame, gsargs, win14d,
+                                   "COMBOBOX", NULL,
+                                   0x50000021, 10, 290, 100,
+                                   60, 804);
+        if (pe_gui_pending() != PE_GUI_Y_NONE) {
+            fp_service();
+            v14 = (int64_t)pe_gui_final_result();
+            pe_gui_clear_pending();
+        }
+        check(v14 != 0,
+              "stage16 variable combo now created");
+    }
+    destroy_app_window(frame, win14d);
+
+    /* --- E: フォント斜体 (合成シアー) --- */
+    RESET14();
+    uint64_t win14e = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win14e != 0, "stage14E window created");
+    r = frame_regs(frame, 0x1000 + 9); /* BeginPaint */
+    r->rcx = win14e;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8700);
+    int64_t hdc14 = pe_win32_dispatch(9, r);
+    check(hdc14 != 0, "stage14 BeginPaint");
+    gsargs[5] = 400; /* weight */
+    gsargs[6] = 1;   /* italic */
+    gsargs[7] = 0;
+    gsargs[8] = 0;
+    r = frame_regs(frame, 0x1000 + 34); /* CreateFontA */
+    r->rcx = 32;
+    r->rdx = 0;
+    r->r8 = 0;
+    r->r9 = 0;
+    int64_t fontI = pe_win32_dispatch(34, r);
+    check(fontI != 0, "stage14 CreateFontA italic");
+    r = frame_regs(frame, 0x1000 + 31); /* SelectObject */
+    r->rcx = (uint64_t)hdc14;
+    r->rdx = (uint64_t)fontI;
+    pe_win32_dispatch(31, r);
+    memcpy(arena + 9000, "AB", 2);
+    fake_px_mode = 1;
+    fake_blit_calls = 0;
+    fake_aa_calls = 0;
+    gsargs[5] = 2;
+    r = frame_regs(frame, 0x1000 + 32); /* TextOutA */
+    r->rcx = (uint64_t)hdc14;
+    r->rdx = 10;
+    r->r8 = 20;
+    r->r9 = (uint64_t)(uintptr_t)(arena + 9000);
+    check(pe_win32_dispatch(32, r) == 1,
+          "stage14 TextOutA italic");
+    /* 幅 = 2 文字 x 32 + 最上行のずらし 7、高さ 32。 */
+    check(fake_blit_calls == 1 && fake_blit_wh[0] == 71 &&
+              fake_blit_wh[1] == 32 &&
+              fake_blit_xy[0] == 50 &&
+              fake_blit_xy[1] == 50,
+          "stage14 italic blit geometry");
+#define ENC14(x_, y_)                                          \
+    ((((uint32_t)(x_) & 0x3FFu) << 12) |                       \
+     ((uint32_t)(y_) & 0xFFFu))
+    /* 最上行は 7 ずれる (出力 x=12 は入力 x=55)。 */
+    check(fake_blit_px[0 * 71 + 12] == ENC14(55, 50),
+          "stage14 italic top row shifted");
+    /* 最下行はずれない。 */
+    check(fake_blit_px[31 * 71 + 5] == ENC14(55, 81),
+          "stage14 italic bottom row unshifted");
+    /* ずらしより左は背景のまま。 */
+    check(fake_blit_px[0 * 71 + 3] == ENC14(53, 50),
+          "stage14 italic left edge keeps background");
+    /* 中間行 (16 行目) のずらしは 3。 */
+    check(fake_blit_px[16 * 71 + 12] == ENC14(59, 66),
+          "stage14 italic middle row shift 3");
+    /* 斜体でないフォントではシアーしない。 */
+    gsargs[5] = 400;
+    gsargs[6] = 0;
+    gsargs[7] = 0;
+    gsargs[8] = 0;
+    r = frame_regs(frame, 0x1000 + 34);
+    r->rcx = 32;
+    r->rdx = 0;
+    r->r8 = 0;
+    r->r9 = 0;
+    int64_t fontN = pe_win32_dispatch(34, r);
+    check(fontN != 0, "stage14 CreateFontA plain");
+    r = frame_regs(frame, 0x1000 + 31);
+    r->rcx = (uint64_t)hdc14;
+    r->rdx = (uint64_t)fontN;
+    pe_win32_dispatch(31, r);
+    fake_blit_calls = 0;
+    fake_aa_calls = 0;
+    gsargs[5] = 2;
+    r = frame_regs(frame, 0x1000 + 32);
+    r->rcx = (uint64_t)hdc14;
+    r->rdx = 130;
+    r->r8 = 20;
+    r->r9 = (uint64_t)(uintptr_t)(arena + 9000);
+    check(pe_win32_dispatch(32, r) == 1 &&
+              fake_blit_calls == 0 && fake_aa_calls == 1,
+          "stage14 plain font draws without shear");
+    /* LOGFONTA の lfItalic でも斜体になる (20px)。 */
+    memset(arena + 9600, 0, 64);
+    *(int32_t *)(arena + 9600 + 0) = -20;
+    *(int32_t *)(arena + 9600 + 16) = 400;
+    arena[9600 + 20] = 1; /* lfItalic */
+    r = frame_regs(frame, 0x1000 + 35);
+    r->rcx = (uint64_t)(uintptr_t)(arena + 9600);
+    int64_t fontL = pe_win32_dispatch(35, r);
+    check(fontL != 0, "stage14 CreateFontIndirectA italic");
+    r = frame_regs(frame, 0x1000 + 31);
+    r->rcx = (uint64_t)hdc14;
+    r->rdx = (uint64_t)fontL;
+    pe_win32_dispatch(31, r);
+    fake_blit_calls = 0;
+    memcpy(arena + 9000, "A", 1);
+    gsargs[5] = 1;
+    r = frame_regs(frame, 0x1000 + 32);
+    r->rcx = (uint64_t)hdc14;
+    r->rdx = 10;
+    r->r8 = 60;
+    r->r9 = (uint64_t)(uintptr_t)(arena + 9000);
+    check(pe_win32_dispatch(32, r) == 1 &&
+              fake_blit_calls == 1 &&
+              fake_blit_wh[0] == 24 &&
+              fake_blit_wh[1] == 20,
+          "stage14 LOGFONT italic sheared");
+    /* 最上行のずらしは (19 x 5) / 20 = 4。 */
+    check(fake_blit_px[0 * 24 + 7] == ENC14(53, 90),
+          "stage14 LOGFONT italic top row shift 4");
+    fake_px_mode = 0;
+    r = frame_regs(frame, 0x1000 + 10); /* EndPaint */
+    r->rcx = win14e;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8700);
+    pe_win32_dispatch(10, r);
+    destroy_app_window(frame, win14e);
+#undef ENC14
+#undef RESET14
+
+    /* ---- 段階 15: オーナードローのメニュー項目、
+     * クリップボードの DIB、EX の helpID / exStyle ---- */
+    pe_info ginfo15;
+    memset(&ginfo15, 0, sizeof(ginfo15));
+    ginfo15.image_base = 0x140000000ULL;
+    {
+        static const char *const N15U[] = {
+            "RegisterClassExA", "CreateWindowExA",
+            "ShowWindow",       "GetMessageA",
+            "PeekMessageA",     "TranslateMessage",
+            "DispatchMessageA", "PostQuitMessage",
+            "InvalidateRect",   "BeginPaint",
+            "EndPaint",         "DefWindowProcA",
+            "DestroyWindow",    "IsWindow",
+            "GetClientRect",    "SetWindowTextA",
+            "GetWindowTextA",   "FillRect",
+            "SendMessageA",     "MessageBoxA",
+            "CreateMenu",       "CreatePopupMenu",
+            "AppendMenuA",      "SetMenu",
+            "GetMenu",          "DestroyMenu",
+            "DrawMenuBar",      "TrackPopupMenu",
+            "SetFocus",         "OpenClipboard",
+            "CloseClipboard",   "EmptyClipboard",
+            "SetClipboardData", "GetClipboardData",
+            "IsClipboardFormatAvailable",
+            "EnumClipboardFormats", "GetWindowLongA",
+            "GetWindowContextHelpId",
+            "SetWindowContextHelpId",
+            "DialogBoxIndirectParamA",
+            "CreateDialogIndirectParamA", "EndDialog",
+            "GetDlgItem",
+        };
+        for (int i = 0;
+             i < (int)(sizeof(N15U) / sizeof(N15U[0])); i++) {
+            memcpy(ginfo15.imports[i].dll, "USER32.dll",
+                   11);
+            memcpy(ginfo15.imports[i].func, N15U[i],
+                   strlen(N15U[i]) + 1);
+            check(pe_import_supported(&ginfo15.imports[i]),
+                  "stage15 USER32 import recognised");
+        }
+        memcpy(ginfo15.imports[43].dll, "GDI32.dll", 10);
+        memcpy(ginfo15.imports[43].func, "CreateSolidBrush",
+               17);
+        check(pe_import_supported(&ginfo15.imports[43]),
+              "stage15 GDI32 import recognised");
+        memcpy(ginfo15.imports[44].dll, "KERNEL32.dll",
+               13);
+        memcpy(ginfo15.imports[44].func, "GetLastError",
+               13);
+        check(pe_import_supported(&ginfo15.imports[44]),
+              "stage15 GetLastError recognised");
+        ginfo15.import_count = 45;
+        /* SetWindowLongA は意図的に未対応 (pe.h)。 */
+        pe_import imp15;
+        memset(&imp15, 0, sizeof(imp15));
+        memcpy(imp15.dll, "USER32.dll", 11);
+        memcpy(imp15.func, "SetWindowLongA", 15);
+        check(!pe_import_supported(&imp15),
+              "SetWindowLongA stays unsupported (stage 15)");
+    }
+#define RESET15()                                               \
+    do {                                                        \
+        pe_set_context(&ginfo15, &gpio, &img);                  \
+        compat_reset_state();                                   \
+        gui_yield_pending = 0;                                  \
+        mp_n_measure = 0;                                       \
+        mp_n_draw = 0;                                          \
+        mp_n_init = 0;                                          \
+        mp_n_cmd = 0;                                           \
+        mp_init_probe = 0;                                      \
+        mp_end_in_init = 0;                                     \
+        r = frame_regs(frame, 0x1000 + 0);                      \
+        r->rcx = (uint64_t)(uintptr_t)wc;                       \
+        pe_win32_dispatch(0, r);                                \
+    } while (0)
+#define NEWMENU15(idx_)                                         \
+    (frame_regs(frame, 0x1000 + (idx_)),                        \
+     pe_win32_dispatch((idx_), r))
+#define APP15(menu_, flags_, idn_, r9_)                         \
+    do {                                                        \
+        r = frame_regs(frame, 0x1000 + 22);                     \
+        r->rcx = (uint64_t)(menu_);                             \
+        r->rdx = (flags_);                                      \
+        r->r8 = (uint64_t)(idn_);                               \
+        r->r9 = (uint64_t)(r9_);                                \
+        pe_win32_dispatch(22, r);                               \
+    } while (0)
+#define PUSH15(x_, y_, b_)                                      \
+    do {                                                        \
+        memset(&ev, 0, sizeof(ev));                             \
+        ev.kind = PE_IN_MOUSE;                                  \
+        ev.x = (x_);                                            \
+        ev.y = (y_);                                            \
+        ev.buttons = (b_);                                      \
+        pe_gui_push_input(&ev);                                 \
+    } while (0)
+    /* WM_COMMAND (id) がキューに届くまで覗き続ける。 */
+#define DRAINCMD15(id_, found_)                                 \
+    do {                                                        \
+        (found_) = 0;                                           \
+        for (int di15 = 0; di15 < 32 && !(found_); di15++) {    \
+            int p15 = pe_gui_pending();                         \
+            if (p15 == PE_GUI_Y_CALL ||                         \
+                p15 == PE_GUI_Y_CALL_AGAIN) {                   \
+                mp_service();                                   \
+                continue;                                       \
+            }                                                   \
+            gsargs[5] = 1; /* PM_REMOVE */                      \
+            r = frame_regs(frame, 0x1000 + 4);                  \
+            r->rcx = msgp;                                      \
+            if (pe_win32_dispatch(4, r) != 1) {                 \
+                break;                                          \
+            }                                                   \
+            if (*(uint32_t *)((uint8_t *)msgp + 8) == 0x111 &&  \
+                (*(uint64_t *)((uint8_t *)msgp + 16) &         \
+                 0xFFFF) == (uint64_t)(id_)) {                  \
+                (found_) = 1;                                   \
+            }                                                   \
+        }                                                       \
+        pe_gui_clear_pending();                                 \
+    } while (0)
+
+    /* --- A: バーのオーナードロー項目とポップアップ --- */
+    RESET15();
+    uint64_t win15 = create_app_window(frame, gsargs, 40, 30,
+                                       480, 340);
+    check(win15 != 0, "stage15 window created");
+    r = frame_regs(frame, 0x1000 + 43); /* CreateSolidBrush */
+    r->rcx = 0x00FF00;
+    mp_brush = (uint64_t)pe_win32_dispatch(43, r);
+    check(mp_brush != 0, "stage15 brush created");
+    int64_t sub15 = NEWMENU15(21); /* CreatePopupMenu */
+    check(sub15 != 0, "stage15 popup menu created");
+    /* 501: OWNERDRAW + CHECKED、項目データ 0xD501。
+     * 502: OWNERDRAW + DISABLED + GRAYED、0xD502。
+     * 503: 通常の文字列項目。 */
+    APP15(sub15, 0x108, 501, 0xD501);
+    APP15(sub15, 0x103, 502, 0xD502);
+    APP15(sub15, 0, 503, str_at(9400, "Plain"));
+    int64_t bar15 = NEWMENU15(20); /* CreateMenu */
+    check(bar15 != 0, "stage15 menu bar created");
+    APP15(bar15, 0x110, sub15, 0xD500); /* POPUP|OWNERDRAW */
+    APP15(bar15, 0, 504, str_at(9400, "Help"));
+    mp_measure_w = 170;
+    mp_measure_h = 30;
+    fill_hist_n = 0;
+    r = frame_regs(frame, 0x1000 + 23); /* SetMenu */
+    r->rcx = win15;
+    r->rdx = (uint64_t)bar15;
+    pe_win32_dispatch(23, r);
+    check(pe_gui_pending() == PE_GUI_Y_CALL,
+          "stage15 SetMenu starts the measure chain");
+    mp_service();
+    check(pe_gui_pending() == PE_GUI_Y_RET &&
+              pe_gui_final_result() == 1,
+          "stage15 SetMenu completes after measuring");
+    pe_gui_clear_pending();
+    check(mp_n_measure == 3,
+          "stage15 three menu items measured");
+    check(mp_m_type[0] == 1 && mp_m_type[1] == 1 &&
+              mp_m_type[2] == 1,
+          "stage15 MEASUREITEM CtlType is ODT_MENU");
+    check(mp_m_itemid[0] == (int32_t)(uint32_t)sub15 &&
+              mp_m_data[0] == 0xD500 && mp_m_h_in[0] == 24,
+          "stage15 bar item measured (id = submenu)");
+    check(mp_m_itemid[1] == 501 && mp_m_data[1] == 0xD501 &&
+              mp_m_h_in[1] == 22 && mp_m_w_in[1] == 40,
+          "stage15 item 501 measured with defaults");
+    check(mp_m_itemid[2] == 502 && mp_m_data[2] == 0xD502,
+          "stage15 item 502 measured");
+    /* バー項目の DRAWITEM は測定連鎖の完了に続けて
+     * 届いているはず。 */
+    check(mp_n_draw == 1 && mp_d_type[0] == 1 &&
+              mp_d_item[0] == (int32_t)(uint32_t)sub15 &&
+              mp_d_data[0] == 0xD500,
+          "stage15 bar item DRAWITEM delivered");
+    check(mp_d_rc[0][0] == 0 && mp_d_rc[0][1] == 0 &&
+              mp_d_rc[0][2] == 170 && mp_d_rc[0][3] == 24,
+          "stage15 bar item rcItem uses measured width");
+    check(mp_d_hdc[0] ==
+              0x6000 + (win15 - 0x5000) &&
+              mp_d_hwnd[0] == (uint64_t)bar15,
+          "stage15 bar item gets the window DC + menu");
+    check(fill_seen(40, 30, 170, 24, 0x00FF00),
+          "stage15 guest painted the bar item");
+    /* ポップアップを開く: GetMessage で待ち、バーを
+     * クリックする。窓の最初の WM_PAINT が先に返る
+     * ので、BeginPaint / EndPaint で捌いてから待つ。 */
+    r = frame_regs(frame, 0x1000 + 3); /* GetMessageA */
+    r->rcx = msgp;
+    pe_win32_dispatch(3, r);
+    check(*(uint32_t *)((uint8_t *)msgp + 8) == 0xF,
+          "stage15 first message is WM_PAINT");
+    r = frame_regs(frame, 0x1000 + 9); /* BeginPaint */
+    r->rcx = win15;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8700);
+    pe_win32_dispatch(9, r);
+    r = frame_regs(frame, 0x1000 + 10); /* EndPaint */
+    r->rcx = win15;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8700);
+    pe_win32_dispatch(10, r);
+    /* EndPaint でバーが描き直され、オーナードロー
+     * 項目の描画連鎖が始まっていたら、実ランナーと
+     * 同じく次の API の前に捌く。 */
+    mp_service();
+    if (pe_gui_pending() == PE_GUI_Y_RET) {
+        pe_gui_clear_pending();
+    }
+    r = frame_regs(frame, 0x1000 + 3); /* GetMessageA */
+    r->rcx = msgp;
+    pe_win32_dispatch(3, r);
+    check(pe_gui_pending() == PE_GUI_Y_WAIT,
+          "stage15 GetMessage waits");
+    fill_hist_n = 0;
+    int db15 = mp_n_draw; /* ポップアップ描画の記録開始位置 */
+    PUSH15(100, 42, 0);
+    PUSH15(100, 42, 1);
+    {
+        uint64_t wp = 0, wr = 0;
+        uint8_t wbuf[48];
+        check(pe_gui_wait_take(&wp, wbuf, &wr) == 0 &&
+                  pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+              "stage15 popup draws start from wait_take");
+        mp_service();
+        check(pe_gui_pending() == PE_GUI_Y_WAIT,
+              "stage15 draws done, back to waiting");
+    }
+    /* ポップアップの 2 項目に加え、開いたバー項目の
+     * 押下状態の描き直しも続けて届く。 */
+    check(mp_n_draw == db15 + 3 &&
+              mp_d_item[db15 + 2] ==
+                  (int32_t)(uint32_t)sub15 &&
+              (mp_d_state[db15 + 2] & 0x1) != 0,
+          "stage15 popup items + bar redraw drawn");
+    check(mp_d_item[db15] == 501 &&
+              mp_d_data[db15] == 0xD501 &&
+              (mp_d_state[db15] & 0x8) != 0 &&
+              mp_d_action[db15] == 1,
+          "stage15 item 501 drawn with ODS_CHECKED");
+    check(mp_d_rc[db15][0] == 0 && mp_d_rc[db15][1] == 2 &&
+              mp_d_rc[db15][2] == 170 &&
+              mp_d_rc[db15][3] == 32,
+          "stage15 item 501 rcItem from measured size");
+    check(mp_d_hdc[db15] == 0x6010 &&
+              mp_d_hwnd[db15] == (uint64_t)sub15,
+          "stage15 popup item gets the menu DC + menu");
+    check(mp_d_item[db15 + 1] == 502 &&
+              (mp_d_state[db15 + 1] & 0x4) != 0 &&
+              (mp_d_state[db15 + 1] & 0x2) != 0 &&
+              mp_d_rc[db15 + 1][1] == 32 &&
+              mp_d_rc[db15 + 1][3] == 62,
+          "stage15 item 502 drawn disabled + grayed");
+    check(fill_seen(40, 56, 170, 30, 0x00FF00),
+          "stage15 guest painted popup item via menu DC");
+    /* 項目 501 の上へ移動すると ODA_SELECT が届く。 */
+    PUSH15(125, 71, 0);
+    {
+        uint64_t wp = 0, wr = 0;
+        uint8_t wbuf[48];
+        check(pe_gui_wait_take(&wp, wbuf, &wr) == 0 &&
+                  pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+              "stage15 hot change starts a draw chain");
+        mp_service();
+    }
+    check(mp_n_draw == db15 + 4 &&
+              mp_d_item[db15 + 3] == 501 &&
+              mp_d_action[db15 + 3] == 2 &&
+              (mp_d_state[db15 + 3] & 0x1) != 0,
+          "stage15 hot item redrawn with ODA_SELECT");
+    /* 項目 501 をクリックすると WM_COMMAND が届く。 */
+    PUSH15(125, 71, 1);
+    PUSH15(125, 71, 0);
+    int found15 = 0;
+    DRAINCMD15(501, found15);
+    check(found15, "stage15 menu command 501 delivered");
+    destroy_app_window(frame, win15);
+
+    /* --- B: TrackPopupMenu の測定と描画 --- */
+    RESET15();
+    uint64_t win15b = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win15b != 0, "stage15 track window created");
+    int64_t pm15 = NEWMENU15(21);
+    check(pm15 != 0, "stage15 track menu created");
+    APP15(pm15, 0x108, 601, 0xD601); /* OD + CHECKED */
+    APP15(pm15, 0x100, 602, 0xD602); /* OD */
+    mp_measure_w = 160;
+    mp_measure_h = 26;
+    gsargs[5] = 0;         /* nReserved */
+    gsargs[6] = win15b;    /* hWnd (引数 6) */
+    r = frame_regs(frame, 0x1000 + 27); /* TrackPopupMenu */
+    r->rcx = (uint64_t)pm15;
+    r->rdx = 0x100; /* TPM_RETURNCMD */
+    r->r8 = 100;
+    r->r9 = 100;
+    pe_win32_dispatch(27, r);
+    /* 測定連鎖は CALL_AGAIN で届く: 完了が
+     * POPUPMENU へ遷移するため、ランナーに枠を
+     * 積ませてはいけない。 */
+    check(pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+          "stage15 TrackPopupMenu measures first");
+    mp_service();
+    check(pe_gui_pending() == PE_GUI_Y_POPUPMENU,
+          "stage15 popup opens after measuring");
+    check(mp_n_measure == 2 && mp_m_type[0] == 1 &&
+              mp_m_itemid[0] == 601 &&
+              mp_m_data[0] == 0xD601 && mp_m_h_in[0] == 22 &&
+              mp_m_itemid[1] == 602,
+          "stage15 track items measured");
+    {
+        uint64_t res = 0;
+        check(pe_gui_popup_take(&res) == 0 &&
+                  pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+              "stage15 track draws start from popup_take");
+        mp_service();
+        check(pe_gui_pending() == PE_GUI_Y_POPUPMENU,
+              "stage15 track draws done, back to popup");
+    }
+    check(mp_n_draw == 2 && mp_d_item[0] == 601 &&
+              (mp_d_state[0] & 0x8) != 0 &&
+              mp_d_rc[0][1] == 2 && mp_d_rc[0][3] == 28 &&
+              mp_d_hdc[0] == 0x6010,
+          "stage15 track item 601 drawn checked");
+    check(mp_d_item[1] == 602 && mp_d_rc[1][1] == 28 &&
+              mp_d_rc[1][3] == 54,
+          "stage15 track item 602 drawn below 601");
+    PUSH15(180, 115, 0);
+    PUSH15(180, 115, 1);
+    {
+        uint64_t res = 0;
+        check(pe_gui_popup_take(&res) == 1 && res == 601,
+              "stage15 TrackPopupMenu returns 601");
+    }
+    pe_gui_clear_pending();
+    destroy_app_window(frame, win15b);
+
+    /* --- C: クリップボードの CF_DIB / CF_DIBV5 --- */
+    {
+        uint8_t *dib = arena + 20000;
+        memset(dib, 0, 128);
+        *(uint32_t *)(dib + 0) = 40;  /* biSize */
+        *(int32_t *)(dib + 4) = 2;    /* width */
+        *(int32_t *)(dib + 8) = 2;    /* height */
+        *(uint16_t *)(dib + 12) = 1;  /* planes */
+        *(uint16_t *)(dib + 14) = 32; /* bit count */
+        *(uint32_t *)(dib + 20) = 16; /* sizeImage */
+        for (int i = 0; i < 16; i++) {
+            dib[40 + i] = (uint8_t)(0xA0 + i);
+        }
+        compat_regs *cr15;
+#define CLIP15(idx_, a1_, a2_)                                  \
+    (cr15 = frame_regs(frame, 0x1000 + (idx_)),                 \
+     cr15->rcx = (uint64_t)(a1_), cr15->rdx = (uint64_t)(a2_),  \
+     pe_win32_dispatch((idx_), cr15))
+        check(CLIP15(29, 0, 0) == 1,
+              "stage15 OpenClipboard");
+        check(CLIP15(31, 0, 0) == 1, "stage15 EmptyClipboard");
+        check(CLIP15(32, 8, dib) == (int64_t)(uintptr_t)dib,
+              "stage15 SetClipboardData CF_DIB");
+        check(CLIP15(30, 0, 0) == 1, "stage15 CloseClipboard");
+        check(CLIP15(34, 8, 0) == 1,
+              "stage15 CF_DIB available");
+        check(CLIP15(34, 17, 0) == 0,
+              "stage15 CF_DIBV5 not available");
+        check(CLIP15(34, 1, 0) == 0,
+              "stage15 CF_TEXT empty after Empty");
+        check(CLIP15(35, 0, 0) == 2 &&
+                  CLIP15(35, 2, 0) == 8 &&
+                  CLIP15(35, 8, 0) == 0,
+              "stage16 Enum BITMAP (synth), DIB, end");
+        int64_t got15 = CLIP15(33, 8, 0);
+        check(got15 != 0 &&
+                  memcmp((const void *)(uintptr_t)got15,
+                         dib, 56) == 0,
+              "stage15 CF_DIB round trip is byte exact");
+        /* テキストと共存させると列挙は固定順になる。 */
+        check(CLIP15(29, 0, 0) == 1, "stage15 reopen");
+        check(CLIP15(32, 1, str_at(9400, "hi")) != 0,
+              "stage15 SetClipboardData CF_TEXT");
+        check(CLIP15(30, 0, 0) == 1, "stage15 close again");
+        check(CLIP15(35, 0, 0) == 1 &&
+                  CLIP15(35, 1, 0) == 2 &&
+                  CLIP15(35, 2, 0) == 8 &&
+                  CLIP15(35, 8, 0) == 13 &&
+                  CLIP15(35, 13, 0) == 0,
+              "stage16 Enum order TEXT BITMAP DIB UNI");
+        /* 不正な DIB と不正な BITMAP は失敗する。 */
+        *(uint16_t *)(dib + 14) = 7; /* 変なビット深度 */
+        check(CLIP15(29, 0, 0) == 1, "stage15 reopen 2");
+        check(CLIP15(32, 8, dib) == 0,
+              "stage15 malformed DIB refused");
+        check(CLIP15(32, 2, dib) == 0,
+              "stage16 malformed BITMAP refused");
+        check(CLIP15(30, 0, 0) == 1, "stage15 close 3");
+        *(uint16_t *)(dib + 14) = 32;
+        got15 = CLIP15(33, 8, 0);
+        check(got15 != 0 &&
+                  memcmp((const void *)(uintptr_t)got15,
+                         dib, 56) == 0,
+              "stage15 stored DIB survives failed sets");
+        /* CF_DIBV5: そのままの往復と CF_DIB への変換。 */
+        uint8_t *dib5 = arena + 20200;
+        memset(dib5, 0, 160);
+        *(uint32_t *)(dib5 + 0) = 124; /* biSize V5 */
+        *(int32_t *)(dib5 + 4) = 1;
+        *(int32_t *)(dib5 + 8) = 1;
+        *(uint16_t *)(dib5 + 12) = 1;
+        *(uint16_t *)(dib5 + 14) = 32;
+        *(uint32_t *)(dib5 + 20) = 4; /* sizeImage */
+        dib5[124] = 0x11;
+        dib5[125] = 0x22;
+        dib5[126] = 0x33;
+        dib5[127] = 0x44;
+        check(CLIP15(29, 0, 0) == 1, "stage15 reopen 3");
+        check(CLIP15(31, 0, 0) == 1, "stage15 empty again");
+        check(CLIP15(32, 17, dib5) ==
+                  (int64_t)(uintptr_t)dib5,
+              "stage15 SetClipboardData CF_DIBV5");
+        check(CLIP15(30, 0, 0) == 1, "stage15 close 4");
+        check(CLIP15(34, 17, 0) == 1 &&
+                  CLIP15(34, 8, 0) == 1,
+              "stage15 V5 stored: both formats available");
+        got15 = CLIP15(33, 17, 0);
+        check(got15 != 0 &&
+                  memcmp((const void *)(uintptr_t)got15,
+                         dib5, 128) == 0,
+              "stage15 CF_DIBV5 round trip is byte exact");
+        got15 = CLIP15(33, 8, 0);
+        check(got15 != 0 &&
+                  *(uint32_t *)(uintptr_t)got15 == 40 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got15 +
+                                4) == 1 &&
+                  memcmp((const void *)(uintptr_t)(got15 + 40),
+                         dib5 + 124, 4) == 0,
+              "stage15 V5 converts to a 40-byte DIB");
+        check(CLIP15(35, 0, 0) == 2 &&
+                  CLIP15(35, 2, 0) == 8 &&
+                  CLIP15(35, 8, 0) == 17 &&
+                  CLIP15(35, 17, 0) == 0,
+              "stage16 Enum lists BITMAP, DIB, DIBV5");
+#undef CLIP15
+    }
+
+    /* --- D: DLGTEMPLATEEX の helpID / exStyle --- */
+    RESET15();
+    {
+        uint8_t *b = arena + 24000;
+        memset(b, 0, 512);
+        uint8_t *p = b;
+        p = tp16(p, 1);      /* dlgVer */
+        p = tp16(p, 0xFFFF); /* 署名 */
+        p = tp32(p, 0x1234); /* helpID */
+        p = tp32(p, 0x10);   /* exStyle (保持のみ) */
+        p = tp32(p, 0x90000040u); /* POPUP|VISIBLE|SETFONT */
+        p = tp16(p, 2);
+        p = tp16(p, 10);
+        p = tp16(p, 10);
+        p = tp16(p, 200);
+        p = tp16(p, 120);
+        p = tp16(p, 0); /* メニュー無し */
+        p = tp16(p, 0); /* クラス無し */
+        p = tpstr(p, "S15");
+        p = tp16(p, 8);   /* ポイント数 */
+        p = tp16(p, 400); /* 太さ */
+        *p++ = 0;         /* 斜体 */
+        *p++ = 0;         /* 文字集合 */
+        p = tpstr(p, "Face");
+        /* 項目 1: STATIC 7001、helpID 0x777、
+         * exStyle = WS_EX_TRANSPARENT。 */
+        while (((size_t)(p - b) & 3u) != 0) {
+            *p++ = 0;
+        }
+        p = tp32(p, 0x777);
+        p = tp32(p, 0x00020000u);
+        p = tp32(p, 0x50000000u);
+        p = tp16(p, 10);
+        p = tp16(p, 10);
+        p = tp16(p, 50);
+        p = tp16(p, 10);
+        p = tp32(p, 7001);
+        p = tp16(p, 0xFFFF);
+        p = tp16(p, 0x82);
+        p = tpstr(p, "St");
+        p = tp16(p, 0);
+        /* 項目 2: BUTTON 1。 */
+        while (((size_t)(p - b) & 3u) != 0) {
+            *p++ = 0;
+        }
+        p = tp32(p, 0);
+        p = tp32(p, 0);
+        p = tp32(p, 0x50010000u);
+        p = tp16(p, 140);
+        p = tp16(p, 10);
+        p = tp16(p, 40);
+        p = tp16(p, 12);
+        p = tp32(p, 1);
+        p = tp16(p, 0xFFFF);
+        p = tp16(p, 0x80);
+        p = tpstr(p, "OK");
+        p = tp16(p, 0);
+        mp_init_probe = 1;
+        mp_probe_child_id = 7001;
+        mp_end_in_init = 1;
+        mp_init_result = 3;
+        r = frame_regs(frame, 0x1000 + 39);
+        r->rcx = 0;
+        r->rdx = (uint64_t)(uintptr_t)b;
+        r->r8 = 0;
+        r->r9 = (uint64_t)(uintptr_t)(arena + 60000);
+        pe_win32_dispatch(39, r);
+        mp_service();
+        check(pe_gui_pending() == PE_GUI_Y_RET &&
+                  pe_gui_final_result() == 3,
+              "stage15 EX dialog returns EndDialog value");
+        pe_gui_clear_pending();
+        check(mp_probe_help_dlg == 0x1234,
+              "stage15 dialog helpID stored + readable");
+        check(mp_probe_child != 0 &&
+                  mp_probe_help_child == 0x777,
+              "stage15 item helpID stored + readable");
+        check(mp_probe_ex_child == 0x20000,
+              "stage15 item exStyle via GetWindowLongA");
+        check(mp_probe_ex_dlg == 0x10,
+              "stage15 dialog exStyle via GetWindowLongA");
+        check((uint32_t)mp_probe_style_dlg == 0x90000040u,
+              "stage15 dialog style via GetWindowLongA");
+        check(mp_probe_id_child == 7001,
+              "stage15 item ID via GetWindowLongA");
+        check(mp_probe_set_ok == 1 &&
+                  mp_probe_help_child2 == 0x999,
+              "stage15 SetWindowContextHelpId round trip");
+    }
+
+    /* --- E: WS_EX_TRANSPARENT の当たり判定 --- */
+    RESET15();
+    uint64_t win15e = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win15e != 0, "stage15 hit-test window created");
+    int64_t btn15 = create_child(frame, gsargs, win15e,
+                                 "BUTTON", "B", 0x50000000,
+                                 10, 100, 80, 30, 801);
+    check(btn15 != 0, "stage15 button created");
+    /* 同じ矩形に WS_EX_TRANSPARENT の STATIC を被せる。 */
+    memcpy(arena + 9100, "STATIC", 7);
+    memcpy(arena + 9150, "S", 2);
+    gsargs[5] = 10;
+    gsargs[6] = 100;
+    gsargs[7] = 80;
+    gsargs[8] = 30;
+    gsargs[9] = win15e;
+    gsargs[10] = 802;
+    gsargs[11] = 0;
+    gsargs[12] = 0;
+    r = frame_regs(frame, 0x1000 + 1);
+    r->rcx = 0x00020000; /* WS_EX_TRANSPARENT */
+    r->rdx = (uint64_t)(uintptr_t)(arena + 9100);
+    r->r8 = (uint64_t)(uintptr_t)(arena + 9150);
+    r->r9 = 0x50000000;
+    int64_t st15 = pe_win32_dispatch(1, r);
+    check(st15 != 0, "stage15 transparent static created");
+    r = frame_regs(frame, 0x1000 + 36); /* GetWindowLongA */
+    r->rcx = (uint64_t)st15;
+    r->rdx = (uint64_t)(int64_t)-20;
+    check(pe_win32_dispatch(36, r) == 0x20000,
+          "stage15 CreateWindowEx dwExStyle stored");
+    PUSH15(90, 145, 0);
+    PUSH15(90, 145, 1);
+    PUSH15(90, 145, 0);
+    int found15e = 0;
+    DRAINCMD15(801, found15e);
+    check(found15e,
+          "stage15 click passes through transparent window");
+    /* 透明でない STATIC を被せるとボタンへ届かない。 */
+    int64_t btn15b = create_child(frame, gsargs, win15e,
+                                  "BUTTON", "B2", 0x50000000,
+                                  200, 100, 80, 30, 803);
+    check(btn15b != 0, "stage15 second button created");
+    int64_t st15b = create_child(frame, gsargs, win15e,
+                                 "STATIC", "S2", 0x50000000,
+                                 200, 100, 80, 30, 804);
+    check(st15b != 0, "stage15 opaque static created");
+    PUSH15(280, 145, 0);
+    PUSH15(280, 145, 1);
+    PUSH15(280, 145, 0);
+    int found15f = 0;
+    DRAINCMD15(803, found15f);
+    check(!found15f,
+          "stage15 opaque static blocks the button");
+    destroy_app_window(frame, win15e);
+#undef DRAINCMD15
+#undef PUSH15
+#undef APP15
+#undef NEWMENU15
+#undef RESET15
+
+    /* ---- 段階 16: OWNERDRAWVARIABLE、ドロップダウンの
+     * オーナードロー仕上げ、CF_BITMAP、WS_EX_TOPMOST /
+     * NOACTIVATE、リストボックスのキャレット ---- */
+    pe_info ginfo16;
+    memset(&ginfo16, 0, sizeof(ginfo16));
+    ginfo16.image_base = 0x140000000ULL;
+    {
+        static const char *const N16U[] = {
+            "RegisterClassExA", "CreateWindowExA",
+            "ShowWindow",       "GetMessageA",
+            "PeekMessageA",     "TranslateMessage",
+            "DispatchMessageA", "PostQuitMessage",
+            "InvalidateRect",   "BeginPaint",
+            "EndPaint",         "DefWindowProcA",
+            "DestroyWindow",    "IsWindow",
+            "GetClientRect",    "SetWindowTextA",
+            "GetWindowTextA",   "FillRect",
+            "SendMessageA",     "MessageBoxA",
+            "CreateMenu",       "CreatePopupMenu",
+            "AppendMenuA",      "SetMenu",
+            "GetMenu",          "DestroyMenu",
+            "DrawMenuBar",      "TrackPopupMenu",
+            "SetFocus",         "OpenClipboard",
+            "CloseClipboard",   "EmptyClipboard",
+            "SetClipboardData", "GetClipboardData",
+            "IsClipboardFormatAvailable",
+            "EnumClipboardFormats", "GetWindowLongA",
+            "GetWindowContextHelpId",
+            "SetWindowContextHelpId",
+            "DialogBoxIndirectParamA",
+            "CreateDialogIndirectParamA", "EndDialog",
+            "GetDlgItem",       "SetWindowPos",
+            "GetWindow",        "GetFocus",
+        };
+        for (int i = 0;
+             i < (int)(sizeof(N16U) / sizeof(N16U[0])); i++) {
+            memcpy(ginfo16.imports[i].dll, "USER32.dll",
+                   11);
+            memcpy(ginfo16.imports[i].func, N16U[i],
+                   strlen(N16U[i]) + 1);
+            check(pe_import_supported(&ginfo16.imports[i]),
+                  "stage16 USER32 import recognised");
+        }
+        memcpy(ginfo16.imports[46].dll, "GDI32.dll", 10);
+        memcpy(ginfo16.imports[46].func, "CreateSolidBrush",
+               17);
+        check(pe_import_supported(&ginfo16.imports[46]),
+              "stage16 GDI32 import recognised");
+        memcpy(ginfo16.imports[47].dll, "KERNEL32.dll",
+               13);
+        memcpy(ginfo16.imports[47].func, "GetLastError",
+               13);
+        check(pe_import_supported(&ginfo16.imports[47]),
+              "stage16 GetLastError recognised");
+        ginfo16.import_count = 48;
+    }
+#define RESET16()                                               \
+    do {                                                        \
+        pe_set_context(&ginfo16, &gpio, &img);                  \
+        compat_reset_state();                                   \
+        gui_yield_pending = 0;                                  \
+        mp_n_measure = 0;                                       \
+        mp_n_draw = 0;                                          \
+        mp_n_init = 0;                                          \
+        mp_n_cmd = 0;                                           \
+        mp_measure_var = 0;                                     \
+        mp_measure_w = 0;                                       \
+        r = frame_regs(frame, 0x1000 + 0);                      \
+        r->rcx = (uint64_t)(uintptr_t)wc;                       \
+        pe_win32_dispatch(0, r);                                \
+    } while (0)
+#define PUSH16(x_, y_, b_)                                      \
+    do {                                                        \
+        memset(&ev, 0, sizeof(ev));                             \
+        ev.kind = PE_IN_MOUSE;                                  \
+        ev.x = (x_);                                            \
+        ev.y = (y_);                                            \
+        ev.buttons = (b_);                                      \
+        pe_gui_push_input(&ev);                                 \
+    } while (0)
+#define GETWIN16(hwnd_, cmd_)                                   \
+    (r = frame_regs(frame, 0x1000 + 44), r->rcx = (hwnd_),      \
+     r->rdx = (cmd_), pe_win32_dispatch(44, r))
+#define GETLONG16(hwnd_, idx_)                                  \
+    (r = frame_regs(frame, 0x1000 + 36), r->rcx = (hwnd_),      \
+     r->rdx = (uint64_t)(int64_t)(idx_),                         \
+     pe_win32_dispatch(36, r))
+#define SETPOS16(hwnd_, after_)                                 \
+    do {                                                        \
+        gsargs[5] = 0;                                          \
+        gsargs[6] = 0;                                          \
+        gsargs[7] = 3; /* SWP_NOSIZE | SWP_NOMOVE */            \
+        r = frame_regs(frame, 0x1000 + 43);                     \
+        r->rcx = (hwnd_);                                       \
+        r->rdx = (uint64_t)(int64_t)(after_);                   \
+        pe_win32_dispatch(43, r);                               \
+    } while (0)
+#define TOPWIN16(ex_, gx_, gy_, gw_, gh_, out_)                 \
+    do {                                                        \
+        memcpy(arena + 8400, "TestWin", 8);                     \
+        gsargs[5] = (uint64_t)(gx_);                            \
+        gsargs[6] = (uint64_t)(gy_);                            \
+        gsargs[7] = (uint64_t)(gw_);                            \
+        gsargs[8] = (uint64_t)(gh_);                            \
+        gsargs[9] = 0;                                          \
+        gsargs[10] = 0;                                         \
+        gsargs[11] = 0;                                         \
+        gsargs[12] = 0;                                         \
+        r = frame_regs(frame, 0x1000 + 1);                      \
+        r->rcx = (uint64_t)(ex_);                               \
+        r->rdx = (uint64_t)(uintptr_t)(arena + 8400);           \
+        r->r8 = (uint64_t)(uintptr_t)(arena + 8450);            \
+        r->r9 = 0x10000000ULL;                                  \
+        pe_win32_dispatch(1, r);                                \
+        uint64_t wp16;                                          \
+        uint64_t ca16[4];                                       \
+        pe_gui_call(&wp16, ca16);                               \
+        (out_) = ca16[0];                                       \
+        compat_regs *cr16 = frame_regs(frame, 30);              \
+        cr16->r10 = 1;                                          \
+        pe_wndproc_returned(cr16);                              \
+        cr16 = frame_regs(frame, 30);                           \
+        cr16->r10 = 0;                                          \
+        pe_wndproc_returned(cr16);                              \
+        pe_gui_clear_pending();                                 \
+    } while (0)
+
+    /* --- A: OWNERDRAWVARIABLE の LISTBOX --- */
+    RESET16();
+    uint64_t win16 = create_app_window(frame, gsargs, 40, 30,
+                                       480, 340);
+    check(win16 != 0, "stage16 window created");
+    r = frame_regs(frame, 0x1000 + 46); /* CreateSolidBrush */
+    r->rcx = 0x00FF00;
+    mp_brush = (uint64_t)pe_win32_dispatch(46, r);
+    mp_measure_var = 1;
+    int64_t lb16 = create_child(frame, gsargs, win16,
+                                "LISTBOX", NULL, 0x50000020,
+                                10, 10, 200, 150, 901);
+    if (pe_gui_pending() != PE_GUI_Y_NONE) {
+        mp_service();
+        lb16 = (int64_t)pe_gui_final_result();
+        pe_gui_clear_pending();
+    }
+    check(lb16 != 0, "stage16 variable listbox created");
+    check(mp_n_measure == 0,
+          "stage16 no creation measure for variable");
+    check(send16(frame, lb16, 0x180, 0,
+                 str_at(9400, "aa")) == 0,
+          "stage16 add item 0");
+    check(send16(frame, lb16, 0x180, 0,
+                 str_at(9400, "bb")) == 1,
+          "stage16 add item 1");
+    mp_n_draw = 0;
+    check(send16(frame, lb16, 0x180, 0,
+                 str_at(9400, "cc")) == 2,
+          "stage16 add item 2");
+    check(mp_n_measure == 3 && mp_m_itemid[0] == 0 &&
+              mp_m_itemid[1] == 1 && mp_m_itemid[2] == 2 &&
+              mp_m_type[0] == 2 && mp_m_h_in[0] == 20,
+          "stage16 per-item measures in order");
+    check(send16(frame, lb16, 0x1A1, 0, 0) == 18 &&
+              send16(frame, lb16, 0x1A1, 1, 0) == 25 &&
+              send16(frame, lb16, 0x1A1, 2, 0) == 32,
+          "stage16 LB_GETITEMHEIGHT is per-item");
+    check(send16(frame, lb16, 0x1A1, 5, 0) == -1,
+          "stage16 LB_GETITEMHEIGHT range error");
+    check(mp_n_draw == 3 && mp_d_item[0] == 0 &&
+              mp_d_rc[0][1] == 1 && mp_d_rc[0][3] == 19 &&
+              mp_d_item[1] == 1 && mp_d_rc[1][1] == 19 &&
+              mp_d_rc[1][3] == 44 && mp_d_item[2] == 2 &&
+              mp_d_rc[2][1] == 44 && mp_d_rc[2][3] == 76,
+          "stage16 draw rects use cumulative heights");
+    destroy_app_window(frame, win16);
+
+    /* --- B: OWNERDRAWVARIABLE の COMBOBOX (SIMPLE) --- */
+    RESET16();
+    uint64_t win16b = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win16b != 0, "stage16B window created");
+    mp_measure_var = 1;
+    int64_t cb16 = create_child(frame, gsargs, win16b,
+                                "COMBOBOX", NULL, 0x50000021,
+                                10, 10, 200, 150, 902);
+    if (pe_gui_pending() != PE_GUI_Y_NONE) {
+        mp_service();
+        cb16 = (int64_t)pe_gui_final_result();
+        pe_gui_clear_pending();
+    }
+    check(cb16 != 0, "stage16 variable combo created");
+    check(send16(frame, cb16, 0x143, 0,
+                 str_at(9400, "x")) == 0,
+          "stage16 combo add 0");
+    mp_n_draw = 0;
+    check(send16(frame, cb16, 0x143, 0,
+                 str_at(9400, "y")) == 1,
+          "stage16 combo add 1");
+    check(mp_n_measure == 2 && mp_m_type[0] == 3,
+          "stage16 combo per-item measures");
+    check(send16(frame, cb16, 0x154, 0, 0) == 18 &&
+              send16(frame, cb16, 0x154, 1, 0) == 25 &&
+              send16(frame, cb16, 0x154,
+                     (uint64_t)-1, 0) == 24,
+          "stage16 CB_GETITEMHEIGHT per-item + edit");
+    check(mp_n_draw == 2 && mp_d_rc[0][1] == 25 &&
+              mp_d_rc[0][3] == 43 && mp_d_rc[1][1] == 43 &&
+              mp_d_rc[1][3] == 68,
+          "stage16 combo draw rects cumulative");
+    destroy_app_window(frame, win16b);
+
+    /* --- C: DROPDOWNLIST のオーナードロー --- */
+    RESET16();
+    uint64_t win16c = create_app_window(frame, gsargs, 40,
+                                        30, 480, 340);
+    check(win16c != 0, "stage16C window created");
+    r = frame_regs(frame, 0x1000 + 46); /* CreateSolidBrush */
+    r->rcx = 0x00FF00;
+    mp_brush = (uint64_t)pe_win32_dispatch(46, r);
+    mp_measure_h = 22;
+    memcpy(arena + 9100, "COMBOBOX", 9);
+    gsargs[5] = 10;
+    gsargs[6] = 10;
+    gsargs[7] = 200;
+    gsargs[8] = 26;
+    gsargs[9] = win16c;
+    gsargs[10] = 903;
+    gsargs[11] = 0;
+    gsargs[12] = 0;
+    r = frame_regs(frame, 0x1000 + 1);
+    r->rcx = 0;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 9100);
+    r->r8 = 0;
+    r->r9 = 0x50000013; /* 子 | 表示 | DROPDOWNLIST | FIXED */
+    pe_win32_dispatch(1, r);
+    mp_service();
+    uint64_t cb16c = pe_gui_final_result();
+    pe_gui_clear_pending();
+    check(cb16c != 0 && mp_n_measure == 1 &&
+              mp_m_itemid[0] == -1,
+          "stage16 dropdownlist created with measure");
+    send16(frame, cb16c, 0x143, 0, str_at(9400, "one"));
+    send16(frame, cb16c, 0x143, 0, str_at(9400, "two"));
+    send16(frame, cb16c, 0x143, 0, str_at(9400, "three"));
+    send16(frame, cb16c, 0x151, 0, 0xD0); /* CB_SETITEMDATA */
+    send16(frame, cb16c, 0x151, 1, 0xD1);
+    send16(frame, cb16c, 0x151, 2, 0xD2);
+    mp_n_draw = 0;
+    check(send16(frame, cb16c, 0x14E, 1, 0) == 1,
+          "stage16 dropdownlist setcursel");
+    /* 表示部の DRAWITEM: 項目は選択中、DC はコンボ自身、
+     * rcItem はボタン部を除いた表示領域。 */
+    check(mp_n_draw == 1 && mp_d_item[0] == 1 &&
+              mp_d_hdc[0] == 0x6000 + (cb16c - 0x5000) &&
+              mp_d_rc[0][0] == 1 && mp_d_rc[0][1] == 1 &&
+              mp_d_rc[0][2] == 181 && mp_d_rc[0][3] == 23 &&
+              mp_d_data[0] == 0xD1,
+          "stage16 display part drawn by the guest");
+    /* 初回の WM_PAINT を捌いてから待ちに入る
+     * (段階 15 のメニュー検証と同じ定型)。 */
+    r = frame_regs(frame, 0x1000 + 3); /* GetMessageA */
+    r->rcx = msgp;
+    pe_win32_dispatch(3, r);
+    check(*(uint32_t *)((uint8_t *)msgp + 8) == 0xF,
+          "stage16 first message is WM_PAINT");
+    r = frame_regs(frame, 0x1000 + 9); /* BeginPaint */
+    r->rcx = win16c;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8700);
+    pe_win32_dispatch(9, r);
+    r = frame_regs(frame, 0x1000 + 10); /* EndPaint */
+    r->rcx = win16c;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8700);
+    pe_win32_dispatch(10, r);
+    mp_service();
+    if (pe_gui_pending() == PE_GUI_Y_RET) {
+        pe_gui_clear_pending();
+    }
+    r = frame_regs(frame, 0x1000 + 3); /* GetMessageA */
+    r->rcx = msgp;
+    pe_win32_dispatch(3, r);
+    check(pe_gui_pending() == PE_GUI_Y_WAIT,
+          "stage16 GetMessage waits");
+    /* コンボをクリックしてドロップを開く。項目の描画は
+     * 待ち文脈の連鎖で届く。 */
+    int db16 = mp_n_draw;
+    PUSH16(60, 50, 0);
+    PUSH16(60, 50, 1);
+    {
+        uint64_t wp = 0, wr = 0;
+        uint8_t wbuf[48];
+        check(pe_gui_wait_take(&wp, wbuf, &wr) == 0 &&
+                  pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+              "stage16 drop draws start from wait_take");
+        mp_service();
+        check(pe_gui_pending() == PE_GUI_Y_WAIT,
+              "stage16 drop draws done, back to waiting");
+    }
+    /* ドロップの 3 項目に続けて、フォーカス移動で
+     * 汚れた表示部の再描画も同じ連鎖で届く。 */
+    check(mp_n_draw == db16 + 4 && mp_d_item[db16] == 0 &&
+              mp_d_hdc[db16] == 0x6011 &&
+              mp_d_rc[db16][1] == 1 &&
+              mp_d_rc[db16][3] == 23 &&
+              mp_d_item[db16 + 1] == 1 &&
+              (mp_d_state[db16 + 1] & 1) != 0 &&
+              mp_d_data[db16 + 1] == 0xD1 &&
+              mp_d_rc[db16 + 1][1] == 23 &&
+              mp_d_rc[db16 + 1][3] == 45 &&
+              mp_d_item[db16 + 2] == 2 &&
+              mp_d_rc[db16 + 2][1] == 45 &&
+              mp_d_rc[db16 + 2][3] == 67 &&
+              mp_d_item[db16 + 3] == 1 &&
+              mp_d_hdc[db16 + 3] ==
+                  0x6000 + (cb16c - 0x5000),
+          "stage16 drop items drawn via the drop DC");
+    check(fill_seen(51, 65, 198, 22, 0x00FF00),
+          "stage16 drop item0 fill absolute rect");
+    check(fill_covers(60, 70, 0x00FF00),
+          "stage16 drop item0 fill covers point");
+    /* 所有者窓の再描画 (EndPaint) でドロップの
+     * オーナードロー項目が立て直され、次の待ちで
+     * 届け直される (実機検証で見つけた、所有者窓の
+     * WM_PAINT が一覧を上塗りする問題への復旧)。 */
+    int db16r = mp_n_draw;
+    r = frame_regs(frame, 0x1000 + 9); /* BeginPaint */
+    r->rcx = win16c;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8600);
+    pe_win32_dispatch(9, r);
+    r = frame_regs(frame, 0x1000 + 10); /* EndPaint */
+    r->rcx = win16c;
+    r->rdx = (uint64_t)(uintptr_t)(arena + 8600);
+    pe_win32_dispatch(10, r);
+    {
+        uint64_t wp2 = 0, wr2 = 0;
+        uint8_t wbuf2[48];
+        check(pe_gui_wait_take(&wp2, wbuf2, &wr2) == 0 &&
+                  pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+              "stage16 owner repaint re-marks drop items");
+        mp_service();
+    }
+    check(mp_n_draw == db16r + 4 &&
+              mp_d_hdc[db16r] == 0x6011 &&
+              mp_d_item[db16r] == 0 &&
+              mp_d_item[db16r + 1] == 1 &&
+              mp_d_item[db16r + 2] == 2 &&
+              mp_d_item[db16r + 3] == 1 &&
+              mp_d_hdc[db16r + 3] ==
+                  0x6000 + (cb16c - 0x5000),
+          "stage16 drop items redrawn after owner paint");
+    /* ボタンの上で離し (何も起きない)、項目 2 の上へ
+     * 移動すると ODA_SELECT が届く。 */
+    PUSH16(60, 50, 0);
+    PUSH16(60, 115, 0);
+    {
+        uint64_t wp = 0, wr = 0;
+        uint8_t wbuf[48];
+        check(pe_gui_wait_take(&wp, wbuf, &wr) == 0 &&
+                  pe_gui_pending() == PE_GUI_Y_CALL_AGAIN,
+              "stage16 hot change starts a draw chain");
+        mp_service();
+    }
+    check(mp_n_draw == db16r + 6 &&
+              mp_d_item[db16r + 4] == 1 &&
+              mp_d_action[db16r + 4] == 2 &&
+              (mp_d_state[db16r + 4] & 1) == 0 &&
+              mp_d_item[db16r + 5] == 2 &&
+              mp_d_action[db16r + 5] == 2 &&
+              (mp_d_state[db16r + 5] & 1) != 0,
+          "stage16 hot change redrawn with ODA_SELECT");
+    /* Enter で確定: 表示部の描き直し連鎖を捌いてから、
+     * キューの WM_COMMAND を確認する。 */
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = PE_IN_KEY;
+    ev.vk = 0x0D;
+    pe_gui_push_input(&ev);
+    {
+        uint64_t wp = 0, wr = 0;
+        uint8_t wbuf[48];
+        pe_gui_wait_take(&wp, wbuf, &wr);
+        mp_service();
+        if (pe_gui_pending() == PE_GUI_Y_RET) {
+            pe_gui_clear_pending();
+        }
+    }
+    int dropdn16 = 0, selchg16 = 0;
+    for (int i = 0; i < 16; i++) {
+        int p16 = pe_gui_pending();
+        if (p16 == PE_GUI_Y_CALL ||
+            p16 == PE_GUI_Y_CALL_AGAIN) {
+            mp_service();
+            continue;
+        }
+        gsargs[5] = 1; /* PM_REMOVE */
+        r = frame_regs(frame, 0x1000 + 4); /* PeekMessageA */
+        r->rcx = msgp;
+        if (pe_win32_dispatch(4, r) != 1) {
+            break;
+        }
+        if (*(uint32_t *)((uint8_t *)msgp + 8) == 0x111 &&
+            (*(uint64_t *)((uint8_t *)msgp + 16) & 0xFFFF) ==
+                903) {
+            uint32_t noti16 =
+                (uint32_t)((*(uint64_t *)((uint8_t *)msgp +
+                                          16) >>
+                            16) &
+                           0xFFFF);
+            if (noti16 == 7) {
+                dropdn16 = 1; /* CBN_DROPDOWN */
+            }
+            if (noti16 == 1) {
+                selchg16 = 1; /* CBN_SELCHANGE */
+            }
+        }
+    }
+    pe_gui_clear_pending();
+    check(dropdn16 && selchg16,
+          "stage16 DROPDOWN then SELCHANGE delivered");
+    check(send16(frame, cb16c, 0x147, 0, 0) == 2,
+          "stage16 selection is the committed item");
+    destroy_app_window(frame, win16c);
+
+    /* --- D: クリップボード CF_BITMAP --- */
+    {
+        RESET16();
+        uint8_t *bm = arena + 20400;
+        uint8_t *bits = arena + 20500;
+        for (int i = 0; i < 24; i++) {
+            bits[i] = (uint8_t)(0x30 + i);
+        }
+        memset(bm, 0, 32);
+        *(int32_t *)(bm + 4) = 4;    /* bmWidth */
+        *(int32_t *)(bm + 8) = 2;    /* bmHeight */
+        *(int32_t *)(bm + 12) = 12;  /* bmWidthBytes */
+        *(uint16_t *)(bm + 16) = 1;  /* bmPlanes */
+        *(uint16_t *)(bm + 18) = 24; /* bmBitsPixel */
+        *(uint64_t *)(bm + 24) = (uint64_t)(uintptr_t)bits;
+        compat_regs *cr16;
+#define CLIP16(idx_, a1_, a2_)                                  \
+    (cr16 = frame_regs(frame, 0x1000 + (idx_)),                 \
+     cr16->rcx = (uint64_t)(a1_), cr16->rdx = (uint64_t)(a2_),  \
+     pe_win32_dispatch((idx_), cr16))
+        check(CLIP16(29, 0, 0) == 1, "stage16 OpenClipboard");
+        check(CLIP16(31, 0, 0) == 1, "stage16 EmptyClipboard");
+        check(CLIP16(32, 2, bm) == (int64_t)(uintptr_t)bm,
+              "stage16 SetClipboardData CF_BITMAP");
+        check(CLIP16(30, 0, 0) == 1, "stage16 CloseClipboard");
+        check(CLIP16(34, 2, 0) == 1 && CLIP16(34, 8, 0) == 1,
+              "stage16 BITMAP and DIB available");
+        int64_t got16b = CLIP16(33, 2, 0);
+        check(got16b != 0 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got16b +
+                               4) == 4 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got16b +
+                               12) == 12 &&
+                  *(uint64_t *)((uint8_t *)(uintptr_t)got16b +
+                                24) ==
+                      (uint64_t)(got16b + 32) &&
+                  memcmp((const void *)(uintptr_t)(got16b + 32),
+                         bits, 24) == 0,
+              "stage16 CF_BITMAP round trip");
+        int64_t got16d = CLIP16(33, 8, 0);
+        check(got16d != 0 &&
+                  *(uint32_t *)(uintptr_t)got16d == 40 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got16d +
+                               4) == 4 &&
+                  *(uint16_t *)((uint8_t *)(uintptr_t)got16d +
+                                14) == 24 &&
+                  memcmp((const void *)(uintptr_t)(got16d + 40),
+                         bits, 24) == 0,
+              "stage16 BITMAP converts to DIB");
+        check(CLIP16(35, 0, 0) == 2 &&
+                  CLIP16(35, 2, 0) == 8 &&
+                  CLIP16(35, 8, 0) == 0,
+              "stage16 Enum BITMAP then DIB");
+        /* 不正な BITMAP (行バイト数が合わない) は失敗。 */
+        *(int32_t *)(bm + 12) = 10;
+        check(CLIP16(29, 0, 0) == 1, "stage16 reopen");
+        check(CLIP16(32, 2, bm) == 0,
+              "stage16 bad BITMAP refused");
+        r = frame_regs(frame, 0x1000 + 47); /* GetLastError */
+        check(pe_win32_dispatch(47, r) == 87,
+              "stage16 bad BITMAP error 87");
+        check(CLIP16(30, 0, 0) == 1, "stage16 close 2");
+        *(int32_t *)(bm + 12) = 12;
+        /* DIB から BITMAP への合成。 */
+        uint8_t *dib16 = arena + 20000;
+        memset(dib16, 0, 128);
+        *(uint32_t *)(dib16 + 0) = 40;  /* biSize */
+        *(int32_t *)(dib16 + 4) = 2;    /* width */
+        *(int32_t *)(dib16 + 8) = 2;    /* height */
+        *(uint16_t *)(dib16 + 12) = 1;  /* planes */
+        *(uint16_t *)(dib16 + 14) = 32; /* bit count */
+        *(uint32_t *)(dib16 + 20) = 16; /* sizeImage */
+        for (int i = 0; i < 16; i++) {
+            dib16[40 + i] = (uint8_t)(0x50 + i);
+        }
+        check(CLIP16(29, 0, 0) == 1, "stage16 reopen 2");
+        check(CLIP16(31, 0, 0) == 1, "stage16 empty 2");
+        check(CLIP16(32, 8, dib16) ==
+                  (int64_t)(uintptr_t)dib16,
+              "stage16 SetClipboardData CF_DIB");
+        check(CLIP16(30, 0, 0) == 1, "stage16 close 3");
+        int64_t got16e = CLIP16(33, 2, 0);
+        check(got16e != 0 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got16e +
+                               4) == 2 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got16e +
+                               8) == 2 &&
+                  *(int32_t *)((uint8_t *)(uintptr_t)got16e +
+                               12) == 8 &&
+                  *(uint16_t *)((uint8_t *)(uintptr_t)got16e +
+                                18) == 32 &&
+                  memcmp((const void *)(uintptr_t)(got16e + 32),
+                         dib16 + 40, 16) == 0,
+              "stage16 DIB converts to BITMAP");
+#undef CLIP16
+    }
+
+    /* --- E: WS_EX_TOPMOST の Z 順バンド --- */
+    RESET16();
+    uint64_t winA16 = create_app_window(frame, gsargs, 40,
+                                        30, 200, 150);
+    uint64_t winB16 = create_app_window(frame, gsargs, 300,
+                                        30, 200, 150);
+    check(winA16 != 0 && winB16 != 0, "stage16 two windows");
+    check(GETWIN16(winA16, 0) == (int64_t)winB16 &&
+              GETWIN16(winA16, 1) == (int64_t)winA16,
+          "stage16 newest window is in front");
+    uint64_t winT16;
+    TOPWIN16(0x8, 40, 200, 200, 100, winT16);
+    check(winT16 != 0, "stage16 topmost window created");
+    check(GETWIN16(winA16, 0) == (int64_t)winT16,
+          "stage16 topmost window is first");
+    /* 通常窓を TOP へ動かしても最前面バンドは越えない。 */
+    SETPOS16(winB16, 0); /* HWND_TOP */
+    check(GETWIN16(winA16, 0) == (int64_t)winT16 &&
+              GETWIN16(winT16, 2) == (int64_t)winB16,
+          "stage16 TOP stays inside the normal band");
+    /* TOPMOST 指定でバンドへ入り、exStyle にも立つ。 */
+    SETPOS16(winB16, -1); /* HWND_TOPMOST */
+    check(GETWIN16(winA16, 0) == (int64_t)winB16 &&
+              (GETLONG16(winB16, -20) & 0x8) != 0,
+          "stage16 SetWindowPos TOPMOST joins the band");
+    /* NOTOPMOST で通常バンドの先頭へ戻り、ビットも落ちる。 */
+    SETPOS16(winB16, -2); /* HWND_NOTOPMOST */
+    check(GETWIN16(winA16, 0) == (int64_t)winT16 &&
+              GETWIN16(winT16, 2) == (int64_t)winB16 &&
+              (GETLONG16(winB16, -20) & 0x8) == 0,
+          "stage16 NOTOPMOST returns to normal band");
+    destroy_app_window(frame, winA16);
+    destroy_app_window(frame, winB16);
+    destroy_app_window(frame, winT16);
+
+    /* --- F: WS_EX_NOACTIVATE とキャレット --- */
+    RESET16();
+    uint64_t winF16 = create_app_window(frame, gsargs, 40,
+                                        30, 300, 200);
+    uint64_t winN16;
+    TOPWIN16(0x08000000, 360, 30, 200, 150, winN16);
+    check(winF16 != 0 && winN16 != 0,
+          "stage16 noactivate windows");
+    /* 通常窓をクリックして手前へ上げ、フォーカスさせる。 */
+    PUSH16(100, 100, 0);
+    PUSH16(100, 100, 1);
+    PUSH16(100, 100, 0);
+    check(GETWIN16(winF16, 0) == (int64_t)winF16,
+          "stage16 normal click raises the window");
+    /* NOACTIVATE 窓をクリックしても上がらず、フォーカスも
+     * 移らないが、クリック自体は届く。 */
+    PUSH16(400, 60, 0);
+    PUSH16(400, 60, 1);
+    PUSH16(400, 60, 0);
+    check(GETWIN16(winF16, 0) == (int64_t)winF16,
+          "stage16 noactivate window is not raised");
+    r = frame_regs(frame, 0x1000 + 45); /* GetFocus */
+    check(pe_win32_dispatch(45, r) == (int64_t)winF16,
+          "stage16 focus stays after noactivate click");
+    int downq16 = 0;
+    for (int i = 0; i < 8; i++) {
+        gsargs[5] = 1; /* PM_REMOVE */
+        r = frame_regs(frame, 0x1000 + 4); /* PeekMessageA */
+        r->rcx = msgp;
+        if (pe_win32_dispatch(4, r) != 1) {
+            break;
+        }
+        if (*(uint32_t *)((uint8_t *)msgp + 8) == 0x201 &&
+            *(uint64_t *)((uint8_t *)msgp + 0) == winN16) {
+            downq16 = 1;
+        }
+    }
+    pe_gui_clear_pending();
+    check(downq16, "stage16 click reaches noactivate window");
+    /* キャレット: 選択と独立に動き、キーはキャレット起点。 */
+    int64_t lbF16 = create_child(frame, gsargs, winF16,
+                                 "LISTBOX", NULL, 0x50000000,
+                                 10, 10, 200, 150, 904);
+    check(lbF16 != 0, "stage16 caret listbox created");
+    send16(frame, lbF16, 0x180, 0, str_at(9400, "p"));
+    send16(frame, lbF16, 0x180, 0, str_at(9400, "q"));
+    send16(frame, lbF16, 0x180, 0, str_at(9400, "r"));
+    check(send16(frame, lbF16, 0x197, 2, 0) == 0 &&
+              send16(frame, lbF16, 0x19F, 0, 0) == 2 &&
+              send16(frame, lbF16, 0x188, 0, 0) == -1,
+          "stage16 caret moves without selection");
+    check(send16(frame, lbF16, 0x197, 9, 0) == -1,
+          "stage16 caret range error");
+    check(send16(frame, lbF16, 0x18E, 0, 0) == 0 &&
+              send16(frame, lbF16, 0x19F, 0, 0) == 2,
+          "stage16 setcursel does not move the caret");
+    /* 選択 0 / キャレット 2 の状態で Up キー: キャレット
+     * 起点なら 1 へ動き、選択起点なら動かない。 */
+    r = frame_regs(frame, 0x1000 + 28); /* SetFocus */
+    r->rcx = lbF16;
+    pe_win32_dispatch(28, r);
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = PE_IN_KEY;
+    ev.vk = 0x26; /* Up */
+    pe_gui_push_input(&ev);
+    check(send16(frame, lbF16, 0x188, 0, 0) == 1 &&
+              send16(frame, lbF16, 0x19F, 0, 0) == 1,
+          "stage16 key moves caret and selection together");
+    destroy_app_window(frame, winF16);
+    destroy_app_window(frame, winN16);
+#undef TOPWIN16
+#undef SETPOS16
+#undef GETLONG16
+#undef GETWIN16
+#undef PUSH16
+#undef RESET16
+
+    /* ---- 段階 C2: msvcrt 実装と KERNEL32 補完 ---- */
+    {
+        static const char *const cnames[38] = {
+            "malloc",   "free",     "snprintf",  "fopen",
+            "fwrite",   "fclose",   "fread",     "fseek",
+            "ftell",    "__getmainargs", "_initterm",
+            "atexit",   "exit",     "strtol",    "gmtime",
+            "time",     "_errno",   "__p__fmode", "__iob_func",
+            "localeconv", "_open",  "_write",    "_lseek",
+            "_read",    "_close",   "getenv",    "_putenv",
+            "vsnprintf", "sprintf",
+            "WideCharToMultiByte", "MultiByteToWideChar",
+            "QueryPerformanceFrequency", "GetACP",
+            "CreateFileA", "WriteFile", "SetFilePointer",
+            "CloseHandle", "ReadFile",
+        };
+        pe_info cinfo;
+        memset(&cinfo, 0, sizeof(cinfo));
+        cinfo.import_count = 38;
+        cinfo.image_base = (uint64_t)(uintptr_t)arena;
+        cinfo.size_of_image = sizeof(arena);
+        for (int i = 0; i < 38; i++) {
+            const char *dll =
+                (i >= 29) ? "KERNEL32.dll" : "msvcrt.dll";
+            size_t dl = strlen(dll);
+            memcpy(cinfo.imports[i].dll, dll, dl + 1);
+            size_t fl = strlen(cnames[i]);
+            memcpy(cinfo.imports[i].func, cnames[i], fl + 1);
+            check(pe_import_supported(&cinfo.imports[i]),
+                  "C2 import supported");
+        }
+        /* 浮動小数点を返す関数は未対応 (可視に失敗) */
+        {
+            pe_import bogus;
+            memset(&bogus, 0, sizeof(bogus));
+            memcpy(bogus.dll, "msvcrt.dll", 11);
+            memcpy(bogus.func, "strtod", 7);
+            check(!pe_import_supported(&bogus),
+                  "C2 strtod visibly unsupported");
+            memcpy(bogus.func, "_iob", 5);
+            check(pe_import_supported(&bogus),
+                  "C2 _iob data supported");
+            check(pe_import_is_data(&bogus),
+                  "C2 _iob is a data import");
+        }
+        compat_image cimg;
+        memset(&cimg, 0, sizeof(cimg));
+        cimg.seg_count = 1;
+        cimg.seg_base[0] = arena;
+        cimg.seg_vaddr[0] = (uint64_t)(uintptr_t)arena;
+        cimg.seg_memsz[0] = sizeof(arena);
+        cimg.base = (uint64_t)(uintptr_t)arena;
+        cimg.brk_base = arena + 16384;
+        cimg.brk_cur = (uint64_t)(uintptr_t)cimg.brk_base;
+        cimg.brk_size = PE_HEAP_SIZE;
+        compat_set_ranges(&cimg, arena + 32768, 4096);
+        pe_io pio2;
+        memset(&pio2, 0, sizeof(pio2));
+        pio2.io = &g_io;
+        pio2.cmdline_va = (uint64_t)(uintptr_t)(arena + 40960);
+        pio2.image_name = "c2test.exe";
+        pio2.unix_time = fake_unix_time;
+        pio2.tick_ms = fake_tick_ms;
+        memcpy(arena + 40960, "prog.exe alpha beta", 20);
+        pe_set_context(&cinfo, &pio2, &cimg);
+        compat_reset_state();
+        uint64_t crtdata = (uint64_t)(uintptr_t)(arena + 12288);
+        pe_crt_data_init(arena + 12288, crtdata, "c2test.exe");
+        uint64_t frame[24];
+        uint64_t *csargs = (uint64_t *)(uintptr_t)(arena + 32768);
+        compat_regs *r;
+        /* CRT データページの初期内容 */
+        check(*(int32_t *)(arena + 12288 + PE_CRT_OFF_FMODE) ==
+                  0x4000,
+              "C2 _fmode is _O_TEXT");
+        check(*(int32_t *)(arena + 12288 +
+                           PE_CRT_OFF_MBCURMAX) == 1,
+              "C2 __mb_cur_max is 1");
+        check(*(int32_t *)(arena + 12288 + PE_CRT_OFF_IOB +
+                           28) == 0,
+              "C2 _iob[0]._file is 0");
+        check(*(int32_t *)(arena + 12288 + PE_CRT_OFF_IOB +
+                           3 * PE_CRT_IOB_SIZE + 28) == -1,
+              "C2 _iob[3]._file is -1");
+        check(*(uint64_t *)(arena + 12288 +
+                            PE_CRT_OFF_EMPTYENV) == 0,
+              "C2 empty environment is NULL-terminated");
+        {
+            pe_import iob;
+            memset(&iob, 0, sizeof(iob));
+            memcpy(iob.dll, "msvcrt.dll", 11);
+            memcpy(iob.func, "_iob", 5);
+            check(pe_data_import_va(&iob, crtdata) ==
+                      crtdata + PE_CRT_OFF_IOB,
+                  "C2 _iob data VA");
+        }
+        /* malloc / free */
+        r = frame_regs(frame, 0x1000 + 0);
+        r->rcx = 64;
+        int64_t mp = pe_win32_dispatch(0, r);
+        check(mp == (int64_t)(uintptr_t)(arena + 16384 + 16),
+              "C2 malloc returns heap start + header");
+        memcpy((void *)(uintptr_t)mp, "heapdata", 9);
+        check(memcmp((void *)(uintptr_t)mp, "heapdata", 9) ==
+                  0,
+              "C2 malloc memory usable");
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = (uint64_t)mp;
+        pe_win32_dispatch(1, r);
+        /* snprintf: 整数・文字列・16 進 */
+        memcpy(arena + 20000, "%d-%s-%x", 9);
+        r = frame_regs(frame, 0x1000 + 2);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20100);
+        r->rdx = 64;
+        r->r8 = (uint64_t)(uintptr_t)(arena + 20000);
+        r->r9 = (uint64_t)-42;
+        csargs[5] = (uint64_t)(uintptr_t)(arena + 20200);
+        memcpy(arena + 20200, "hi", 3);
+        csargs[6] = 255;
+        int64_t sn = pe_win32_dispatch(2, r);
+        check(sn == 9, "C2 snprintf length");
+        check(strcmp((char *)(arena + 20100), "-42-hi-ff") ==
+                  0,
+              "C2 snprintf content");
+        /* snprintf: 浮動小数 (ホスト libc と突き合わせ) */
+        memcpy(arena + 20000, "%.2f|%g|%e", 11);
+        double dv = 3.14159265;
+        uint64_t dbits;
+        memcpy(&dbits, &dv, 8);
+        r = frame_regs(frame, 0x1000 + 2);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20100);
+        r->rdx = 128;
+        r->r8 = (uint64_t)(uintptr_t)(arena + 20000);
+        r->r9 = dbits;
+        double dv2 = 0.5;
+        memcpy(&dbits, &dv2, 8);
+        csargs[5] = dbits;
+        double dv3 = 12345.678;
+        memcpy(&dbits, &dv3, 8);
+        csargs[6] = dbits;
+        sn = pe_win32_dispatch(2, r);
+        {
+            char expect[128];
+            snprintf(expect, sizeof(expect), "%.2f|%g|%e",
+                     3.14159265, 0.5, 12345.678);
+            check(strcmp((char *)(arena + 20100), expect) ==
+                      0,
+                  "C2 snprintf float matches host");
+            check(sn == (int64_t)strlen(expect),
+                  "C2 snprintf float length");
+        }
+        /* vsnprintf (va_list はメモリ上の並び) */
+        memcpy(arena + 20000, "%d %s", 6);
+        uint64_t *va = (uint64_t *)(uintptr_t)(arena + 20300);
+        va[0] = 123;
+        va[1] = (uint64_t)(uintptr_t)(arena + 20200);
+        memcpy(arena + 20200, "str", 4);
+        r = frame_regs(frame, 0x1000 + 27);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20100);
+        r->rdx = 64;
+        r->r8 = (uint64_t)(uintptr_t)(arena + 20000);
+        r->r9 = (uint64_t)(uintptr_t)va;
+        sn = pe_win32_dispatch(27, r);
+        check(sn == 7 &&
+                  strcmp((char *)(arena + 20100), "123 str") ==
+                      0,
+              "C2 vsnprintf via va_list");
+        /* sprintf */
+        memcpy(arena + 20000, "[%05d]", 7);
+        r = frame_regs(frame, 0x1000 + 28);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20100);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 20000);
+        r->r8 = 42;
+        sn = pe_win32_dispatch(28, r);
+        check(sn == 7 &&
+                  strcmp((char *)(arena + 20100), "[00042]") ==
+                      0,
+              "C2 sprintf zero padding");
+        /* stdio: fopen / fwrite / fclose / fread / fseek */
+        memcpy(arena + 20000, "c2test.txt", 11);
+        memcpy(arena + 20200, "w", 2);
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20000);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 20200);
+        int64_t fp = pe_win32_dispatch(3, r);
+        check(fp == (int64_t)(crtdata + PE_CRT_OFF_IOB +
+                              3 * PE_CRT_IOB_SIZE),
+              "C2 fopen returns _iob[3]");
+        memcpy(arena + 20400, "hello", 6);
+        r = frame_regs(frame, 0x1000 + 4);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20400);
+        r->rdx = 1;
+        r->r8 = 5;
+        r->r9 = (uint64_t)fp;
+        check(pe_win32_dispatch(4, r) == 5, "C2 fwrite 5");
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rcx = (uint64_t)fp;
+        check(pe_win32_dispatch(5, r) == 0, "C2 fclose");
+        memcpy(arena + 20200, "r", 2);
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20000);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 20200);
+        fp = pe_win32_dispatch(3, r);
+        check(fp != 0, "C2 fopen read");
+        memset(arena + 20500, 0, 16);
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20500);
+        r->rdx = 1;
+        r->r8 = 5;
+        r->r9 = (uint64_t)fp;
+        check(pe_win32_dispatch(6, r) == 5, "C2 fread 5");
+        check(memcmp(arena + 20500, "hello", 5) == 0,
+              "C2 fread content");
+        r = frame_regs(frame, 0x1000 + 8);
+        r->rcx = (uint64_t)fp;
+        check(pe_win32_dispatch(8, r) == 5, "C2 ftell 5");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = (uint64_t)fp;
+        r->rdx = 1;
+        r->r8 = 0; /* SEEK_SET */
+        check(pe_win32_dispatch(7, r) == 0, "C2 fseek");
+        memset(arena + 20500, 0, 16);
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 20500);
+        r->rdx = 1;
+        r->r8 = 3;
+        r->r9 = (uint64_t)fp;
+        check(pe_win32_dispatch(6, r) == 3 &&
+                  memcmp(arena + 20500, "ell", 3) == 0,
+              "C2 fread after seek");
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rcx = (uint64_t)fp;
+        pe_win32_dispatch(5, r);
+        /* __getmainargs */
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 21000);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 21008);
+        r->r8 = (uint64_t)(uintptr_t)(arena + 21016);
+        r->r9 = 0;
+        csargs[5] = 0;
+        check(pe_win32_dispatch(9, r) == 0,
+              "C2 __getmainargs ok");
+        check(*(int32_t *)(arena + 21000) == 3,
+              "C2 argc is 3");
+        {
+            uint64_t argv =
+                *(uint64_t *)(uintptr_t)(arena + 21008);
+            uint64_t *av = (uint64_t *)(uintptr_t)argv;
+            check(strcmp((char *)(uintptr_t)av[0],
+                         "prog.exe") == 0,
+                  "C2 argv[0]");
+            check(strcmp((char *)(uintptr_t)av[2], "beta") ==
+                      0,
+                  "C2 argv[2]");
+            check(av[3] == 0, "C2 argv terminated");
+            uint64_t envp =
+                *(uint64_t *)(uintptr_t)(arena + 21016);
+            check(*(uint64_t *)(uintptr_t)envp == 0,
+                  "C2 envp empty");
+        }
+        /* WideCharToMultiByte (CP932) */
+        uint16_t *wstr = (uint16_t *)(uintptr_t)(arena + 22000);
+        wstr[0] = 'A';
+        wstr[1] = 'B';
+        wstr[2] = 0x30A2;
+        wstr[3] = 0;
+        memset(arena + 22100, 0, 32);
+        csargs[5] = (uint64_t)(uintptr_t)(arena + 22100);
+        csargs[6] = 32;
+        csargs[7] = 0;
+        csargs[8] = 0;
+        r = frame_regs(frame, 0x1000 + 29);
+        r->rcx = 932;
+        r->rdx = 0;
+        r->r8 = (uint64_t)(uintptr_t)wstr;
+        r->r9 = (uint64_t)-1;
+        int64_t cv = pe_win32_dispatch(29, r);
+        check(cv == 5, "C2 WideCharToMultiByte count");
+        check(arena[22100] == 'A' && arena[22101] == 'B' &&
+                  arena[22102] == 0x83 &&
+                  arena[22103] == 0x41 && arena[22104] == 0,
+              "C2 WideCharToMultiByte SJIS bytes");
+        /* MultiByteToWideChar (CP932 と UTF-8) */
+        arena[22200] = 'A';
+        arena[22201] = 0x83;
+        arena[22202] = 0x41;
+        arena[22203] = 0;
+        csargs[5] = (uint64_t)(uintptr_t)(arena + 22300);
+        csargs[6] = 16;
+        r = frame_regs(frame, 0x1000 + 30);
+        r->rcx = 932;
+        r->rdx = 0;
+        r->r8 = (uint64_t)(uintptr_t)(arena + 22200);
+        r->r9 = (uint64_t)-1;
+        cv = pe_win32_dispatch(30, r);
+        uint16_t *wout = (uint16_t *)(uintptr_t)(arena + 22300);
+        check(cv == 3 && wout[0] == 'A' && wout[1] == 0x30A2 &&
+                  wout[2] == 0,
+              "C2 MultiByteToWideChar SJIS");
+        arena[22200] = 0xE3;
+        arena[22201] = 0x81;
+        arena[22202] = 0x82;
+        arena[22203] = 0;
+        r = frame_regs(frame, 0x1000 + 30);
+        r->rcx = 65001;
+        r->rdx = 0;
+        r->r8 = (uint64_t)(uintptr_t)(arena + 22200);
+        r->r9 = (uint64_t)-1;
+        cv = pe_win32_dispatch(30, r);
+        check(cv == 2 && wout[0] == 0x3042 && wout[1] == 0,
+              "C2 MultiByteToWideChar UTF-8");
+        /* KERNEL32 補完の小物 */
+        csargs[5] = 0;
+        r = frame_regs(frame, 0x1000 + 31);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 22400);
+        check(pe_win32_dispatch(31, r) == 1 &&
+                  *(uint64_t *)(arena + 22400) == 10000000ULL,
+              "C2 QueryPerformanceFrequency");
+        r = frame_regs(frame, 0x1000 + 32);
+        check(pe_win32_dispatch(32, r) == 932,
+              "C2 GetACP is 932");
+        r = frame_regs(frame, 0x1000 + 16);
+        check(pe_win32_dispatch(16, r) ==
+                  (int64_t)(crtdata + PE_CRT_OFF_ERRNO),
+              "C2 _errno points into CRT page");
+        r = frame_regs(frame, 0x1000 + 17);
+        int64_t fmodep = pe_win32_dispatch(17, r);
+        check(fmodep == (int64_t)(crtdata + PE_CRT_OFF_FMODE) &&
+                  *(int32_t *)(uintptr_t)fmodep == 0x4000,
+              "C2 __p__fmode");
+        r = frame_regs(frame, 0x1000 + 18);
+        check(pe_win32_dispatch(18, r) ==
+                  (int64_t)(crtdata + PE_CRT_OFF_IOB),
+              "C2 __iob_func");
+        r = frame_regs(frame, 0x1000 + 19);
+        int64_t lcp = pe_win32_dispatch(19, r);
+        check(lcp == (int64_t)(crtdata + PE_CRT_OFF_LCONV),
+              "C2 localeconv");
+        {
+            uint64_t dp =
+                *(uint64_t *)(uintptr_t)(lcp + 0);
+            check(strcmp((char *)(uintptr_t)dp, ".") == 0,
+                  "C2 lconv decimal_point");
+        }
+        /* strtol */
+        memcpy(arena + 22500, "  -0x1F", 8);
+        r = frame_regs(frame, 0x1000 + 13);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 22500);
+        r->rdx = (uint64_t)(uintptr_t)(arena + 22520);
+        r->r8 = 0;
+        check(pe_win32_dispatch(13, r) == -31,
+              "C2 strtol hex negative");
+        check(*(uint64_t *)(arena + 22520) ==
+                  (uint64_t)(uintptr_t)(arena + 22500) + 7,
+              "C2 strtol endptr");
+        /* gmtime / time (fake_unix_time = 1700000000) */
+        *(uint64_t *)(uintptr_t)(arena + 22600) =
+            fake_unix_time();
+        r = frame_regs(frame, 0x1000 + 14);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 22600);
+        int64_t tmp = pe_win32_dispatch(14, r);
+        check(tmp == (int64_t)(crtdata + PE_CRT_OFF_TM),
+              "C2 gmtime returns tm work area");
+        {
+            int32_t *tm = (int32_t *)(uintptr_t)tmp;
+            check(tm[0] == 20 && tm[1] == 13 && tm[2] == 22 &&
+                      tm[3] == 14 && tm[4] == 10 &&
+                      tm[5] == 123 && tm[6] == 2 &&
+                      tm[7] == 317 && tm[8] == 0,
+                  "C2 gmtime fields 2023-11-14 22:13:20 Tue");
+        }
+        r = frame_regs(frame, 0x1000 + 15);
+        r->rcx = 0;
+        check(pe_win32_dispatch(15, r) ==
+                  (int64_t)fake_unix_time(),
+              "C2 time uses the context clock");
+        /* getenv / _putenv */
+        memcpy(arena + 22700, "C2VAR=hello", 12);
+        r = frame_regs(frame, 0x1000 + 26);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 22700);
+        check(pe_win32_dispatch(26, r) == 0, "C2 _putenv");
+        memcpy(arena + 22720, "C2VAR", 6);
+        r = frame_regs(frame, 0x1000 + 25);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 22720);
+        int64_t gv = pe_win32_dispatch(25, r);
+        check(gv != 0 &&
+                  strcmp((char *)(uintptr_t)gv, "hello") == 0,
+              "C2 getenv round trip");
+        /* 低レベル fd: _open / _write / _lseek / _read */
+        memcpy(arena + 22800, "c2low.txt", 10);
+        r = frame_regs(frame, 0x1000 + 20);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 22800);
+        r->rdx = 0x0102; /* _O_CREAT | _O_RDWR */
+        r->r8 = 0;
+        int64_t fd = pe_win32_dispatch(20, r);
+        check(fd >= 0x100, "C2 _open returns a handle fd");
+        memcpy(arena + 22820, "abcdef", 7);
+        r = frame_regs(frame, 0x1000 + 21);
+        r->rcx = (uint64_t)fd;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 22820);
+        r->r8 = 6;
+        check(pe_win32_dispatch(21, r) == 6, "C2 _write 6");
+        r = frame_regs(frame, 0x1000 + 22);
+        r->rcx = (uint64_t)fd;
+        r->rdx = 2;
+        r->r8 = 0; /* SEEK_SET */
+        check(pe_win32_dispatch(22, r) == 2, "C2 _lseek");
+        memcpy(arena + 22820, "XY", 3);
+        r = frame_regs(frame, 0x1000 + 21);
+        r->rcx = (uint64_t)fd;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 22820);
+        r->r8 = 2;
+        check(pe_win32_dispatch(21, r) == 2,
+              "C2 _write after seek");
+        r = frame_regs(frame, 0x1000 + 22);
+        r->rcx = (uint64_t)fd;
+        r->rdx = 0;
+        r->r8 = 0;
+        pe_win32_dispatch(22, r);
+        memset(arena + 22840, 0, 16);
+        r = frame_regs(frame, 0x1000 + 23);
+        r->rcx = (uint64_t)fd;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 22840);
+        r->r8 = 6;
+        check(pe_win32_dispatch(23, r) == 6 &&
+                  memcmp(arena + 22840, "abXYef", 6) == 0,
+              "C2 seek write overwrote in place");
+        r = frame_regs(frame, 0x1000 + 24);
+        r->rcx = (uint64_t)fd;
+        check(pe_win32_dispatch(24, r) == 0, "C2 _close");
+        /* ファイル系の増強: 同時 32 本 + シーク書き込み +
+         * 名前長 */
+        int64_t handles[33];
+        int opened = 0;
+        for (int i = 0; i < 33; i++) {
+            /* 名前は 4 つで回す: 検証対象は同時オープン
+             * 本数 (ハンドル表) であり、テストプロセス内
+             * の VFS 上限 (128 件、組み込み 90 件を含む)
+             * を名前の数で使い切らないため。 */
+            char nm[16];
+            nm[0] = 'w';
+            nm[1] = '0';
+            nm[2] = (char)('0' + i % 4);
+            memcpy(nm + 3, ".txt", 5);
+            memcpy(arena + 23000, nm, 8);
+            csargs[5] = 2; /* CREATE_ALWAYS */
+            csargs[6] = 0;
+            csargs[7] = 0;
+            r = frame_regs(frame, 0x1000 + 33);
+            r->rcx = (uint64_t)(uintptr_t)(arena + 23000);
+            r->rdx = 0x40000000ULL; /* GENERIC_WRITE */
+            handles[i] = pe_win32_dispatch(33, r);
+            if (handles[i] != -1) {
+                opened++;
+            }
+        }
+        check(opened == 32, "C2 32 files open at once");
+        check(handles[32] == -1, "C2 33rd file refused");
+        for (int i = 0; i < 32; i++) {
+            r = frame_regs(frame, 0x1000 + 36);
+            r->rcx = (uint64_t)handles[i];
+            pe_win32_dispatch(36, r);
+        }
+        /* シーク書き込み (KERNEL32 経路) */
+        memcpy(arena + 23000, "seek.txt", 9);
+        csargs[5] = 2;
+        csargs[6] = 0;
+        csargs[7] = 0;
+        r = frame_regs(frame, 0x1000 + 33);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 23000);
+        r->rdx = 0xC0000000ULL; /* GENERIC_READ | WRITE */
+        int64_t sh = pe_win32_dispatch(33, r);
+        check(sh >= 0x100, "C2 seek file created");
+        memcpy(arena + 23100, "abcd", 5);
+        r = frame_regs(frame, 0x1000 + 34);
+        r->rcx = (uint64_t)sh;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 23100);
+        r->r8 = 4;
+        r->r9 = (uint64_t)(uintptr_t)(arena + 1040);
+        check(pe_win32_dispatch(34, r) == 1,
+              "C2 WriteFile abcd");
+        r = frame_regs(frame, 0x1000 + 35);
+        r->rcx = (uint64_t)sh;
+        r->rdx = 1;
+        r->r8 = 0;
+        r->r9 = 0; /* FILE_BEGIN */
+        pe_win32_dispatch(35, r);
+        memcpy(arena + 23100, "XY", 3);
+        r = frame_regs(frame, 0x1000 + 34);
+        r->rcx = (uint64_t)sh;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 23100);
+        r->r8 = 2;
+        r->r9 = (uint64_t)(uintptr_t)(arena + 1040);
+        pe_win32_dispatch(34, r);
+        r = frame_regs(frame, 0x1000 + 36);
+        r->rcx = (uint64_t)sh;
+        pe_win32_dispatch(36, r);
+        size_t sl2 = 0;
+        const char *sdata = vfs_read_ptr("seek.txt", &sl2);
+        check(sdata != NULL && sl2 == 4 &&
+                  memcmp(sdata, "aXYd", 4) == 0,
+              "C2 seek write result aXYd");
+        /* 名前長: 31 文字は通り、40 文字は VFS 境界で
+         * 可視に失敗する (切り捨てて別ファイルにしない) */
+        memcpy(arena + 23000,
+               "12345678901234567890123456789ab", 32);
+        csargs[5] = 2;
+        r = frame_regs(frame, 0x1000 + 33);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 23000);
+        r->rdx = 0x40000000ULL;
+        int64_t nh = pe_win32_dispatch(33, r);
+        check(nh >= 0x100, "C2 31-char name opens");
+        r = frame_regs(frame, 0x1000 + 36);
+        r->rcx = (uint64_t)nh;
+        pe_win32_dispatch(36, r);
+        memcpy(arena + 23000,
+               "1234567890123456789012345678901234567890",
+               41);
+        r = frame_regs(frame, 0x1000 + 33);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 23000);
+        r->rdx = 0x40000000ULL;
+        check(pe_win32_dispatch(33, r) == -1,
+              "C2 40-char name visibly fails at VFS limit");
+        /* _initterm の列: 2 つの初期化関数が順に呼ばれる */
+        uint64_t *initarr =
+            (uint64_t *)(uintptr_t)(arena + 24000);
+        initarr[0] = (uint64_t)(uintptr_t)(arena + 24100);
+        initarr[1] = (uint64_t)(uintptr_t)(arena + 24200);
+        initarr[2] = 0;
+        r = frame_regs(frame, 0x1000 + 10);
+        r->rcx = (uint64_t)(uintptr_t)initarr;
+        r->rdx = (uint64_t)(uintptr_t)(initarr + 2);
+        pe_win32_dispatch(10, r);
+        uint64_t callfn = 0;
+        uint64_t callargs[4];
+        pe_gui_call(&callfn, callargs);
+        check(callfn == (uint64_t)(uintptr_t)(arena + 24100),
+              "C2 _initterm first function");
+        compat_regs *cr = frame_regs(frame, 30);
+        cr->r10 = 0;
+        pe_wndproc_returned(cr);
+        pe_gui_call(&callfn, callargs);
+        check(callfn == (uint64_t)(uintptr_t)(arena + 24200),
+              "C2 _initterm second function");
+        cr = frame_regs(frame, 30);
+        cr->r10 = 0;
+        pe_wndproc_returned(cr);
+        check(pe_gui_pending() == PE_GUI_Y_RET,
+              "C2 _initterm chain completes");
+        pe_gui_clear_pending();
+        /* atexit は LIFO で、exit の終了コードが残る */
+        r = frame_regs(frame, 0x1000 + 11);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 24300);
+        check(pe_win32_dispatch(11, r) == 0,
+              "C2 atexit first");
+        r = frame_regs(frame, 0x1000 + 11);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 24400);
+        check(pe_win32_dispatch(11, r) == 0,
+              "C2 atexit second");
+        compat_exit_pending = 0;
+        r = frame_regs(frame, 0x1000 + 12);
+        r->rcx = 5;
+        pe_win32_dispatch(12, r);
+        pe_gui_call(&callfn, callargs);
+        check(callfn == (uint64_t)(uintptr_t)(arena + 24400),
+              "C2 exit runs atexit LIFO first");
+        cr = frame_regs(frame, 30);
+        cr->r10 = 0;
+        pe_wndproc_returned(cr);
+        pe_gui_call(&callfn, callargs);
+        check(callfn == (uint64_t)(uintptr_t)(arena + 24300),
+              "C2 exit runs atexit LIFO second");
+        cr = frame_regs(frame, 30);
+        cr->r10 = 0;
+        pe_wndproc_returned(cr);
+        check(compat_exit_pending == 1 &&
+                  compat_exit_code == 5,
+              "C2 exit code preserved after atexit chain");
+        compat_exit_pending = 0;
+        pe_gui_clear_pending();
+        /* TLS コールバックの起動列 */
+        pe_info tinfo = cinfo;
+        tinfo.tls_present = 1;
+        tinfo.tls_callback_count = 2;
+        tinfo.tls_callbacks[0] = 0x1100;
+        tinfo.tls_callbacks[1] = 0x1200;
+        pe_set_context(&tinfo, &pio2, &cimg);
+        uint64_t sfn = 0;
+        uint64_t sargs[4];
+        check(pe_startup_next(&sfn, sargs) == 1 &&
+                  sfn == (uint64_t)(uintptr_t)arena + 0x1100 &&
+                  sargs[0] == (uint64_t)(uintptr_t)arena &&
+                  sargs[1] == 1 && sargs[2] == 0,
+              "C2 startup first TLS callback + args");
+        cr = frame_regs(frame, 30);
+        cr->r10 = 0;
+        pe_wndproc_returned(cr);
+        check(pe_gui_pending() == PE_GUI_Y_STARTUP_RET,
+              "C2 startup return pending");
+        pe_gui_clear_pending();
+        check(pe_startup_next(&sfn, sargs) == 1 &&
+                  sfn == (uint64_t)(uintptr_t)arena + 0x1200,
+              "C2 startup second TLS callback");
+        cr = frame_regs(frame, 30);
+        cr->r10 = 0;
+        pe_wndproc_returned(cr);
+        pe_gui_clear_pending();
+        check(pe_startup_next(&sfn, sargs) == 0,
+              "C2 startup callbacks exhausted");
+        pe_set_context(&cinfo, &pio2, &cimg);
+    }
+
+    /* ---- 段階 C3: UCRT フォワーディングと動的解決 ---- */
+    {
+        pe_import imp;
+        memset(&imp, 0, sizeof(imp));
+        /* api-ms は分類で絞られる */
+        strcpy(imp.dll, "api-ms-win-crt-runtime-l1-1-0.dll");
+        strcpy(imp.func, "_set_app_type");
+        check(pe_import_supported(&imp),
+              "C3 api-ms runtime _set_app_type supported");
+        strcpy(imp.func, "__p___argc");
+        check(pe_import_supported(&imp),
+              "C3 api-ms runtime __p___argc supported");
+        strcpy(imp.func, "_initialize_narrow_environment");
+        check(pe_import_supported(&imp),
+              "C3 api-ms runtime initialize env supported");
+        strcpy(imp.dll, "api-ms-win-crt-stdio-l1-1-0.dll");
+        strcpy(imp.func, "malloc");
+        check(!pe_import_supported(&imp),
+              "C3 api-ms stdio rejects malloc (category)");
+        strcpy(imp.func, "__stdio_common_vfprintf");
+        check(pe_import_supported(&imp),
+              "C3 api-ms stdio __stdio_common_vfprintf");
+        strcpy(imp.dll, "api-ms-win-crt-heap-l1-1-0.dll");
+        strcpy(imp.func, "malloc");
+        check(pe_import_supported(&imp),
+              "C3 api-ms heap malloc supported");
+        strcpy(imp.dll, "api-ms-win-crt-math-l1-1-0.dll");
+        strcpy(imp.func, "sqrt");
+        check(!pe_import_supported(&imp),
+              "C3 api-ms math visibly unsupported");
+        /* ucrtbase は全分類 */
+        strcpy(imp.dll, "ucrtbase.dll");
+        strcpy(imp.func, "__stdio_common_vfwprintf");
+        check(pe_import_supported(&imp),
+              "C3 ucrtbase wide vfprintf supported");
+        /* VCRUNTIME140: memcpy は関数、cookie はデータ */
+        strcpy(imp.dll, "VCRUNTIME140.dll");
+        strcpy(imp.func, "memcpy");
+        check(pe_import_supported(&imp) &&
+                  !pe_import_is_data(&imp),
+              "C3 vcruntime memcpy is a function");
+        strcpy(imp.func, "__security_cookie");
+        check(pe_import_supported(&imp) &&
+                  pe_import_is_data(&imp),
+              "C3 vcruntime __security_cookie is data");
+        /* api-ms time の __tzname はデータ */
+        strcpy(imp.dll, "api-ms-win-crt-time-l1-1-0.dll");
+        strcpy(imp.func, "__tzname");
+        check(pe_import_supported(&imp) &&
+                  pe_import_is_data(&imp),
+              "C3 api-ms time __tzname is data");
+        /* 未知 DLL は可視に失敗 */
+        strcpy(imp.dll, "nosuch.dll");
+        strcpy(imp.func, "strlen");
+        check(!pe_import_supported(&imp),
+              "C3 unknown DLL visibly unsupported");
+        /* KERNEL32 の動的解決 4 関数 */
+        strcpy(imp.dll, "KERNEL32.dll");
+        strcpy(imp.func, "LoadLibraryA");
+        check(pe_import_supported(&imp),
+              "C3 LoadLibraryA supported");
+        strcpy(imp.func, "GetProcAddress");
+        check(pe_import_supported(&imp),
+              "C3 GetProcAddress supported");
+
+        /* ディスパッチ往復 */
+        static const char *const dspec[7][2] = {
+            {"KERNEL32.dll", "LoadLibraryA"},
+            {"KERNEL32.dll", "GetProcAddress"},
+            {"KERNEL32.dll", "GetLastError"},
+            {"KERNEL32.dll", "FreeLibrary"},
+            {"api-ms-win-crt-runtime-l1-1-0.dll", "__p___argc"},
+            {"api-ms-win-crt-stdio-l1-1-0.dll",
+             "__stdio_common_vfprintf"},
+            {"api-ms-win-crt-string-l1-1-0.dll", "strlen"},
+        };
+        pe_info dinfo;
+        memset(&dinfo, 0, sizeof(dinfo));
+        dinfo.import_count = 7;
+        dinfo.image_base = (uint64_t)(uintptr_t)arena;
+        dinfo.size_of_image = sizeof(arena);
+        for (int i = 0; i < 7; i++) {
+            strcpy(dinfo.imports[i].dll, dspec[i][0]);
+            strcpy(dinfo.imports[i].func, dspec[i][1]);
+            check(pe_import_supported(&dinfo.imports[i]),
+                  "C3 dispatch import supported");
+        }
+        compat_image dimg;
+        memset(&dimg, 0, sizeof(dimg));
+        dimg.seg_count = 1;
+        dimg.seg_base[0] = arena;
+        dimg.seg_vaddr[0] = (uint64_t)(uintptr_t)arena;
+        dimg.seg_memsz[0] = sizeof(arena);
+        dimg.base = (uint64_t)(uintptr_t)arena;
+        dimg.brk_base = arena + 16384;
+        dimg.brk_cur = (uint64_t)(uintptr_t)dimg.brk_base;
+        dimg.brk_size = PE_HEAP_SIZE;
+        compat_set_ranges(&dimg, arena + 32768, 4096);
+        pe_io pio3;
+        memset(&pio3, 0, sizeof(pio3));
+        pio3.io = &g_io;
+        pio3.cmdline_va = (uint64_t)(uintptr_t)(arena + 40960);
+        pio3.image_name = "c3test.exe";
+        pio3.unix_time = fake_unix_time;
+        pio3.tick_ms = fake_tick_ms;
+        pio3.dyn_stub_va = (uint64_t)(uintptr_t)(arena + 45056);
+        memcpy(arena + 40960, "c3test.exe", 11);
+        pe_set_context(&dinfo, &pio3, &dimg);
+        compat_reset_state();
+        uint64_t crtdata = (uint64_t)(uintptr_t)(arena + 12288);
+        pe_crt_data_init(arena + 12288, crtdata, "c3test.exe");
+        /* CRT データページの C3 実体の初期値 */
+        check(*(uint64_t *)(arena + 12288 +
+                            PE_CRT_OFF_SECCOOKIE) ==
+                  0x00002B992DDFA232ULL,
+              "C3 security cookie default");
+        check(strcmp((char *)(arena + 12288 +
+                              PE_CRT_OFF_TZNAME_STR),
+                     "UTC") == 0,
+              "C3 tzname starts as UTC");
+        check(*(uint64_t *)(arena + 12288 +
+                            PE_CRT_OFF_WENVIRON) ==
+                  crtdata + PE_CRT_OFF_WEMPTYENV,
+              "C3 _wenviron starts at empty wide env");
+        uint64_t frame[24];
+        uint64_t *csargs = (uint64_t *)(uintptr_t)(arena + 32768);
+        compat_regs *r;
+        strcpy((char *)arena + 44000, "ucrtbase.dll");
+        strcpy((char *)arena + 44100, "strlen");
+        strcpy((char *)arena + 44200, "dynamic");
+        strcpy((char *)arena + 44300, "nosuch.dll");
+        strcpy((char *)arena + 44400, "NoSuchFn");
+        strcpy((char *)arena + 44500, "__tzname");
+        /* LoadLibraryA("ucrtbase.dll") → 擬似ハンドル */
+        r = frame_regs(frame, 0x1000 + 0);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 44000);
+        int64_t hmod = pe_win32_dispatch(0, r);
+        check(hmod != 0, "C3 LoadLibraryA ucrtbase handle");
+        /* GetProcAddress(h, "strlen") → 動的スタブ */
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = (uint64_t)hmod;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 44100);
+        int64_t fp = pe_win32_dispatch(1, r);
+        check(fp == (int64_t)(uintptr_t)(arena + 45056),
+              "C3 GetProcAddress returns dyn stub slot 0");
+        const uint8_t *stub = arena + 45056;
+        check(stub[0] == 0xB8 && stub[5] == 0xCD &&
+                  stub[6] == 0x80 && stub[7] == 0xC3,
+              "C3 dyn stub byte shape");
+        uint32_t num = (uint32_t)stub[1] |
+                       ((uint32_t)stub[2] << 8) |
+                       ((uint32_t)stub[3] << 16) |
+                       ((uint32_t)stub[4] << 24);
+        check(num == 0x1000 + PE_MAX_IMPORTS,
+              "C3 dyn stub dispatch number");
+        /* 同じ解決は同じスロットを返す */
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = (uint64_t)hmod;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 44100);
+        check(pe_win32_dispatch(1, r) == fp,
+              "C3 GetProcAddress stable per function");
+        /* 動的インデックス経由の呼び出しが一致する */
+        r = frame_regs(frame, 0x1000 + PE_MAX_IMPORTS);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 44200);
+        check(pe_win32_dispatch(PE_MAX_IMPORTS, r) == 7,
+              "C3 dynamic strlen call matches");
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 44200);
+        check(pe_win32_dispatch(6, r) == 7,
+              "C3 import strlen call");
+        /* 未知 DLL → 実ファイル読み込みの手順へ入り
+         * (段階 C5)、ランナーが失敗を返したら
+         * NULL + 126 で終わる。 */
+        r = frame_regs(frame, 0x1000 + 0);
+        r->rcx = (uint64_t)(uintptr_t)(arena + 44300);
+        check(pe_win32_dispatch(0, r) == 0,
+              "C3 LoadLibraryA unknown is NULL");
+        check(pe_gui_pending() == PE_GUI_Y_DLLSVC,
+              "C5 LoadLibraryA enters dllsvc");
+        {
+            uint64_t dfn = 0;
+            uint64_t dargs[4];
+            char dname[64];
+            check(pe_dllsvc_poll(&dfn, dargs) ==
+                      PE_DLLSVC_LOAD,
+                  "C5 dllsvc asks runner to load");
+            pe_dllsvc_load_name(dname, sizeof(dname));
+            check(strcmp(dname, "nosuch.dll") == 0,
+                  "C5 dllsvc load name");
+            pe_dllsvc_loaded(0);
+            check(pe_gui_pending() == PE_GUI_Y_RET &&
+                      pe_gui_final_result() == 0,
+                  "C5 dllsvc failed load finishes NULL");
+            pe_gui_clear_pending();
+        }
+        r = frame_regs(frame, 0x1000 + 2);
+        check(pe_win32_dispatch(2, r) == 126,
+              "C3 LoadLibraryA error 126");
+        /* 未知関数 → NULL + 127 */
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = (uint64_t)hmod;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 44400);
+        check(pe_win32_dispatch(1, r) == 0,
+              "C3 GetProcAddress unknown is NULL");
+        r = frame_regs(frame, 0x1000 + 2);
+        check(pe_win32_dispatch(2, r) == 127,
+              "C3 GetProcAddress error 127");
+        /* 序数 → NULL + 127 */
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = (uint64_t)hmod;
+        r->rdx = 5;
+        check(pe_win32_dispatch(1, r) == 0,
+              "C3 GetProcAddress ordinal is NULL");
+        r = frame_regs(frame, 0x1000 + 2);
+        check(pe_win32_dispatch(2, r) == 127,
+              "C3 GetProcAddress ordinal error 127");
+        /* データは実体のアドレス */
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = (uint64_t)hmod;
+        r->rdx = (uint64_t)(uintptr_t)(arena + 44500);
+        check(pe_win32_dispatch(1, r) ==
+                  (int64_t)(crtdata + PE_CRT_OFF_TZNAME),
+              "C3 GetProcAddress returns data entity");
+        /* FreeLibrary: 擬似ハンドルは 1、壊れた値は 0 */
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hmod;
+        check(pe_win32_dispatch(3, r) == 1,
+              "C3 FreeLibrary pseudo handle");
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = 0x1234;
+        check(pe_win32_dispatch(3, r) == 0,
+              "C3 FreeLibrary bad handle");
+        /* __p___argc → 実体 (書いて読み戻せる) */
+        r = frame_regs(frame, 0x1000 + 4);
+        int64_t argcp = pe_win32_dispatch(4, r);
+        check(argcp == (int64_t)(crtdata + PE_CRT_OFF_ARGC),
+              "C3 __p___argc entity address");
+        *(int32_t *)(uintptr_t)argcp = 3;
+        check(*(int32_t *)(arena + 12288 + PE_CRT_OFF_ARGC) ==
+                  3,
+              "C3 __argc entity is writable");
+        /* __stdio_common_vfprintf で実際に出力する */
+        strcpy((char *)arena + 44600, "c3 vf %d\n");
+        uint64_t *va_slots =
+            (uint64_t *)(uintptr_t)(arena + 44700);
+        va_slots[0] = 42;
+        csargs[5] = (uint64_t)(uintptr_t)va_slots;
+        size_t out_before = g_out_len;
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rcx = 0; /* options */
+        r->rdx = crtdata + PE_CRT_OFF_IOB + PE_CRT_IOB_SIZE;
+        r->r8 = (uint64_t)(uintptr_t)(arena + 44600);
+        r->r9 = 0; /* locale */
+        int64_t vflen = pe_win32_dispatch(5, r);
+        check(vflen == 9 &&
+                  memcmp(g_out + out_before, "c3 vf 42\n", 9) ==
+                      0,
+              "C3 __stdio_common_vfprintf output");
+        pe_set_context(&dinfo, &pio3, &dimg);
+    }
+
+    /* ---- 段階 C4: 協調スレッドと同期 ----
+     * ランナーの契約 (pe_thread_pending / note_yield /
+     * pick) をホスト上で直接模擬する。 */
+    {
+        static const char *const tspec[26][2] = {
+            {"KERNEL32.dll", "CreateThread"},
+            {"KERNEL32.dll", "ExitThread"},
+            {"KERNEL32.dll", "GetExitCodeThread"},
+            {"KERNEL32.dll", "WaitForSingleObject"},
+            {"KERNEL32.dll", "WaitForMultipleObjects"},
+            {"KERNEL32.dll", "CreateEventA"},
+            {"KERNEL32.dll", "SetEvent"},
+            {"KERNEL32.dll", "ResetEvent"},
+            {"KERNEL32.dll", "CreateMutexA"},
+            {"KERNEL32.dll", "ReleaseMutex"},
+            {"KERNEL32.dll", "InitializeCriticalSection"},
+            {"KERNEL32.dll", "EnterCriticalSection"},
+            {"KERNEL32.dll", "LeaveCriticalSection"},
+            {"KERNEL32.dll", "DeleteCriticalSection"},
+            {"KERNEL32.dll", "TlsAlloc"},
+            {"KERNEL32.dll", "TlsSetValue"},
+            {"KERNEL32.dll", "TlsGetValue"},
+            {"KERNEL32.dll", "GetCurrentThreadId"},
+            {"KERNEL32.dll", "CloseHandle"},
+            {"msvcrt.dll", "_beginthreadex"},
+            {"msvcrt.dll", "_endthreadex"},
+            {"KERNEL32.dll", "Sleep"},
+            {"KERNEL32.dll", "SuspendThread"},
+            {"KERNEL32.dll", "ResumeThread"},
+            {"KERNEL32.dll", "GetCurrentThread"},
+            {"KERNEL32.dll", "GetLastError"},
+        };
+        pe_import imp;
+        memset(&imp, 0, sizeof(imp));
+        for (int i = 0; i < 26; i++) {
+            strcpy(imp.dll, tspec[i][0]);
+            strcpy(imp.func, tspec[i][1]);
+            check(pe_import_supported(&imp),
+                  "C4 import supported");
+        }
+        /* 範囲外は可視に拒否される */
+        strcpy(imp.dll, "KERNEL32.dll");
+        strcpy(imp.func, "FlsAlloc");
+        check(!pe_import_supported(&imp),
+              "C4 FlsAlloc visibly unsupported");
+        strcpy(imp.func, "PulseEvent");
+        check(!pe_import_supported(&imp),
+              "C4 PulseEvent visibly unsupported");
+        strcpy(imp.func, "TerminateThread");
+        check(!pe_import_supported(&imp),
+              "C4 TerminateThread visibly unsupported");
+
+        pe_info tinfo;
+        memset(&tinfo, 0, sizeof(tinfo));
+        tinfo.import_count = 26;
+        tinfo.image_base = (uint64_t)(uintptr_t)arena;
+        tinfo.size_of_image = sizeof(arena);
+        for (int i = 0; i < 26; i++) {
+            strcpy(tinfo.imports[i].dll, tspec[i][0]);
+            strcpy(tinfo.imports[i].func, tspec[i][1]);
+        }
+        compat_image timg;
+        memset(&timg, 0, sizeof(timg));
+        timg.seg_count = 1;
+        timg.seg_base[0] = arena;
+        timg.seg_vaddr[0] = (uint64_t)(uintptr_t)arena;
+        timg.seg_memsz[0] = sizeof(arena);
+        timg.base = (uint64_t)(uintptr_t)arena;
+        timg.brk_base = arena + 16384;
+        timg.brk_cur = (uint64_t)(uintptr_t)timg.brk_base;
+        timg.brk_size = PE_HEAP_SIZE;
+        compat_set_ranges(&timg, arena + 32768, 4096);
+        pe_io pio4;
+        memset(&pio4, 0, sizeof(pio4));
+        pio4.io = &g_io;
+        pio4.cmdline_va = (uint64_t)(uintptr_t)(arena + 40960);
+        pio4.image_name = "c4test.exe";
+        pio4.unix_time = fake_unix_time;
+        pio4.tick_ms = fake_tick_ms;
+        memcpy(arena + 40960, "c4test.exe", 11);
+
+        uint64_t frame[24];
+        uint64_t *sargs = (uint64_t *)(uintptr_t)(arena + 32768);
+        compat_regs *r;
+        pe_thread_pick_result pk;
+        uint64_t fr[20];
+        const uint64_t CS = (uint64_t)(uintptr_t)(arena + 46000);
+        const uint64_t TIDP = (uint64_t)(uintptr_t)(arena + 46100);
+        const uint64_t ECP = (uint64_t)(uintptr_t)(arena + 46120);
+        const uint64_t HARR = (uint64_t)(uintptr_t)(arena + 46160);
+        /* ゲートの模擬: yield を消費して文脈を取り込む */
+#define C4_YIELD(marker)                                               \
+    do {                                                               \
+        gui_yield_pending = 0;                                         \
+        memset(fr, 0, sizeof(fr));                                     \
+        fr[15] = (marker);                                             \
+        pe_thread_note_yield(fr);                                      \
+    } while (0)
+
+        /* -- シナリオ 1: 作成→開始→TLS 分離→CS→終了 -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        g_fake_tick = 1000;
+        /* メイン: TLS を確保して自分の値を置く */
+        r = frame_regs(frame, 0x1000 + 14);
+        int64_t tidx = pe_win32_dispatch(14, r);
+        check(tidx >= 0, "C4 TlsAlloc returns an index");
+        r = frame_regs(frame, 0x1000 + 15);
+        r->rcx = (uint64_t)tidx;
+        r->rdx = 0xAAAA;
+        check(pe_win32_dispatch(15, r) == 1, "C4 main TlsSetValue");
+        /* メイン: CS を初期化 */
+        r = frame_regs(frame, 0x1000 + 10);
+        r->rcx = CS;
+        pe_win32_dispatch(10, r);
+        /* メイン: スレッドを作成 (tid が書き戻される) */
+        *(uint32_t *)(uintptr_t)TIDP = 0;
+        sargs[5] = 0;
+        sargs[6] = TIDP;
+        r = frame_regs(frame, 0x1000 + 0);
+        r->rcx = 0;
+        r->rdx = 0;
+        r->r8 = 0x1111;
+        r->r9 = 0x2222;
+        int64_t h1 = pe_win32_dispatch(0, r);
+        check(h1 >= PE_SYNC_HANDLE_BASE,
+              "C4 CreateThread returns a sync handle");
+        check(*(uint32_t *)(uintptr_t)TIDP == 2,
+              "C4 CreateThread writes tid 2");
+        /* メイン: スレッドハンドルを待つ → 待ちに入る */
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)h1;
+        r->rdx = 0xFFFFFFFFu;
+        pe_win32_dispatch(3, r);
+        check(pe_thread_pending() == PE_THR_SWITCH,
+              "C4 wait on running thread blocks");
+        C4_YIELD(0x9999);
+        check(pe_thread_pending() == PE_THR_NONE,
+              "C4 note_yield clears pending");
+        check(pe_thread_pick(&pk) == PE_THR_PICK_START &&
+                  pk.slot == 1 && pk.start_fn == 0x1111 &&
+                  pk.start_arg == 0x2222,
+              "C4 pick starts the worker");
+        /* ワーカーとしてディスパッチ */
+        r = frame_regs(frame, 0x1000 + 17);
+        check(pe_win32_dispatch(17, r) == 2,
+              "C4 worker GetCurrentThreadId is 2");
+        r = frame_regs(frame, 0x1000 + 16);
+        r->rcx = (uint64_t)tidx;
+        check(pe_win32_dispatch(16, r) == 0,
+              "C4 worker TLS value starts at 0");
+        r = frame_regs(frame, 0x1000 + 15);
+        r->rcx = (uint64_t)tidx;
+        r->rdx = 0xBBBB;
+        check(pe_win32_dispatch(15, r) == 1,
+              "C4 worker TlsSetValue");
+        /* ワーカー: CS を取得 (再入も数える) */
+        r = frame_regs(frame, 0x1000 + 11);
+        r->rcx = CS;
+        pe_win32_dispatch(11, r);
+        check(*(uint64_t *)(uintptr_t)(CS + 16) == 2 &&
+                  *(int32_t *)(uintptr_t)(CS + 12) == 1,
+              "C4 CS owned by worker tid 2");
+        r = frame_regs(frame, 0x1000 + 11);
+        r->rcx = CS;
+        pe_win32_dispatch(11, r);
+        check(*(int32_t *)(uintptr_t)(CS + 12) == 2,
+              "C4 CS recursion counts 2");
+        r = frame_regs(frame, 0x1000 + 12);
+        r->rcx = CS;
+        pe_win32_dispatch(12, r);
+        r = frame_regs(frame, 0x1000 + 12);
+        r->rcx = CS;
+        pe_win32_dispatch(12, r);
+        check(*(uint64_t *)(uintptr_t)(CS + 16) == 0,
+              "C4 CS released after leaves");
+        /* ワーカー: 終了 */
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = 77;
+        pe_win32_dispatch(1, r);
+        check(pe_thread_pending() == PE_THR_EXITED,
+              "C4 ExitThread marks exited");
+        C4_YIELD(0);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.slot == 0 && pk.frame[0] == 0 &&
+                  pk.frame[15] == 0x9999,
+              "C4 pick resumes main with WAIT_OBJECT_0");
+        /* メイン再開後 */
+        r = frame_regs(frame, 0x1000 + 2);
+        r->rcx = (uint64_t)h1;
+        r->rdx = ECP;
+        check(pe_win32_dispatch(2, r) == 1 &&
+                  *(uint32_t *)(uintptr_t)ECP == 77,
+              "C4 GetExitCodeThread is 77");
+        r = frame_regs(frame, 0x1000 + 16);
+        r->rcx = (uint64_t)tidx;
+        check(pe_win32_dispatch(16, r) == 0xAAAA,
+              "C4 main TLS value intact (separation)");
+        r = frame_regs(frame, 0x1000 + 18);
+        r->rcx = (uint64_t)h1;
+        check(pe_win32_dispatch(18, r) == 1,
+              "C4 CloseHandle thread handle");
+        r = frame_regs(frame, 0x1000 + 18);
+        r->rcx = (uint64_t)h1;
+        check(pe_win32_dispatch(18, r) == 0,
+              "C4 CloseHandle twice fails");
+
+        /* -- シナリオ 2: イベントで起きる -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rcx = 0;
+        r->rdx = 1; /* 手動リセット */
+        r->r8 = 0;
+        r->r9 = 0;
+        int64_t hev = pe_win32_dispatch(5, r);
+        check(hev >= PE_SYNC_HANDLE_BASE,
+              "C4 CreateEventA returns a handle");
+        sargs[5] = 0;
+        sargs[6] = 0;
+        r = frame_regs(frame, 0x1000 + 0);
+        r->r8 = 0x1111;
+        r->r9 = 0;
+        int64_t h2 = pe_win32_dispatch(0, r);
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hev;
+        r->rdx = 0xFFFFFFFFu;
+        pe_win32_dispatch(3, r);
+        check(pe_thread_pending() == PE_THR_SWITCH,
+              "C4 wait on unsignaled event blocks");
+        C4_YIELD(0x8888);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_START,
+              "C4 event scenario starts worker");
+        r = frame_regs(frame, 0x1000 + 6);
+        r->rcx = (uint64_t)hev;
+        check(pe_win32_dispatch(6, r) == 1, "C4 SetEvent");
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = 5;
+        pe_win32_dispatch(1, r);
+        C4_YIELD(0);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.slot == 0 && pk.frame[0] == 0,
+              "C4 event wakes main with 0");
+        r = frame_regs(frame, 0x1000 + 2);
+        r->rcx = (uint64_t)h2;
+        r->rdx = ECP;
+        check(pe_win32_dispatch(2, r) == 1 &&
+                  *(uint32_t *)(uintptr_t)ECP == 5,
+              "C4 event worker exit code 5");
+        r = frame_regs(frame, 0x1000 + 7);
+        r->rcx = (uint64_t)hev;
+        check(pe_win32_dispatch(7, r) == 1, "C4 ResetEvent");
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hev;
+        r->rdx = 0;
+        check(pe_win32_dispatch(3, r) == 0x102 &&
+                  pe_thread_pending() == PE_THR_NONE,
+              "C4 zero-timeout wait returns WAIT_TIMEOUT");
+
+        /* -- シナリオ 3: デッドロック検出 -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rdx = 1;
+        r->r8 = 0;
+        r->r9 = 0;
+        int64_t hev3 = pe_win32_dispatch(5, r);
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hev3;
+        r->rdx = 0xFFFFFFFFu;
+        pe_win32_dispatch(3, r);
+        C4_YIELD(0);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_DEADLOCK,
+              "C4 lonely infinite wait is a deadlock");
+
+        /* -- シナリオ 4: タイムアウトで起きる -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        g_fake_tick = 5000;
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rdx = 1;
+        r->r8 = 0;
+        r->r9 = 0;
+        int64_t hev4 = pe_win32_dispatch(5, r);
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hev4;
+        r->rdx = 100;
+        pe_win32_dispatch(3, r);
+        check(pe_thread_pending() == PE_THR_SWITCH,
+              "C4 timed wait blocks");
+        C4_YIELD(0x7777);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_SLEEP &&
+                  pk.sleep_ms >= 1 && pk.sleep_ms <= 100,
+              "C4 pick sleeps until the deadline");
+        g_fake_tick += 200;
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.frame[0] == 0x102,
+              "C4 timed wait wakes with WAIT_TIMEOUT");
+
+        /* -- シナリオ 5: CS の競合と引き継ぎ -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        g_fake_tick = 10000;
+        r = frame_regs(frame, 0x1000 + 10);
+        r->rcx = CS;
+        pe_win32_dispatch(10, r);
+        r = frame_regs(frame, 0x1000 + 11);
+        r->rcx = CS;
+        pe_win32_dispatch(11, r); /* メインが所有 */
+        sargs[5] = 0;
+        sargs[6] = 0;
+        r = frame_regs(frame, 0x1000 + 0);
+        r->r8 = 0x1111;
+        r->r9 = 0;
+        int64_t h5 = pe_win32_dispatch(0, r);
+        /* メインは期限付きでスレッドを待つ */
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)h5;
+        r->rdx = 50;
+        pe_win32_dispatch(3, r);
+        C4_YIELD(0x6666);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_START,
+              "C4 CS scenario starts worker");
+        /* ワーカーは CS で待ちに入る */
+        r = frame_regs(frame, 0x1000 + 11);
+        r->rcx = CS;
+        pe_win32_dispatch(11, r);
+        check(pe_thread_pending() == PE_THR_SWITCH,
+              "C4 contended Enter blocks the worker");
+        C4_YIELD(0x5555);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_SLEEP,
+              "C4 both blocked: sleep until main deadline");
+        g_fake_tick += 100;
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.slot == 0 && pk.frame[0] == 0x102,
+              "C4 main wakes by timeout");
+        /* メインが手放してから再び待つ */
+        r = frame_regs(frame, 0x1000 + 12);
+        r->rcx = CS;
+        pe_win32_dispatch(12, r);
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)h5;
+        r->rdx = 0xFFFFFFFFu;
+        pe_win32_dispatch(3, r);
+        C4_YIELD(0x6666);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.slot == 1 && pk.frame[0] == 0,
+              "C4 worker claims the CS on wake");
+        check(*(uint64_t *)(uintptr_t)(CS + 16) == 2,
+              "C4 CS ownership moved to worker");
+        r = frame_regs(frame, 0x1000 + 12);
+        r->rcx = CS;
+        pe_win32_dispatch(12, r);
+        r = frame_regs(frame, 0x1000 + 1);
+        r->rcx = 33;
+        pe_win32_dispatch(1, r);
+        C4_YIELD(0);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.slot == 0 && pk.frame[0] == 0,
+              "C4 main resumes after worker exit");
+        r = frame_regs(frame, 0x1000 + 2);
+        r->rcx = (uint64_t)h5;
+        r->rdx = ECP;
+        check(pe_win32_dispatch(2, r) == 1 &&
+                  *(uint32_t *)(uintptr_t)ECP == 33,
+              "C4 CS worker exit code 33");
+
+        /* -- シナリオ 6: ミューテックスと名前付き拒否 -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        r = frame_regs(frame, 0x1000 + 8);
+        r->rcx = 0;
+        r->rdx = 1; /* 最初から所有 */
+        r->r8 = 0;
+        int64_t hmtx = pe_win32_dispatch(8, r);
+        check(hmtx >= PE_SYNC_HANDLE_BASE,
+              "C4 CreateMutexA returns a handle");
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hmtx;
+        r->rdx = 0;
+        check(pe_win32_dispatch(3, r) == 0,
+              "C4 own mutex wait succeeds (recursion)");
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = (uint64_t)hmtx;
+        check(pe_win32_dispatch(9, r) == 1,
+              "C4 ReleaseMutex once");
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = (uint64_t)hmtx;
+        check(pe_win32_dispatch(9, r) == 1,
+              "C4 ReleaseMutex twice (recursion)");
+        r = frame_regs(frame, 0x1000 + 9);
+        r->rcx = (uint64_t)hmtx;
+        check(pe_win32_dispatch(9, r) == 0,
+              "C4 ReleaseMutex by non-owner fails");
+        r = frame_regs(frame, 0x1000 + 25);
+        check(pe_win32_dispatch(25, r) == 288,
+              "C4 ReleaseMutex error is 288");
+        strcpy((char *)arena + 46300, "evname");
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rdx = 1;
+        r->r8 = 0;
+        r->r9 = (uint64_t)(uintptr_t)(arena + 46300);
+        check(pe_win32_dispatch(5, r) == 0,
+              "C4 named event visibly refused");
+        r = frame_regs(frame, 0x1000 + 25);
+        check(pe_win32_dispatch(25, r) == 87,
+              "C4 named event error is 87");
+
+        /* -- シナリオ 7: _beginthreadex の往復 -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        sargs[5] = 0;
+        sargs[6] = (uint64_t)(uintptr_t)(arena + 46200);
+        *(uint32_t *)(arena + 46200) = 0;
+        r = frame_regs(frame, 0x1000 + 19);
+        r->rcx = 0;
+        r->rdx = 0;
+        r->r8 = 0x3333;
+        r->r9 = 0x4444;
+        int64_t hb = pe_win32_dispatch(19, r);
+        check(hb >= PE_SYNC_HANDLE_BASE,
+              "C4 _beginthreadex returns a handle");
+        check(*(uint32_t *)(arena + 46200) == 2,
+              "C4 _beginthreadex writes the tid");
+        r = frame_regs(frame, 0x1000 + 3);
+        r->rcx = (uint64_t)hb;
+        r->rdx = 0xFFFFFFFFu;
+        pe_win32_dispatch(3, r);
+        C4_YIELD(0x4444);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_START &&
+                  pk.start_fn == 0x3333 &&
+                  pk.start_arg == 0x4444,
+              "C4 _beginthreadex thread starts");
+        r = frame_regs(frame, 0x1000 + 20);
+        r->rcx = 9;
+        pe_win32_dispatch(20, r);
+        check(pe_thread_pending() == PE_THR_EXITED,
+              "C4 _endthreadex exits the thread");
+        C4_YIELD(0);
+        check(pe_thread_pick(&pk) == PE_THR_PICK_RESUME &&
+                  pk.slot == 0,
+              "C4 main resumes after _endthreadex");
+        r = frame_regs(frame, 0x1000 + 2);
+        r->rcx = (uint64_t)hb;
+        r->rdx = ECP;
+        check(pe_win32_dispatch(2, r) == 1 &&
+                  *(uint32_t *)(uintptr_t)ECP == 9,
+              "C4 _endthreadex code is 9");
+
+        /* -- シナリオ 8: 停止/再開と複数待ち -- */
+        pe_set_context(&tinfo, &pio4, &timg);
+        compat_reset_state();
+        sargs[5] = 4; /* CREATE_SUSPENDED */
+        sargs[6] = 0;
+        r = frame_regs(frame, 0x1000 + 0);
+        r->r8 = 0x1111;
+        r->r9 = 0;
+        int64_t h8 = pe_win32_dispatch(0, r);
+        check(h8 >= PE_SYNC_HANDLE_BASE,
+              "C4 suspended thread created");
+        r = frame_regs(frame, 0x1000 + 23);
+        r->rcx = (uint64_t)h8;
+        check(pe_win32_dispatch(23, r) == 1,
+              "C4 ResumeThread reports previous count 1");
+        r = frame_regs(frame, 0x1000 + 22);
+        r->rcx = (uint64_t)h8;
+        check(pe_win32_dispatch(22, r) == 0,
+              "C4 SuspendThread reports previous count 0");
+        r = frame_regs(frame, 0x1000 + 23);
+        r->rcx = (uint64_t)h8;
+        check(pe_win32_dispatch(23, r) == 1,
+              "C4 ResumeThread again reports 1");
+        /* 複数待ち: 片方だけ立ったイベント集合 */
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rdx = 1;
+        r->r8 = 0;
+        r->r9 = 0;
+        int64_t ev1 = pe_win32_dispatch(5, r);
+        r = frame_regs(frame, 0x1000 + 5);
+        r->rdx = 1;
+        r->r8 = 1; /* 最初からシグナル */
+        r->r9 = 0;
+        int64_t ev2 = pe_win32_dispatch(5, r);
+        *(uint64_t *)(uintptr_t)HARR = (uint64_t)ev1;
+        *(uint64_t *)(uintptr_t)(HARR + 8) = (uint64_t)ev2;
+        r = frame_regs(frame, 0x1000 + 4);
+        r->rcx = 2;
+        r->rdx = HARR;
+        r->r8 = 0; /* wait-any */
+        r->r9 = 0;
+        check(pe_win32_dispatch(4, r) == 1,
+              "C4 wait-any returns index 1");
+        r = frame_regs(frame, 0x1000 + 4);
+        r->rcx = 2;
+        r->rdx = HARR;
+        r->r8 = 1; /* wait-all */
+        r->r9 = 0;
+        check(pe_win32_dispatch(4, r) == 0x102,
+              "C4 wait-all times out at 0");
+#undef C4_YIELD
+    }
+
+    /* ---- 段階 C5: 実ファイル DLL と SEH ---- */
+    {
+        static uint8_t c5pe[0x1200];
+        size_t c5len = build_pe_c5(c5pe, 0);
+        pe_info c5info;
+        check(pe_parse(c5pe, c5len, &c5info) == 0,
+              "C5 synthetic PE parses");
+        check(c5info.export_rva == 0x2000 &&
+                  c5info.pdata_rva == 0x2200 &&
+                  c5info.pdata_size == 24 &&
+                  !c5info.is_dll,
+              "C5 parse reads export/pdata dirs");
+        static uint8_t c5dll[0x1200];
+        size_t c5dlen = build_pe_c5(c5dll, 1);
+        pe_info c5dinfo;
+        check(pe_parse(c5dll, c5dlen, &c5dinfo) == 0 &&
+                  c5dinfo.is_dll,
+              "C5 parse reads DLL flag");
+        /* エクスポート解決 */
+        uint32_t erva = 0;
+        check(pe_export_find(&c5info, c5pe, c5len, "alpha",
+                             0, &erva) == 0 &&
+                  erva == 0x1100,
+              "C5 export by name alpha");
+        check(pe_export_find(&c5info, c5pe, c5len, "beta",
+                             0, &erva) == 0 &&
+                  erva == 0x1200,
+              "C5 export by name beta");
+        check(pe_export_find(&c5info, c5pe, c5len, "gamma",
+                             0, &erva) == -1,
+              "C5 export missing name");
+        check(pe_export_find(&c5info, c5pe, c5len, NULL, 3,
+                             &erva) == -2,
+              "C5 export forwarder rejected");
+        check(pe_export_find(&c5info, c5pe, c5len, NULL, 1,
+                             &erva) == 0 &&
+                  erva == 0x1100,
+              "C5 export by ordinal");
+        /* DLL 名の検証 */
+        check(pe_dll_name_ok("plug.dll") == 0,
+              "C5 dll name plain ok");
+        check(pe_dll_name_ok("..\\plug.dll") != 0 &&
+                  pe_dll_name_ok("sub/plug.dll") != 0 &&
+                  pe_dll_name_ok("..") != 0 &&
+                  pe_dll_name_ok("") != 0 &&
+                  pe_dll_name_ok("a..b.dll") != 0,
+              "C5 dll name traversal rejected");
+        /* モジュール登録簿 */
+        pe_io c5io;
+        memset(&c5io, 0, sizeof(c5io));
+        c5io.io = &g_io;
+        c5io.seh_arena_va =
+            (uint64_t)(uintptr_t)arena + 0x9000;
+        c5io.image_name = "c5test.exe";
+        compat_image c5img;
+        memset(&c5img, 0, sizeof(c5img));
+        c5img.seg_count = 1;
+        c5img.seg_base[0] = arena;
+        c5img.seg_vaddr[0] = (uint64_t)(uintptr_t)arena;
+        c5img.seg_memsz[0] = sizeof(arena);
+        c5img.base = (uint64_t)(uintptr_t)arena;
+        c5img.brk_base = arena + 16384;
+        c5img.brk_cur = (uint64_t)(uintptr_t)c5img.brk_base;
+        c5img.brk_size = PE_HEAP_SIZE;
+        compat_set_ranges(&c5img, arena + 32768, 4096);
+        pe_info c5run = c5info;
+        c5run.image_base = (uint64_t)(uintptr_t)arena;
+        pe_set_context(&c5run, &c5io, &c5img);
+        pe_module_desc c5desc;
+        memset(&c5desc, 0, sizeof(c5desc));
+        c5desc.entry_rva = c5info.entry_rva;
+        c5desc.size_of_image = c5info.size_of_image;
+        c5desc.export_rva = c5info.export_rva;
+        c5desc.export_size = c5info.export_size;
+        c5desc.pdata_rva = c5info.pdata_rva;
+        c5desc.pdata_size = c5info.pdata_size;
+        check(pe_module_add_exe("c5test.exe",
+                                (uint64_t)(uintptr_t)arena,
+                                c5pe, c5len, &c5desc) == 0,
+              "C5 registry add exe");
+        pe_module_desc c5ddesc = c5desc;
+        c5ddesc.tls_present = 1;
+        int c5slot = -1;
+        check(pe_module_add_dll(
+                  "plug.dll",
+                  (uint64_t)(uintptr_t)arena + 0x100000,
+                  c5dll, c5dlen, &c5ddesc, &c5slot) == 1 &&
+                  c5slot == 1,
+              "C5 registry add dll with tls slot");
+        check(pe_module_by_name("PLUG.DLL") != NULL &&
+                  pe_module_by_name("plug.dll")->base ==
+                      (uint64_t)(uintptr_t)arena + 0x100000,
+              "C5 registry by name case-insensitive");
+        check(pe_module_by_base(
+                  (uint64_t)(uintptr_t)arena) != NULL,
+              "C5 registry by base");
+        uint64_t eva = 0;
+        check(pe_module_export_va(0, "beta", 0, &eva) == 0 &&
+                  eva ==
+                      (uint64_t)(uintptr_t)arena + 0x1200,
+              "C5 registry export va");
+        /* ホストインポートの intern */
+        int ii1 = pe_host_import_intern("KERNEL32.dll",
+                                        "Sleep");
+        int ii2 = pe_host_import_intern("kernel32.DLL",
+                                        "Sleep");
+        int ii3 = pe_host_import_intern("KERNEL32.dll",
+                                        "ExitProcess");
+        check(ii1 >= 0 && ii1 == ii2 && ii3 == ii1 + 1,
+              "C5 host import intern dedups");
+        /* SEH 配送: ハンドラが継続探索 → 未処理で終了、
+         * 処理継続 → 起点文脈で再開。 */
+        uint64_t base = (uint64_t)(uintptr_t)arena;
+        uint64_t rsp0 = base + 0x8000;
+        *(uint64_t *)(uintptr_t)rsp0 =
+            0x1122334455667788ULL; /* saved rbx */
+        *(uint64_t *)(uintptr_t)(rsp0 + 0x28) =
+            base + 0x1150; /* return into B */
+        *(uint64_t *)(uintptr_t)(rsp0 + 0x30) = 0;
+        pe_seh_fault c5f;
+        memset(&c5f, 0, sizeof(c5f));
+        c5f.regs[15] = base + 0x1010; /* RIP in A */
+        c5f.regs[16] = 0x43;
+        c5f.regs[17] = 0x202;
+        c5f.regs[18] = rsp0;
+        c5f.regs[19] = 0x3B;
+        c5f.regs[3] = 0x9999; /* rbx before */
+        c5f.vector = 14;
+        c5f.error_code = 0;
+        c5f.cr2 = 0;
+        check(pe_seh_fault_begin(&c5f) == 0,
+              "C5 seh fault begins");
+        check(pe_gui_pending() == PE_GUI_Y_EXNCALL,
+              "C5 seh first call pending");
+        uint64_t efn = 0, eargs[4] = {0, 0, 0, 0};
+        int ehf = -1, eao = -1;
+        pe_exn_call(&efn, eargs, &ehf, &eao);
+        check(efn == base + 0x1800 && ehf == 0 && eao == 0,
+              "C5 seh handler call target");
+        check(eargs[1] == rsp0,
+              "C5 seh establisher is fault rsp");
+        /* EXCEPTION_RECORD のコードが 0xC0000005 */
+        uint32_t ecode = 0;
+        memcpy(&ecode, arena + 0x9000, 4);
+        check(ecode == 0xC0000005, "C5 seh record code");
+        uint64_t frame[24];
+        compat_regs *cr = frame_regs(frame, 30);
+        cr->r10 = 1; /* ExceptionContinueSearch */
+        pe_wndproc_returned(cr);
+        check(pe_gui_pending() == PE_GUI_Y_SEHKILL,
+              "C5 seh unhandled after search exhausted");
+        pe_gui_clear_pending();
+        /* 2 回目: 処理継続なら起点で再開する。 */
+        check(pe_seh_fault_begin(&c5f) == 0,
+              "C5 seh fault begins again");
+        cr = frame_regs(frame, 30);
+        cr->r10 = 0; /* ExceptionContinueExecution */
+        pe_wndproc_returned(cr);
+        check(pe_gui_pending() == PE_GUI_Y_SEHRESUME,
+              "C5 seh resume after continue");
+        uint64_t rf[20];
+        pe_seh_resume_frame(rf);
+        check(rf[15] == base + 0x1010 && rf[18] == rsp0,
+              "C5 seh resume frame is origin");
+        pe_gui_clear_pending();
+    }
 
     pe_clear_context();
     compat_clear_ranges();
