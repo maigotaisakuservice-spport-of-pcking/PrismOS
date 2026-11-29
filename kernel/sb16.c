@@ -94,7 +94,13 @@ static int sb_init_once(void) {
     /* 音量を最大にする (ミキサの既定が絞られている場合に備える)。 */
     sb_mixer_write(0x22, 0xFF); /* マスター音量 */
     sb_mixer_write(0x04, 0xFF); /* 音声 (Voice) 音量 */
-    sb_dma_phys = pmm_alloc_pages(1);
+    /* DMA バッファは ISA DMA の届く範囲 (24 ビット =
+     * 16MB 未満) に置く。一般プールから取ると、確保順に
+     * よっては 16MB 以上になり、アドレスが切り捨てられて
+     * 無関係なページを再生してしまうため、低位専用の
+     * 割り当てを使う。取れなければデバイスなしとして
+     * 正直に失敗する。 */
+    sb_dma_phys = pmm_alloc_pages_below(1, 16ULL << 20);
     if (sb_dma_phys == 0) {
         return -1;
     }

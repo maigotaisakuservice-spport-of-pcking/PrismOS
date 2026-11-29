@@ -3005,6 +3005,7 @@ static int wifi_dlg_click(int x, int y);
 static void net_panel_close_on_start(void);
 static void draw_clockapp(void);
 static int sess_draw(desktop_mode m);
+static int sess_redraw_event(desktop_mode m);
 static void draw_recorder(void);
 static void draw_camera(void);
 static uint32_t lock_now_epoch(void);
@@ -21316,7 +21317,9 @@ static void draw_window(void) {
     } else if (desk_mode == DESK_SHEET) {
         draw_sheet();
     } else if (desk_mode == DESK_VIDEO) {
-        draw_video();
+        if (!sess_draw(DESK_VIDEO)) {
+            draw_video();
+        }
     } else if (desk_mode == DESK_INSTALLER) {
         draw_installer();
     } else if (desk_mode == DESK_MAIL) {
@@ -21346,9 +21349,13 @@ static void draw_window(void) {
             draw_clockapp();
         }
     } else if (desk_mode == DESK_RECORDER) {
-        draw_recorder();
+        if (!sess_draw(DESK_RECORDER)) {
+            draw_recorder();
+        }
     } else if (desk_mode == DESK_CAMERA) {
-        draw_camera();
+        if (!sess_draw(DESK_CAMERA)) {
+            draw_camera();
+        }
     } else {
         draw_settings();
     }
@@ -23225,8 +23232,30 @@ static void cam_poll(void) {
     int n = uvc_poll_frame(cam_frame, sizeof(cam_frame));
     if (n > 0) {
         cam_have_frame = 1;
+        /* 分離版は新しいフレームで描き直す必要がある。 */
+        (void)sess_redraw_event(DESK_CAMERA);
         desktop_redraw();
     }
+}
+
+/* YUY2 の 1 画素を 0xRRGGBB へ変換する (撮影保存と
+ * プレビュー描画と分離版のフレーム描画で共用)。 */
+static uint32_t cam_pixel_rgb(const uvc_format_frame *f,
+                              uint32_t sx, uint32_t sy) {
+    uint32_t pair = ((sy * f->width + sx) / 2) * 4;
+    int yv = cam_frame[pair + (sx & 1) * 2];
+    int u = cam_frame[pair + 1];
+    int v = cam_frame[pair + 3];
+    int r = yv + ((359 * (v - 128)) >> 8);
+    int g = yv - ((88 * (u - 128) + 183 * (v - 128)) >> 8);
+    int b = yv + ((454 * (u - 128)) >> 8);
+    if (r < 0) r = 0;
+    if (r > 255) r = 255;
+    if (g < 0) g = 0;
+    if (g > 255) g = 255;
+    if (b < 0) b = 0;
+    if (b > 255) b = 255;
+    return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
 }
 
 static void cam_capture(void) {
@@ -23264,23 +23293,11 @@ static void cam_capture(void) {
     for (uint32_t y = 0; y < h; y++) {
         uint32_t sy = h - 1 - y; /* BMP は下から上 */
         for (uint32_t x = 0; x < w; x++) {
-            uint32_t pair = ((sy * f->width + x) / 2) * 4;
-            int yv = cam_frame[pair + (x & 1) * 2];
-            int u = cam_frame[pair + 1];
-            int v = cam_frame[pair + 3];
-            int r = yv + ((359 * (v - 128)) >> 8);
-            int g = yv - ((88 * (u - 128) + 183 * (v - 128)) >> 8);
-            int b = yv + ((454 * (u - 128)) >> 8);
-            if (r < 0) r = 0;
-            if (r > 255) r = 255;
-            if (g < 0) g = 0;
-            if (g > 255) g = 255;
-            if (b < 0) b = 0;
-            if (b > 255) b = 255;
+            uint32_t pxv = cam_pixel_rgb(f, x, sy);
             size_t o = 54 + (size_t)y * row + (size_t)x * 3;
-            cam_bmp[o] = (uint8_t)b;
-            cam_bmp[o + 1] = (uint8_t)g;
-            cam_bmp[o + 2] = (uint8_t)r;
+            cam_bmp[o] = (uint8_t)(pxv & 0xFF);
+            cam_bmp[o + 1] = (uint8_t)((pxv >> 8) & 0xFF);
+            cam_bmp[o + 2] = (uint8_t)((pxv >> 16) & 0xFF);
         }
     }
     /* cam1.bmp, cam2.bmp, ... の空き名へ保存する。 */
@@ -23402,22 +23419,8 @@ static void draw_camera(void) {
             uint32_t sy = (uint32_t)(dy * f->height / (ph - 2));
             for (uint64_t dx = 0; dx < pw - 2; dx++) {
                 uint32_t sx = (uint32_t)(dx * f->width / (pw - 2));
-                uint32_t pair = ((sy * f->width + sx) / 2) * 4;
-                int yv = cam_frame[pair + (sx & 1) * 2];
-                int u = cam_frame[pair + 1];
-                int v = cam_frame[pair + 3];
-                int r = yv + ((359 * (v - 128)) >> 8);
-                int g = yv - ((88 * (u - 128) + 183 * (v - 128)) >> 8);
-                int b = yv + ((454 * (u - 128)) >> 8);
-                if (r < 0) r = 0;
-                if (r > 255) r = 255;
-                if (g < 0) g = 0;
-                if (g > 255) g = 255;
-                if (b < 0) b = 0;
-                if (b > 255) b = 255;
                 fb_put_pixel(px + 1 + dx, py + 1 + dy,
-                             rgb((uint32_t)r << 16 |
-                                 (uint32_t)g << 8 | (uint32_t)b));
+                             rgb(cam_pixel_rgb(f, sx, sy)));
             }
         }
     } else {
@@ -23540,13 +23543,20 @@ static int rec_list(int *out, int max) {
     return count;
 }
 
-static void rec_do_record(void) {
+/* 録音の本体。戻り値: 0 = 保存した、1 = デバイスなし、
+ * 2 = 採取失敗、3 = 保存失敗。保存できたらファイル名を
+ * saved_name へ写す (分離版が結果を受け取るため)。
+ * 内蔵版の rec_do_record はこれをそのまま使う。 */
+static int rec_record_run(char *saved_name, size_t saved_cap) {
+    if (saved_name != NULL && saved_cap > 0) {
+        saved_name[0] = '\0';
+    }
     if (!hda_capture_supported()) {
         rec_set_status("No recording device found.",
                        "録音デバイスがありません");
         serial_write_line("recorder: no device");
         desktop_redraw();
-        return;
+        return 1;
     }
     rec_recording = 1;
     rec_set_status("Recording...", "録音中...");
@@ -23565,7 +23575,7 @@ static void rec_do_record(void) {
                        "この環境では音声を採取できませんでした");
         serial_write_line("recorder: capture failed");
         desktop_redraw();
-        return;
+        return 2;
     }
     const uint8_t *s = (const uint8_t *)pcm;
     for (uint32_t i = 0; i < bytes; i++) {
@@ -23598,22 +23608,33 @@ static void rec_do_record(void) {
         rec_set_status("Could not save the recording.",
                        "録音を保存できませんでした");
         desktop_redraw();
-        return;
+        return 3;
+    }
+    if (saved_name != NULL) {
+        size_t p = 0;
+        while (name[p] != '\0' && p + 1 < saved_cap) {
+            saved_name[p] = name[p];
+            p++;
+        }
+        if (saved_cap > 0) {
+            saved_name[p] = '\0';
+        }
     }
     rec_set_status("Saved.", "保存しました");
     serial_write("recorder: saved ");
     serial_write_line(name);
     desktop_notify(L("Recording saved", "録音を保存しました"));
     desktop_redraw();
+    return 0;
 }
 
-static void rec_do_play(void) {
-    int list[PRISM_VFS_MAX_FILES];
-    int count = rec_list(list, PRISM_VFS_MAX_FILES);
-    if (count == 0 || rec_sel < 0 || rec_sel >= count) {
-        return;
-    }
-    const char *name = vfs_file_name(list[rec_sel]);
+static void rec_do_record(void) {
+    (void)rec_record_run(NULL, 0);
+}
+
+/* 名前を指定して再生する本体 (内蔵版は選択中の一覧項目、
+ * 分離版はゲストが選んだ名前で呼ぶ)。 */
+static void rec_play_named(const char *name) {
     size_t len = 0;
     const char *data = vfs_read_ptr(name, &len);
     if (data == NULL || len < 44) {
@@ -23698,6 +23719,15 @@ static void rec_do_play(void) {
         rec_playing = 1;
         serial_write_line("recorder: playing");
     }
+}
+
+static void rec_do_play(void) {
+    int list[PRISM_VFS_MAX_FILES];
+    int count = rec_list(list, PRISM_VFS_MAX_FILES);
+    if (count == 0 || rec_sel < 0 || rec_sel >= count) {
+        return;
+    }
+    rec_play_named(vfs_file_name(list[rec_sel]));
 }
 
 static void rec_poll(void) {
@@ -26437,8 +26467,9 @@ static void desk_contain_fault(const char *where) {
 
 /* ---- 分離アプリ (GUI セッション) の橋渡し ----
  * 時計・カレンダー・ペイント・連絡先・写真・音楽・通知
- * 履歴は、自分のアドレス空間で動くゲスト
- * (kernel/guisess.c、apps/) として実装されている。
+ * 履歴・レコーダー・カメラ・動画は、自分のアドレス空間
+ * で動くゲスト (kernel/guisess.c、apps/) として実装
+ * されている。
  * ここはシェル側の窓・入力・テーマ・アラーム・音声・
  * 通知履歴との接続だけを持つ。セッションが開始できない
  * ときは内蔵実装にフォールバックする (その旨は
@@ -26459,6 +26490,12 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-music.elf";
     case DESK_NOTIF:
         return "app-notif.elf";
+    case DESK_RECORDER:
+        return "app-recorder.elf";
+    case DESK_CAMERA:
+        return "app-camera.elf";
+    case DESK_VIDEO:
+        return "app-video.elf";
     default:
         return NULL;
     }
@@ -26643,6 +26680,250 @@ static int sess_notif_io(compat_gui_notif *n) {
     return 0;
 }
 
+/* レコーダーアプリ用: デバイスと採取・変換バッファと
+ * 再生状態と状態欄はシェル側にあり、ゲストは操作と
+ * 取得だけをする (音楽の委譲と同じ形)。操作のたびに
+ * 最新の状態を返す。録音時間はゲストが保持する値を
+ * 毎回受け取り、シェル側の rec_secs と同期する。 */
+static void sess_recorder_fill(compat_gui_recorder *a) {
+    a->has_device = hda_capture_supported() ? 1u : 0u;
+    a->playing = rec_playing ? 1u : 0u;
+    a->secs = (uint32_t)rec_secs;
+    size_t p = 0;
+    while (rec_status[p] != '\0' && p + 1 < sizeof(a->status)) {
+        a->status[p] = rec_status[p];
+        p++;
+    }
+    a->status[p] = '\0';
+}
+
+static int sess_recorder_io(compat_gui_recorder *a) {
+    if (a->secs >= 1 && a->secs <= 3) {
+        rec_secs = (int)a->secs;
+    }
+    a->result = (uint32_t)-1;
+    a->name[sizeof(a->name) - 1] = '\0';
+    switch (a->op) {
+    case COMPAT_GUI_RECORDER_RECORD: {
+        char saved[64];
+        int rc = rec_record_run(saved, sizeof(saved));
+        a->result = (uint32_t)rc;
+        if (rc == 0) {
+            size_t p = 0;
+            while (saved[p] != '\0' && p + 1 < sizeof(a->name)) {
+                a->name[p] = saved[p];
+                p++;
+            }
+            a->name[p] = '\0';
+        }
+        break;
+    }
+    case COMPAT_GUI_RECORDER_PLAY:
+        if (rec_is_name(a->name)) {
+            rec_play_named(a->name);
+        }
+        break;
+    case COMPAT_GUI_RECORDER_STOP:
+        if (rec_playing) {
+            sb16_stop();
+            rec_playing = 0;
+            serial_write_line("recorder: stopped");
+        }
+        break;
+    case COMPAT_GUI_RECORDER_DELETE:
+        if (rec_is_name(a->name) && vfs_delete(a->name) == 0) {
+            serial_write_line("recorder: deleted");
+            rec_set_status("Deleted.", "削除しました");
+        }
+        break;
+    default:
+        break; /* GET_STATE: 状態を詰めるだけ */
+    }
+    sess_recorder_fill(a);
+    return 0;
+}
+
+/* カメラアプリ用: デバイスとフレームバッファと配信状態
+ * と状態欄はシェル側にあり、ゲストは操作と取得と
+ * フレーム描画の指示だけをする。フレーム描画の呼び出し
+ * 中は描画先がサーフェスへ差し替わっているので、座標は
+ * 内容相対でよい。 */
+static void sess_camera_fill(compat_gui_camera *a) {
+    const uvc_format_frame *f = uvc_format_at(cam_fmt_idx);
+    int n = uvc_format_count();
+    a->present = uvc_present() ? 1u : 0u;
+    a->streaming = cam_streaming ? 1u : 0u;
+    a->have_frame = cam_have_frame ? 1u : 0u;
+    a->fmt_count = (uint32_t)(n > 0 ? n : 0);
+    a->fmt_idx = (uint32_t)cam_fmt_idx;
+    a->fmt_w = f != NULL ? f->width : 0;
+    a->fmt_h = f != NULL ? f->height : 0;
+    a->fmt_mjpeg = f != NULL && f->is_mjpeg ? 1u : 0u;
+    size_t p = 0;
+    while (cam_status[p] != '\0' && p + 1 < sizeof(a->status)) {
+        a->status[p] = cam_status[p];
+        p++;
+    }
+    a->status[p] = '\0';
+}
+
+static int sess_camera_io(compat_gui_camera *a) {
+    a->frame_drawn = 0;
+    switch (a->op) {
+    case COMPAT_GUI_CAMERA_START:
+        cam_start_stream();
+        break;
+    case COMPAT_GUI_CAMERA_STOP:
+        cam_stop_stream();
+        break;
+    case COMPAT_GUI_CAMERA_SET_FORMAT: {
+        /* 内蔵版の左右キーと同じ: 配信を止めて形式を
+         * 巡回させ、フレームを無効にする。 */
+        int n = uvc_format_count();
+        if (n > 0) {
+            cam_stop_stream();
+            cam_fmt_idx =
+                (cam_fmt_idx + (a->delta > 0 ? 1 : n - 1)) % n;
+            cam_have_frame = 0;
+        }
+        break;
+    }
+    case COMPAT_GUI_CAMERA_CAPTURE:
+        cam_capture();
+        break;
+    case COMPAT_GUI_CAMERA_DRAW_FRAME: {
+        const uvc_format_frame *f = uvc_format_at(cam_fmt_idx);
+        if (cam_have_frame && f != NULL && !f->is_mjpeg &&
+            f->width > 0 && f->height > 0 && a->dw > 0 &&
+            a->dh > 0) {
+            for (uint32_t dy = 0; dy < a->dh; dy++) {
+                uint32_t sy = dy * f->height / a->dh;
+                for (uint32_t dx = 0; dx < a->dw; dx++) {
+                    uint32_t sx = dx * f->width / a->dw;
+                    fb_put_pixel((uint64_t)a->dx + dx,
+                                 (uint64_t)a->dy + dy,
+                                 rgb(cam_pixel_rgb(f, sx, sy)));
+                }
+            }
+            a->frame_drawn = 1;
+        }
+        break;
+    }
+    default:
+        break; /* GET_STATE: 状態を詰めるだけ */
+    }
+    sess_camera_fill(a);
+    return 0;
+}
+
+/* 動画アプリ用: フレーム列とデコードバッファと再生位置・
+ * 再生状態はシェル側にあり、ゲストは操作と取得と
+ * フレーム描画の指示だけをする。フレーム描画の呼び出し
+ * 中は描画先がサーフェスへ差し替わっているので、座標は
+ * 内容相対でよい。PV1 のデコードは video_load_frame が
+ * 行う (デコード済みフレームの再利用もそちらが持つ)。
+ * BMP 列のフレームはゲストが画像描画 (33) で描く。 */
+static void sess_video_fill(compat_gui_video *a) {
+    a->frame_count =
+        (uint32_t)(video_frame_count > 0 ? video_frame_count : 0);
+    a->frame = (uint32_t)(video_player_state.frame > 0
+                              ? video_player_state.frame
+                              : 0);
+    a->playing = video_player_state.playing ? 1u : 0u;
+    a->is_pv1 = video_is_pv1 ? 1u : 0u;
+    a->volume = (uint32_t)desk_settings.volume;
+    a->name[0] = '\0';
+    if (video_frame_count > 0 && video_player_state.frame >= 0 &&
+        video_player_state.frame < video_frame_count) {
+        const char *nm =
+            vfs_file_name(video_frames[video_player_state.frame]);
+        if (nm != NULL) {
+            size_t p = 0;
+            while (nm[p] != '\0' && p + 1 < sizeof(a->name)) {
+                a->name[p] = nm[p];
+                p++;
+            }
+            a->name[p] = '\0';
+        }
+    }
+}
+
+static int sess_video_io(compat_gui_video *a) {
+    a->decode_ok = 0;
+    a->loaded = 0;
+    a->img_w = 0;
+    a->img_h = 0;
+    switch (a->op) {
+    case COMPAT_GUI_VIDEO_PLAY_PAUSE:
+        /* 内蔵版の Space キーと同じ。 */
+        if (video_frame_count > 0) {
+            video_player_state.playing =
+                !video_player_state.playing;
+            if (video_player_state.playing) {
+                video_arm_next_tick();
+                serial_write_line("video: play");
+            } else {
+                serial_write_line("video: pause");
+            }
+            if (video_player_state.playing &&
+                video_play_frame_audio()) {
+                video_next_tick = (int64_t)tick_counter;
+            }
+        }
+        break;
+    case COMPAT_GUI_VIDEO_SEEK_REL:
+        video_seek(&video_player_state, a->delta);
+        video_arm_next_tick();
+        break;
+    case COMPAT_GUI_VIDEO_SEEK_TO:
+        if (video_frame_count > 0) {
+            int f = (int)a->frame;
+            if (f < 0) {
+                f = 0;
+            }
+            if (f >= video_frame_count) {
+                f = video_frame_count - 1;
+            }
+            video_player_state.frame = f;
+            video_arm_next_tick();
+        }
+        break;
+    case COMPAT_GUI_VIDEO_RESTART:
+        video_player_state.frame = 0;
+        video_arm_next_tick();
+        break;
+    case COMPAT_GUI_VIDEO_VOLUME:
+        volume_adjust(a->delta);
+        break;
+    case COMPAT_GUI_VIDEO_DRAW_FRAME:
+        /* img_w/img_h はデコード済み寸法 (失敗時は前回
+         * の値のまま) を返し、loaded が今回の成否を示す。
+         * dw/dh が 0 のときは寸法だけの問い合わせ。 */
+        if (video_is_pv1 && video_frame_count > 0) {
+            if (video_load_frame(video_player_state.frame) ==
+                0) {
+                a->loaded = 1;
+                if (a->dw > 0 && a->dh > 0 && video_pv1_w > 0 &&
+                    video_pv1_h > 0) {
+                    fb_draw_image_rgb565(
+                        (uint64_t)a->dx, (uint64_t)a->dy,
+                        (uint64_t)a->dw, (uint64_t)a->dh,
+                        video_pixels, (int)video_pv1_w,
+                        (int)video_pv1_h);
+                    a->decode_ok = 1;
+                }
+            }
+            a->img_w = video_pv1_w;
+            a->img_h = video_pv1_h;
+        }
+        break;
+    default:
+        break; /* GET_STATE: 状態を詰めるだけ */
+    }
+    sess_video_fill(a);
+    return 0;
+}
+
 /* 分離アプリが落ちたときの封じ込め: セッションは guisess
  * 側で破棄済み。アプリだけを閉じてターミナルへ戻る。 */
 static void sess_contain_crash(desktop_mode m) {
@@ -26677,6 +26958,19 @@ static int sess_deliver(desktop_mode m, const compat_gui_event *ev) {
         return 0;
     }
     return rc == GUISESS_YIELDED;
+}
+
+/* 再描画イベントだけを届ける (シェル側の都合で画面を
+ * 描き直させたいとき: 動画のフレーム進行、カメラの
+ * 新フレーム到着)。1 = 届けた (セッション生存)。 */
+static int sess_redraw_event(desktop_mode m) {
+    if (!sess_isolated(m) || !guisess_alive((int)m)) {
+        return 0;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_REDRAW;
+    return sess_deliver(m, &ev);
 }
 
 /* セッションを用意する。戻り値: 2 = 新規に開始した
@@ -26956,25 +27250,37 @@ void desktop_tick(void) {
         }
     }
     /* Video playback: calibrate the loop rate from the RTC's
-     * second changes, then advance the frame at 4 fps. */
-    if ((tick_counter & 0x3FF) == 0 && desk_mode == DESK_VIDEO) {
-        prism_rtc_time vt;
-        if (rtc_read(&vt) == 0 && vt.second != video_last_second) {
-            if (video_last_second >= 0) {
-                video_ticks_per_sec =
-                    (int64_t)(tick_counter - video_tick_at_last_second);
-                video_calibrated = 1;
-                if (video_player_state.playing) {
-                    video_arm_next_tick();
+     * second changes, then advance the frame at 4 fps.
+     * 較正 (RTC 読み取り) は間引きの対象のままだが、進行
+     * チェック自体は毎回行う。以前は進行チェックも
+     * 1024 回に 1 回のゲートの中にあり、フレーム周期が
+     * ゲート間隔で量子化されて再生が不規則に遅れた
+     * (音声が終わってから次のゲートまで最大で 1 ゲート
+     * 分待たされた)。 */
+    if (desk_mode == DESK_VIDEO) {
+        if ((tick_counter & 0x3FF) == 0) {
+            prism_rtc_time vt;
+            if (rtc_read(&vt) == 0 &&
+                vt.second != video_last_second) {
+                if (video_last_second >= 0) {
+                    video_ticks_per_sec = (int64_t)(
+                        tick_counter - video_tick_at_last_second);
+                    video_calibrated = 1;
+                    if (video_player_state.playing) {
+                        video_arm_next_tick();
+                    }
                 }
+                video_last_second = vt.second;
+                video_tick_at_last_second = (int64_t)tick_counter;
             }
-            video_last_second = vt.second;
-            video_tick_at_last_second = (int64_t)tick_counter;
         }
         if (video_calibrated &&
             video_tick(&video_player_state, (int64_t)tick_counter,
                        &video_next_tick,
                        video_ticks_per_frame(video_ticks_per_sec))) {
+            /* 分離版はフレームが進むたびゲストに描き直させる
+             * (内蔵版はこの後の再描画で直接描く)。 */
+            (void)sess_redraw_event(DESK_VIDEO);
             desktop_redraw();
             if (video_play_frame_audio()) {
                 /* 音声がフレームの表示時間そのものなので、
@@ -27147,7 +27453,8 @@ void desktop_init(void) {
         static const guisess_hooks hooks = {
             sess_theme_fill, sess_alarm_io, sess_timer_watch_io,
             sess_draw_image_io, sess_wallpaper_io, sess_audio_io,
-            sess_notif_io};
+            sess_notif_io, sess_recorder_io, sess_camera_io,
+            sess_video_io};
         guisess_register_hooks(&hooks);
     }
     /* Parse the embedded wallpaper image once. */
@@ -28235,6 +28542,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_CAMERA) {
+        if (sess_click(DESK_CAMERA, x, y)) {
+            return;
+        }
         /* 開始/停止・撮影・形式切替ボタン (D3)。 */
         if (y >= cam_btn_y && y < cam_btn_y + (int)CELL_H + 10) {
             for (int i = 0; i < 3; i++) {
@@ -28259,6 +28569,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_RECORDER) {
+        if (sess_click(DESK_RECORDER, x, y)) {
+            return;
+        }
         /* 録音ボタン (D4)。 */
         int ry = (int)(text_y() + 3 * CELL_H);
         if (y >= ry && y < ry + (int)CELL_H + 10 &&
@@ -28368,6 +28681,9 @@ static void desktop_mouse_click(int x, int y) {
             serial_write_line("notify: history cleared");
             desktop_redraw();
         }
+        return;
+    }
+    if (desk_mode == DESK_VIDEO && sess_click(DESK_VIDEO, x, y)) {
         return;
     }
     if (desk_mode == DESK_VIDEO && video_frame_count > 0) {
@@ -31033,6 +31349,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_RECORDER) {
+        if (sess_key(DESK_RECORDER, c)) {
+            return 1;
+        }
         if (rec_handle_key(c)) {
             return 1;
         }
@@ -31043,6 +31362,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_CAMERA) {
+        if (sess_key(DESK_CAMERA, c)) {
+            return 1;
+        }
         if (cam_handle_key(c)) {
             return 1;
         }
@@ -32379,6 +32701,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_VIDEO) {
+        if (sess_key(DESK_VIDEO, c)) {
+            return 1;
+        }
         if (c == ' ') {
             if (video_frame_count <= 0) {
                 return 1;
