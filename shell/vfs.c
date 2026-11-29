@@ -18,6 +18,17 @@
 #include "sample_macho.h"
 #include "sample_pe.h"
 #include "sample_pe2.h"
+#include "sample_pe3.h"
+#include "sample_pe4.h"
+#include "sample_pe5.h"
+#include "sample_mingw.h"
+#include "sample_pe6.h"
+#include "sample_pe7.h"
+#include "sample_pe8.h"
+#include "sample_pe9.h"
+#include "sample_mingw_thread.h"
+#include "sample_c5.h"
+#include "sample_ucrtmingw.h"
 #include "sample_guipe.h"
 #include "sample_evilgui.h"
 #include "sample_gui2pe.h"
@@ -36,6 +47,11 @@
 #include "sample_gui10pe.h"
 #include "sample_gui11pe.h"
 #include "sample_evilgui8.h"
+#include "sample_gui12pe.h"
+#include "sample_evilgui9.h"
+#include "sample_gui13pe.h"
+#include "sample_evilgui10pe.h"
+#include "sample_gui14pe.h"
 #include "sample_evilgui3.h"
 #include "sample_driver.h"
 #include "sample_wav.h"
@@ -308,6 +324,26 @@ static const struct {
     { "hello-pe.exe", compat_guest_hello_pe, compat_guest_hello_pe_len },
     { "hello2-pe.exe", compat_guest_hello_pe2,
       compat_guest_hello_pe2_len },
+    { "hello3-pe.exe", compat_guest_hello_pe3,
+      compat_guest_hello_pe3_len },
+    { "crt-pe.exe", compat_guest_hello_pe4,
+      compat_guest_hello_pe4_len },
+    { "evilcrt-pe.exe", compat_guest_evilcrt_pe,
+      compat_guest_evilcrt_pe_len },
+    { "mingw-pe.exe", compat_guest_mingw_pe,
+      compat_guest_mingw_pe_len },
+    { "ucrt-pe.exe", compat_guest_ucrt_pe,
+      compat_guest_ucrt_pe_len },
+    { "evildyn-pe.exe", compat_guest_evildyn_pe,
+      compat_guest_evildyn_pe_len },
+    { "ucrt-mingw-pe.exe", compat_guest_ucrt_mingw_pe,
+      compat_guest_ucrt_mingw_pe_len },
+    { "thr-pe.exe", compat_guest_thr_pe,
+      compat_guest_thr_pe_len },
+    { "evildead-pe.exe", compat_guest_evildead_pe,
+      compat_guest_evildead_pe_len },
+    { "mingw-thread-pe.exe", compat_guest_mingw_thread_pe,
+      compat_guest_mingw_thread_pe_len },
     { "gui-pe.exe", compat_guest_gui_pe, compat_guest_gui_pe_len },
     { "evilgui-pe.exe", compat_guest_evilgui_pe,
       compat_guest_evilgui_pe_len },
@@ -337,6 +373,44 @@ static const struct {
       compat_guest_gui10_pe_len },
     { "gui11-pe.exe", compat_guest_gui11_pe,
       compat_guest_gui11_pe_len },
+    { "gui12-pe.exe", compat_guest_gui12_pe,
+      compat_guest_gui12_pe_len },
+    { "evilgui9-pe.exe", compat_guest_evilgui9_pe,
+      compat_guest_evilgui9_pe_len },
+    { "gui13-pe.exe", compat_guest_gui13_pe,
+      compat_guest_gui13_pe_len },
+    { "evilgui10-pe.exe", compat_guest_evilgui10_pe,
+      compat_guest_evilgui10_pe_len },
+    { "gui14-pe.exe", compat_guest_gui14_pe,
+      compat_guest_gui14_pe_len },
+    { "plug.dll", compat_guest_plug_dll,
+      compat_guest_plug_dll_len },
+    { "dllhost-pe.exe", compat_guest_dllhost_pe,
+      compat_guest_dllhost_pe_len },
+    { "dlldyn-pe.exe", compat_guest_dlldyn_pe,
+      compat_guest_dlldyn_pe_len },
+    { "seh-pe.exe", compat_guest_seh_pe,
+      compat_guest_seh_pe_len },
+    { "evilseh-pe.exe", compat_guest_evilseh_pe,
+      compat_guest_evilseh_pe_len },
+    { "baddll.dll", compat_guest_baddll_dll,
+      compat_guest_baddll_dll_len },
+    { "evildllhost-pe.exe", compat_guest_evildllhost_pe,
+      compat_guest_evildllhost_pe_len },
+    { "brokendll.dll", compat_guest_brokendll_dll,
+      compat_guest_brokendll_dll_len },
+    { "brokendllhost-pe.exe", compat_guest_brokendllhost_pe,
+      compat_guest_brokendllhost_pe_len },
+    { "wrapdll.dll", compat_guest_wrapdll_dll,
+      compat_guest_wrapdll_dll_len },
+    { "wrapdllhost-pe.exe", compat_guest_wrapdllhost_pe,
+      compat_guest_wrapdllhost_pe_len },
+    { "hugedll.dll", compat_guest_hugedll_dll,
+      compat_guest_hugedll_dll_len },
+    { "hugedllhost-pe.exe", compat_guest_hugedllhost_pe,
+      compat_guest_hugedllhost_pe_len },
+    { "cpp-pe.exe", compat_guest_cpp_pe,
+      compat_guest_cpp_pe_len },
     { "hello.macho", compat_guest_hello_macho,
       compat_guest_hello_macho_len },
     { "Hello.app/Contents/MacOS/Hello", compat_guest_hello_macho,
@@ -352,6 +426,10 @@ static const struct {
     { "app-photos.elf", app_guest_photos, app_guest_photos_len },
     { "app-music.elf", app_guest_music, app_guest_music_len },
     { "app-notif.elf", app_guest_notif, app_guest_notif_len },
+    { "app-recorder.elf", app_guest_recorder,
+      app_guest_recorder_len },
+    { "app-camera.elf", app_guest_camera, app_guest_camera_len },
+    { "app-video.elf", app_guest_video, app_guest_video_len },
     { "app-crash.elf", app_guest_crash, app_guest_crash_len },
 };
 

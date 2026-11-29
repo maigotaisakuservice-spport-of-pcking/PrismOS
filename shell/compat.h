@@ -116,12 +116,27 @@
                                  * -> 0 / -EINVAL */
 #define COMPAT_SYS_GUI_NOTIF 36 /* (ptr compat_gui_notif)
                                  * -> 0 / -EINVAL */
+/* 第 3 バッチの分離アプリ (レコーダー・カメラ・動画) 用の
+ * 追加呼び出し。どれもセッション文脈でのみ使える (フック
+ * が無ければ -ENOSYS)。デバイスと大きなバッファと再生・
+ * 録画・撮影の状態はシェル側に保持し、ゲストは操作と
+ * 状態取得と、自分のサーフェスへの描画指示だけを行う
+ * (音声 (35) と同じ考え方)。 */
+#define COMPAT_SYS_GUI_RECORDER 38 /* (ptr compat_gui_recorder)
+                                    * -> 0 / -EINVAL */
+#define COMPAT_SYS_GUI_CAMERA 39 /* (ptr compat_gui_camera)
+                                  * -> 0 / -EINVAL */
+#define COMPAT_SYS_GUI_VIDEO 40 /* (ptr compat_gui_video)
+                                 * -> 0 / -EINVAL */
 /* PE ゲストの WndProc 戻り (27H2 段階 3)。ランナーが
  * WndProc を呼ぶとき、戻り先スタブがこの番号を呼び、
  * WndProc の戻り値を r10 で渡す。振り分けは pe.c 側の
  * 状態機械が受け、ランナーへ yield する。PE の文脈が
  * 無ければ -ENOSYS。 */
 #define COMPAT_SYS_WNDPROC_RET 30
+/* スレッド開始ルーチンの戻り先スタブ (段階 C4)。
+ * (r10 = 終了コード) -> 0。pe_thread_returned が受ける。 */
+#define COMPAT_SYS_THREAD_RET 37
 
 /* yield の戻りコード: ゲストが GUI_WAIT で止まり、文脈が
  * gui_saved_frame に保存されたことをランナーへ伝える。 */
@@ -243,6 +258,99 @@ typedef struct {
     char time[8];   /* out: "HH:MM" (無ければ空) */
     char text[64];  /* out: 本文 */
 } compat_gui_notif;
+
+/* GUI_RECORDER の操作番号。 */
+#define COMPAT_GUI_RECORDER_GET_STATE 0 /* 状態だけを得る */
+#define COMPAT_GUI_RECORDER_RECORD 1 /* secs 秒録音して保存 */
+#define COMPAT_GUI_RECORDER_PLAY 2   /* name を再生 */
+#define COMPAT_GUI_RECORDER_STOP 3   /* 再生を止める */
+#define COMPAT_GUI_RECORDER_DELETE 4 /* name を削除 */
+
+/* GUI_RECORDER の受け渡し用。録音デバイスと採取・変換
+ * バッファと再生状態と状態欄の文はシェルが保持する
+ * (再生終了の検知もシェル側が続ける)。 */
+typedef struct {
+    uint32_t op;   /* in */
+    uint32_t secs; /* in: RECORD のとき (1..3) */
+    char name[64]; /* in: PLAY / DELETE、out: RECORD の保存名 */
+    uint32_t has_device; /* out: 録音デバイスがあるか */
+    uint32_t playing;    /* out: 再生中か */
+    int32_t result; /* out: RECORD の結果 (0 = 保存した、
+                     * 1 = デバイスなし、2 = 採取失敗、
+                     * 3 = 保存失敗。それ以外は -1) */
+    char status[96]; /* out: 状態欄の文 (シェル保持) */
+} compat_gui_recorder;
+
+/* GUI_CAMERA の操作番号。 */
+#define COMPAT_GUI_CAMERA_GET_STATE 0 /* 状態だけを得る */
+#define COMPAT_GUI_CAMERA_START 1     /* 配信開始 */
+#define COMPAT_GUI_CAMERA_STOP 2      /* 配信停止 */
+#define COMPAT_GUI_CAMERA_SET_FORMAT 3 /* delta 方向へ形式切替 */
+#define COMPAT_GUI_CAMERA_CAPTURE 4   /* 現在フレームを撮影 */
+#define COMPAT_GUI_CAMERA_DRAW_FRAME 5 /* 現在フレームを描く */
+
+/* GUI_CAMERA の受け渡し用。カメラデバイスとフレーム
+ * バッファと配信状態と状態欄の文はシェルが保持する。
+ * DRAW_FRAME はサーフェスの (dx, dy, dw, dh) へ現在の
+ * フレームを YUY2 から変換して拡縮描画し、描けたら
+ * frame_drawn が 1 になる (描画先の差し替えはセッション
+ * 側が行う。画像描画 (33) と同じ考え方)。 */
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t delta;  /* in: SET_FORMAT のとき */
+    int32_t dx;     /* in: DRAW_FRAME のとき */
+    int32_t dy;     /* in: DRAW_FRAME のとき */
+    uint32_t dw;    /* in: DRAW_FRAME のとき */
+    uint32_t dh;    /* in: DRAW_FRAME のとき */
+    uint32_t present;    /* out: カメラがあるか */
+    uint32_t streaming;  /* out: 配信中か */
+    uint32_t have_frame; /* out: フレームが届いているか */
+    uint32_t fmt_count;  /* out: 形式の総数 */
+    uint32_t fmt_idx;    /* out: 現在の形式 */
+    uint32_t fmt_w;      /* out: 現在の形式の幅 */
+    uint32_t fmt_h;      /* out: 現在の形式の高さ */
+    uint32_t fmt_mjpeg;  /* out: 現在の形式が MJPEG か */
+    uint32_t frame_drawn; /* out: DRAW_FRAME で描けたか */
+    char status[96];      /* out: 状態欄の文 (シェル保持) */
+} compat_gui_camera;
+
+/* GUI_VIDEO の操作番号。 */
+#define COMPAT_GUI_VIDEO_GET_STATE 0 /* 状態だけを得る */
+#define COMPAT_GUI_VIDEO_PLAY_PAUSE 1 /* 再生/一時停止 */
+#define COMPAT_GUI_VIDEO_SEEK_REL 2 /* delta フレーム前後 */
+#define COMPAT_GUI_VIDEO_SEEK_TO 3  /* frame へ移動 */
+#define COMPAT_GUI_VIDEO_RESTART 4  /* 先頭へ戻る */
+#define COMPAT_GUI_VIDEO_VOLUME 5   /* delta だけ音量変更 */
+#define COMPAT_GUI_VIDEO_DRAW_FRAME 6 /* 現在フレームを描く */
+
+/* GUI_VIDEO の受け渡し用。フレーム列とデコードバッファ
+ * と再生位置・再生状態とフレーム進行 (4 fps の刻みと
+ * フレーム音声) はシェルが保持する。DRAW_FRAME は PV1 の
+ * 現在フレームをデコードしてサーフェスの (dx, dy, dw, dh)
+ * へ描く。dw か dh が 0 のときは描かず、デコード後の
+ * 寸法だけを img_w/img_h に返す (画像描画 (33) と同じ
+ * 約束)。BMP 形式のフレーム列では DRAW_FRAME は何もせず
+ * decode_ok が 0 になるので、ゲストは画像描画 (33) で
+ * 描くこと。 */
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t delta;  /* in: SEEK_REL / VOLUME のとき */
+    uint32_t frame; /* in: SEEK_TO、out: 現在フレーム */
+    int32_t dx;     /* in: DRAW_FRAME のとき */
+    int32_t dy;     /* in: DRAW_FRAME のとき */
+    uint32_t dw;    /* in: DRAW_FRAME のとき */
+    uint32_t dh;    /* in: DRAW_FRAME のとき */
+    uint32_t frame_count; /* out: フレーム総数 */
+    uint32_t playing;     /* out: 再生中か */
+    uint32_t is_pv1;      /* out: PV1 形式か (0 = BMP 列) */
+    uint32_t volume;      /* out: 0..100 */
+    uint32_t img_w;       /* out: デコード済みフレームの幅 */
+    uint32_t img_h;       /* out: デコード済みフレームの高さ */
+    uint32_t loaded;      /* out: DRAW_FRAME で現在フレームを
+                           * デコードできたか */
+    uint32_t decode_ok;   /* out: DRAW_FRAME で描けたか */
+    char name[64];        /* out: 現在フレームのファイル名 */
+} compat_gui_video;
 
 /* GUI_THEME の結果。色は 0xRRGGBB。セル寸法と AA 本文
  * サイズはデスクトップの現在の設定に一致する。マウス位置
@@ -432,6 +540,16 @@ typedef struct {
     int (*audio)(compat_gui_audio *a);
     /* 通知履歴の読み取りと消去 (シェルが保持する)。 */
     int (*notif)(compat_gui_notif *n);
+    /* レコーダー (録音デバイスと再生状態はシェル保持)。 */
+    int (*recorder)(compat_gui_recorder *a);
+    /* カメラ (デバイスとフレームはシェル保持)。
+     * DRAW_FRAME の呼び出し中は描画先がサーフェスへ
+     * 差し替わっている。 */
+    int (*camera)(compat_gui_camera *a);
+    /* 動画 (フレーム列とデコードと再生状態はシェル保持)。
+     * DRAW_FRAME の呼び出し中は描画先がサーフェスへ
+     * 差し替わっている。 */
+    int (*video)(compat_gui_video *a);
 } compat_gui_io;
 
 /* 入出力のフック。 */
@@ -456,6 +574,9 @@ typedef struct {
     uint64_t base;  /* いちばん低いセグメントのアドレス */
     uint8_t *brk_base;
     uint64_t brk_cur;
+    /* brk 領域のバイト数。0 のときは COMPAT_BRK_SIZE と
+     * みなす (PE ゲストは段階 C1 で PE_HEAP_SIZE を渡す)。 */
+    uint64_t brk_size;
 } compat_image;
 
 int compat_load_image(const compat_elf_info *info, const uint8_t *data,

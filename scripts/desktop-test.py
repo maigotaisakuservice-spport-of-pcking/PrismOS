@@ -294,8 +294,12 @@ def main():
         time.sleep(0.5)
 
     def mouse_click():
+        # 短い押しは、負荷時にゲストのポーリング間隔へ
+        # 押下と解放の両方が収まってしまい、エッジ検出に
+        # 拾われないことがある (実測)。電源メニューの
+        # テストと同じく長めに押す。
         hmp("mouse_button 1")
-        time.sleep(0.5)
+        time.sleep(1.2)
         hmp("mouse_button 0")
         time.sleep(0.5)
 
@@ -336,7 +340,13 @@ def main():
         # cursor is visible again. Callers verify the effect
         # of the click itself.
         est = None
-        for _ in range(10):
+        # 負荷時はダンプで見えるカーソルが指令より 1 手
+        # 遅れて追随する (実測) ため、1 回の移動は PS/2 の
+        # 1 パケットに収まる ±120px 以下に抑え、到達後は
+        # ±1px の往復で残留モーションを流してから実位置を
+        # 確認する。到達条件 (±3px) は変えない。
+        settled = 0
+        for _ in range(24):
             _w, _h, raw = screendump("mouse-find.ppm")
             pos = find_cursor(raw, _w, _h)
             if pos is not None:
@@ -347,9 +357,15 @@ def main():
             dx = x - est[0]
             dy = y - est[1]
             if abs(dx) <= 3 and abs(dy) <= 3:
-                return
-            mx = max(-200, min(200, dx))
-            my = max(-200, min(200, dy))
+                if settled:
+                    return
+                settled = 1
+                mouse_move(1, 0)
+                mouse_move(-1, 0)
+                continue
+            settled = 0
+            mx = max(-120, min(120, dx))
+            my = max(-120, min(120, dy))
             mouse_move(mx, my)
             est = (max(0, min(_w - 1, est[0] + mx)),
                    max(0, min(_h - 1, est[1] + my)))
@@ -967,7 +983,11 @@ def main():
             raise DesktopTestFailure("Music title not on screen")
         print("ok: Music app opens")
         sendkey("ret")
-        wait_for("music: play done", 20, "music playback")
+        # 再生完了はゲスト側の時間で進むため、負荷時は
+        # 実時間では大きく伸びる (実測で 20 秒を超えた)。
+        # 完了条件 (play done が出ること) は変えず、
+        # 待ち時間だけ延ばす。
+        wait_for("music: play done", 90, "music playback")
         print("ok: Music plays melody.wav")
         time.sleep(0.5)
         sendkey("f1")
@@ -1226,7 +1246,12 @@ def main():
         print("ok: first video frame drawn (%d ball pixels)" % ball1_n)
         sendkey("spc")
         wait_for("video: play", 20, "video play")
-        time.sleep(2.5)
+        # 固定時間眠る代わりに、ゲストが実際にフレームを
+        # 進めたことをシリアルで確認してから止める。負荷時は
+        # 2.5 秒では 1 フレームも進まないことがある (実測)。
+        # 判定条件 (ボールが frame 1 の位置から動くこと) は
+        # 変えない。
+        wait_for("video: audio frame 6", 60, "video frames advance")
         sendkey("spc")
         wait_for("video: pause", 20, "video pause")
         time.sleep(0.5)

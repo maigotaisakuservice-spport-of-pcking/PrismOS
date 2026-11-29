@@ -106,7 +106,18 @@ class Gui(sg.Boot):
         # るたびに推定を実位置で補正する。クリックの成否は
         # 呼び出し側がシリアル/画面で検証する。
         est = None
-        for _ in range(12):
+        # 負荷が高いとゲスト側の反映が遅れ、ダンプで見える
+        # カーソルが指令より 1 手遅れて追随する (実測)。その
+        # 状態で大きいステップを送ると推定と実位置がずれて
+        # 収束しないことがあるため、1 回の移動は PS/2 の
+        # 1 パケットに収まる ±120px 以下に抑える。到達条件
+        # (±3px) は変えない。
+        # また、到達したように見えても残留モーションが
+        # 後から効くことがあるので、±1px の往復で残留を
+        # 流してからもう一度ダンプで実位置を確認し、
+        # ずれていたら補正を続ける (settled フラグ)。
+        settled = 0
+        for _ in range(40):
             w, h, raw = self.dump()
             pos = find_cursor(raw, w, h)
             if pos is not None:
@@ -117,9 +128,15 @@ class Gui(sg.Boot):
             dx = x - est[0]
             dy = y - est[1]
             if abs(dx) <= 3 and abs(dy) <= 3:
-                return
-            mx = max(-200, min(200, dx))
-            my = max(-200, min(200, dy))
+                if settled:
+                    return
+                settled = 1
+                self.mouse_move(1, 0)
+                self.mouse_move(-1, 0)
+                continue
+            settled = 0
+            mx = max(-120, min(120, dx))
+            my = max(-120, min(120, dy))
             self.mouse_move(mx, my)
             est = (max(0, min(w - 1, est[0] + mx)),
                    max(0, min(h - 1, est[1] + my)))

@@ -422,7 +422,11 @@ static const struct {
     { COMPAT_SYS_GUI_SET_WALLPAPER, "gui_set_wallpaper" },
     { COMPAT_SYS_GUI_AUDIO, "gui_audio" },
     { COMPAT_SYS_GUI_NOTIF, "gui_notif" },
+    { COMPAT_SYS_GUI_RECORDER, "gui_recorder" },
+    { COMPAT_SYS_GUI_CAMERA, "gui_camera" },
+    { COMPAT_SYS_GUI_VIDEO, "gui_video" },
     { COMPAT_SYS_WNDPROC_RET, "wndproc_ret" },
+    { COMPAT_SYS_THREAD_RET, "thread_ret" },
 };
 
 const char *compat_syscall_name(uint64_t nr) {
@@ -537,7 +541,7 @@ typedef struct {
     uint64_t len;
 } compat_range;
 
-static compat_range g_ranges[COMPAT_MAX_SEGMENTS + 3];
+static compat_range g_ranges[COMPAT_MAX_SEGMENTS + 6];
 static int g_range_count;
 
 void compat_set_ranges(const compat_image *img, const uint8_t *stack_base,
@@ -554,7 +558,9 @@ void compat_set_ranges(const compat_image *img, const uint8_t *stack_base,
         }
         if (img->brk_base != NULL) {
             g_ranges[g_range_count].base = (uint64_t)img->brk_base;
-            g_ranges[g_range_count].len = COMPAT_BRK_SIZE;
+            g_ranges[g_range_count].len =
+                img->brk_size != 0 ? img->brk_size
+                                   : COMPAT_BRK_SIZE;
             g_range_count++;
         }
     }
@@ -1541,12 +1547,76 @@ static int64_t sys_gui_notif(uint64_t ptr) {
     return 0;
 }
 
+static int64_t sys_gui_recorder(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->recorder == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_recorder))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_recorder a = *(const compat_gui_recorder *)(uintptr_t)ptr;
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (a.op > COMPAT_GUI_RECORDER_DELETE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->recorder(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_recorder *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_camera(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->camera == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_camera))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_camera a = *(const compat_gui_camera *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_CAMERA_DRAW_FRAME) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->camera(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_camera *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_video(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->video == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_video))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_video a = *(const compat_gui_video *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_VIDEO_DRAW_FRAME) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->video(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_video *)(uintptr_t)ptr = a;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
     }
-    /* Win32 呼び出し (PE ゲストのインポートスタブ経由)。 */
-    if (r->rax >= 0x1000 && r->rax < 0x1000 + PE_MAX_IMPORTS) {
+    /* Win32 呼び出し (PE ゲストのインポートスタブ経由。
+     * 段階 C3 からは GetProcAddress の動的スタブ
+     * (PE_MAX_IMPORTS 以降の番号) もここへ届く。
+     * 段階 C5 からは実ファイル DLL のホストインポート
+     * スタブ (さらに PE_DLL_STUBS 個分) も届く。 */
+    if (r->rax >= 0x1000 &&
+        r->rax < 0x1000 + PE_MAX_IMPORTS + PE_DYN_STUBS +
+                     PE_DLL_STUBS) {
         return pe_win32_dispatch((uint32_t)(r->rax - 0x1000), r);
     }
     switch (r->rax) {
@@ -1627,8 +1697,16 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_gui_audio(r->rdi);
     case COMPAT_SYS_GUI_NOTIF:
         return sys_gui_notif(r->rdi);
+    case COMPAT_SYS_GUI_RECORDER:
+        return sys_gui_recorder(r->rdi);
+    case COMPAT_SYS_GUI_CAMERA:
+        return sys_gui_camera(r->rdi);
+    case COMPAT_SYS_GUI_VIDEO:
+        return sys_gui_video(r->rdi);
     case COMPAT_SYS_WNDPROC_RET:
         return pe_wndproc_returned(r);
+    case COMPAT_SYS_THREAD_RET:
+        return pe_thread_returned(r);
     default:
         if (g_io != NULL && g_io->log_unsupported != NULL) {
             g_io->log_unsupported(r->rax);

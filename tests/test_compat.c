@@ -330,6 +330,52 @@ static int fake_gui_notif(compat_gui_notif *n) {
     return 0;
 }
 
+static compat_gui_recorder fake_gui_recorder_last;
+
+static int fake_gui_recorder(compat_gui_recorder *a) {
+    fake_gui_recorder_last = *a;
+    a->has_device = 0;
+    a->playing = 1;
+    a->result = 0;
+    memcpy(a->name, "rec1.wav", 9);
+    memcpy(a->status, "Saved.", 7);
+    return 0;
+}
+
+static compat_gui_camera fake_gui_camera_last;
+
+static int fake_gui_camera(compat_gui_camera *a) {
+    fake_gui_camera_last = *a;
+    a->present = 1;
+    a->streaming = 1;
+    a->have_frame = 1;
+    a->fmt_count = 2;
+    a->fmt_idx = 1;
+    a->fmt_w = 640;
+    a->fmt_h = 480;
+    if (a->op == COMPAT_GUI_CAMERA_DRAW_FRAME) {
+        a->frame_drawn = 1;
+    }
+    return 0;
+}
+
+static compat_gui_video fake_gui_video_last;
+
+static int fake_gui_video(compat_gui_video *a) {
+    fake_gui_video_last = *a;
+    a->frame_count = 24;
+    a->frame = 3;
+    a->playing = 1;
+    a->is_pv1 = 1;
+    a->volume = 70;
+    a->img_w = 320;
+    a->img_h = 240;
+    a->loaded = 1;
+    a->decode_ok = 1;
+    memcpy(a->name, "vid-04.pv1", 11);
+    return 0;
+}
+
 static const compat_gui_io g_test_gui = {
     .wait_event = fake_gui_wait,
     .time = fake_gui_time,
@@ -346,6 +392,9 @@ static const compat_gui_io g_test_gui = {
     .set_wallpaper = fake_gui_set_wallpaper,
     .audio = fake_gui_audio,
     .notif = fake_gui_notif,
+    .recorder = fake_gui_recorder,
+    .camera = fake_gui_camera,
+    .video = fake_gui_video,
 };
 
 static const compat_ext_io g_test_ext_sess = {
@@ -583,7 +632,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 82, "82 built-in files");
+    check(vfs_file_count() == 114, "114 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -896,6 +945,18 @@ int main(void) {
                       0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
               "gui_theme without gui io is ENOSYS");
+        r = make_regs(COMPAT_SYS_GUI_RECORDER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_recorder without gui io is ENOSYS");
+        r = make_regs(COMPAT_SYS_GUI_CAMERA,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_camera without gui io is ENOSYS");
+        r = make_regs(COMPAT_SYS_GUI_VIDEO,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_video without gui io is ENOSYS");
 
         /* gui フックがある文脈では各呼び出しが届く。 */
         compat_set_context(&g_test_io_gui, &img, malloc, free);
@@ -1161,6 +1222,94 @@ int main(void) {
                       0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
               "gui_notif with a bad op is EINVAL");
+
+        /* gui_recorder: 結果と状態が書き戻る。op 不正は
+         * EINVAL。 */
+        {
+            compat_gui_recorder *a =
+                (compat_gui_recorder *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_RECORDER_RECORD;
+            a->secs = 2;
+        }
+        r = make_regs(COMPAT_SYS_GUI_RECORDER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_recorder returns 0");
+        {
+            compat_gui_recorder *a =
+                (compat_gui_recorder *)(stack + 512);
+            check(a->result == 0 && a->playing == 1 &&
+                      strcmp(a->name, "rec1.wav") == 0 &&
+                      strcmp(a->status, "Saved.") == 0 &&
+                      fake_gui_recorder_last.op ==
+                          COMPAT_GUI_RECORDER_RECORD &&
+                      fake_gui_recorder_last.secs == 2,
+                  "gui_recorder round-trips the result");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_RECORDER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_recorder with a bad op is EINVAL");
+
+        /* gui_camera: 状態とフレーム描画結果が書き戻る。 */
+        {
+            compat_gui_camera *a =
+                (compat_gui_camera *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_CAMERA_DRAW_FRAME;
+            a->dx = 9;
+            a->dy = 9;
+            a->dw = 558;
+            a->dh = 298;
+        }
+        r = make_regs(COMPAT_SYS_GUI_CAMERA,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_camera returns 0");
+        {
+            compat_gui_camera *a =
+                (compat_gui_camera *)(stack + 512);
+            check(a->present == 1 && a->streaming == 1 &&
+                      a->fmt_w == 640 && a->fmt_h == 480 &&
+                      a->frame_drawn == 1 &&
+                      fake_gui_camera_last.dw == 558,
+                  "gui_camera round-trips the state");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_CAMERA,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_camera with a bad op is EINVAL");
+
+        /* gui_video: 状態とデコード結果が書き戻る。 */
+        {
+            compat_gui_video *a =
+                (compat_gui_video *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_VIDEO_DRAW_FRAME;
+        }
+        r = make_regs(COMPAT_SYS_GUI_VIDEO,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_video returns 0");
+        {
+            compat_gui_video *a =
+                (compat_gui_video *)(stack + 512);
+            check(a->frame_count == 24 && a->frame == 3 &&
+                      a->playing == 1 && a->is_pv1 == 1 &&
+                      a->img_w == 320 && a->loaded == 1 &&
+                      strcmp(a->name, "vid-04.pv1") == 0 &&
+                      fake_gui_video_last.op ==
+                          COMPAT_GUI_VIDEO_DRAW_FRAME,
+                  "gui_video round-trips the state");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_VIDEO,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_video with a bad op is EINVAL");
 
         compat_set_context(&g_test_io, &img, malloc, free);
 

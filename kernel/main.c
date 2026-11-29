@@ -336,6 +336,16 @@ void kmain(void) {
         serial_write_line("[boot] audio: HD Audio codec ready");
     }
 
+    /* SB16 (あれば)。DMA バッファは ISA DMA の届く
+     * 16MB 未満に置く必要があるため、デスクトップや
+     * ゲストセッションがメモリを使い始める前に、ここで
+     * 初期化して低位ページを確保しておく (遅延初期化の
+     * ままだと、確保順によっては低位の空きが尽きて
+     * 取得できない)。 */
+    if (sb16_present()) {
+        serial_write_line("[boot] audio: SB16 ready");
+    }
+
     /* ここから割り込みを許可する。キーボードの IRQ1 とマウスの
      * IRQ12 が来る。 */
     prism_sti();

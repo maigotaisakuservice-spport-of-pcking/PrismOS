@@ -100,6 +100,30 @@ int main(void) {
     CHECK(p4b != 0);
     CHECK(pmm_free_pages_count() == free_before);
 
+    /* 上限付き割り当て (ISA DMA 用): 上限以下に収まる
+     * ページだけが返り、収まらなければ 0 が返ること。 */
+    setup_pmm();
+    {
+        uint64_t base = (uint64_t)(uintptr_t)fake_ram;
+        uint64_t lim = base + 2 * 4096;
+        uint64_t b1 = pmm_alloc_pages_below(1, lim);
+        CHECK(b1 == base);
+        uint64_t b2 = pmm_alloc_pages_below(1, lim);
+        CHECK(b2 == base + 4096);
+        /* 上限以下にはもう空きがない */
+        CHECK(pmm_alloc_pages_below(1, lim) == 0);
+        /* 2 ページ連続は上限に収まらない */
+        CHECK(pmm_alloc_pages_below(2, lim) == 0);
+        /* 上限なしの通常割り当ては残りから取れる */
+        uint64_t b3 = pmm_alloc_page();
+        CHECK(b3 == base + 2 * 4096);
+        /* 上限が範囲の途中でも、末尾が収まるものは取れる */
+        pmm_free_page(b2);
+        uint64_t b4 = pmm_alloc_pages_below(1, base + 3 * 4096);
+        CHECK(b4 == base + 4096);
+        CHECK(b4 + 4096 <= base + 3 * 4096);
+    }
+
     /* 枯渇: 残りを全部確保したら 0 が返ること */
     {
         uint64_t got = 0;

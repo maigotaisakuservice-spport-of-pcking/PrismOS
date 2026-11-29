@@ -44,6 +44,9 @@
 #define SYS_GUI_SET_WALLPAPER 34 /* (ptr name) -> 0/-22 */
 #define SYS_GUI_AUDIO 35       /* (ptr gui_audio) -> 0/-22 */
 #define SYS_GUI_NOTIF 36       /* (ptr gui_notif) -> 0/-22 */
+#define SYS_GUI_RECORDER 38    /* (ptr gui_recorder) -> 0/-22 */
+#define SYS_GUI_CAMERA 39      /* (ptr gui_camera) -> 0/-22 */
+#define SYS_GUI_VIDEO 40       /* (ptr gui_video) -> 0/-22 */
 
 #define GUI_MAILBOX_VA 0x0000600000000000ULL
 #define GUI_SURFACE_VA 0x0000600000100000ULL
@@ -165,6 +168,90 @@ typedef struct {
     char time[8];   /* out: "HH:MM" */
     char text[64];  /* out */
 } gui_notif_io;
+
+/* RECORDER の操作番号。 */
+#define GUI_RECORDER_GET_STATE 0
+#define GUI_RECORDER_RECORD 1 /* secs 秒録音して保存 */
+#define GUI_RECORDER_PLAY 2   /* name を再生 */
+#define GUI_RECORDER_STOP 3
+#define GUI_RECORDER_DELETE 4 /* name を削除 */
+
+/* RECORDER: 録音デバイスと再生状態と状態欄はシェル保持。
+ * 操作のたびに最新状態が戻る。 */
+typedef struct {
+    uint32_t op;    /* in */
+    uint32_t secs;  /* in: RECORD のとき (1..3) */
+    char name[64];  /* in: PLAY / DELETE、out: RECORD 保存名 */
+    uint32_t has_device; /* out */
+    uint32_t playing;    /* out */
+    int32_t result; /* out: RECORD の結果 (0 保存、1 デバイス
+                     * なし、2 採取失敗、3 保存失敗、他は -1) */
+    char status[96]; /* out: 状態欄の文 (シェル保持) */
+} gui_recorder_io;
+
+/* CAMERA の操作番号。 */
+#define GUI_CAMERA_GET_STATE 0
+#define GUI_CAMERA_START 1
+#define GUI_CAMERA_STOP 2
+#define GUI_CAMERA_SET_FORMAT 3 /* delta 方向へ形式切替 */
+#define GUI_CAMERA_CAPTURE 4
+#define GUI_CAMERA_DRAW_FRAME 5 /* 現在フレームを描く */
+
+/* CAMERA: デバイスとフレームと状態欄はシェル保持。
+ * DRAW_FRAME は (dx, dy, dw, dh) へ現在のフレームを
+ * 描き、描けたら frame_drawn が 1 になる。 */
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t delta;  /* in: SET_FORMAT のとき */
+    int32_t dx;     /* in: DRAW_FRAME のとき */
+    int32_t dy;     /* in: DRAW_FRAME のとき */
+    uint32_t dw;    /* in: DRAW_FRAME のとき */
+    uint32_t dh;    /* in: DRAW_FRAME のとき */
+    uint32_t present;    /* out */
+    uint32_t streaming;  /* out */
+    uint32_t have_frame; /* out */
+    uint32_t fmt_count;  /* out */
+    uint32_t fmt_idx;    /* out */
+    uint32_t fmt_w;      /* out */
+    uint32_t fmt_h;      /* out */
+    uint32_t fmt_mjpeg;  /* out */
+    uint32_t frame_drawn; /* out */
+    char status[96];      /* out: 状態欄の文 (シェル保持) */
+} gui_camera_io;
+
+/* VIDEO の操作番号。 */
+#define GUI_VIDEO_GET_STATE 0
+#define GUI_VIDEO_PLAY_PAUSE 1
+#define GUI_VIDEO_SEEK_REL 2 /* delta フレーム前後 */
+#define GUI_VIDEO_SEEK_TO 3  /* frame へ移動 */
+#define GUI_VIDEO_RESTART 4
+#define GUI_VIDEO_VOLUME 5   /* delta だけ音量変更 */
+#define GUI_VIDEO_DRAW_FRAME 6 /* 現在フレームを描く */
+
+/* VIDEO: フレーム列とデコードと再生状態はシェル保持。
+ * DRAW_FRAME は PV1 の現在フレームを (dx, dy, dw, dh)
+ * へ描く。dw か dh が 0 なら描かず寸法だけが返る。
+ * BMP 列では decode_ok が 0 になるので DRAW_IMAGE で
+ * 描くこと。 */
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t delta;  /* in: SEEK_REL / VOLUME のとき */
+    uint32_t frame; /* in: SEEK_TO、out: 現在フレーム */
+    int32_t dx;     /* in: DRAW_FRAME のとき */
+    int32_t dy;     /* in: DRAW_FRAME のとき */
+    uint32_t dw;    /* in: DRAW_FRAME のとき */
+    uint32_t dh;    /* in: DRAW_FRAME のとき */
+    uint32_t frame_count; /* out */
+    uint32_t playing;     /* out */
+    uint32_t is_pv1;      /* out */
+    uint32_t volume;      /* out */
+    uint32_t img_w;       /* out */
+    uint32_t img_h;       /* out */
+    uint32_t loaded;      /* out: 現在フレームをデコード
+                           * できたか */
+    uint32_t decode_ok;   /* out */
+    char name[64];        /* out: 現在フレームのファイル名 */
+} gui_video_io;
 
 /* 特殊キー (デスクトップの DESK_KEY_* と同じ値)。 */
 #define KEY_F1 0x81

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """PrismOS Live ブート (USB) 版のテスト。
 
-build/prismos-live-usb.img (make live-usb で作る。ハイブリッド
-ISO と同じ中身で、USB メモリへそのまま書き込めるイメージ) を
-QEMU に USB ストレージとして付けて起動し、確認する:
+build/prismos-live-usb.img (make live-usb で作る。MBR に
+Limine のブートコードを持ち、FAT ブートパーティションに
+BIOS 用と UEFI 用の両方の起動ファイルを置いた専用ディスク
+イメージ。scripts/make-live-usb.py が生成する) を QEMU に
+USB ストレージとして付けて起動し、確認する:
+  0. イメージの構造: MBR 署名とブートコード、起動可能
+     フラグつき FAT パーティション (P1)、データ用 P2
   1. CD を付けずに USB から Limine が起動し、カーネルのバナーと
      シェルプロンプトが出る
   2. シェルコマンド (ver / help / echo > / cat) が動く
   3. 画面 (VNC + screendump) にデスクトップ (壁紙とタスクバー)
      が描かれている
-
-チェックリスト項目9で確認した方式 (ISO を USB ストレージとして
-起動) を、正式なビルド成果物に対して行うテスト。
 
 使い方: python3 scripts/live-usb-test.py
   (終了コード 0 = 合格。標準ライブラリのみ)
@@ -22,6 +23,7 @@ import pty
 import select
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import termios
@@ -31,7 +33,6 @@ import tty
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "build")
 IMG = os.path.join(BUILD, "prismos-live-usb.img")
-ISO = os.path.join(BUILD, "prismos.iso")
 LOG = os.path.join(BUILD, "live-usb.log")
 DEBUG_LOG = os.path.join(BUILD, "qemu-debug-live-usb.log")
 STDERR_LOG = os.path.join(BUILD, "qemu-stderr-live-usb.log")
@@ -185,11 +186,28 @@ def main():
         print("MISSING: Live USB イメージがありません: %s "
               "(先に make live-usb してください)" % IMG)
         return 1
-    # 成果物はハイブリッド ISO と同じ中身 (USB へそのまま書ける)。
-    if os.path.getsize(IMG) != os.path.getsize(ISO):
-        print("MISSING: Live USB イメージの大きさが ISO と違います")
+    # 成果物の構造を確認する (make-live-usb.py の配置と一致する
+    # こと)。旧形式 (ISO のコピー、protective MBR のみで実
+    # ブートコードなし) をここで弾く。
+    with open(IMG, "rb") as f:
+        mbr = f.read(512)
+    if len(mbr) != 512 or mbr[510] != 0x55 or mbr[511] != 0xAA:
+        print("MISSING: MBR 署名がありません")
         return 1
-    print("ok: live USB image present (%d bytes)" % os.path.getsize(IMG))
+    if not any(mbr[:440]):
+        print("MISSING: MBR にブートコードがありません")
+        return 1
+    p1 = mbr[446:462]
+    if p1[0] != 0x80 or p1[4] != 0x0E or \
+            struct.unpack("<I", p1[8:12])[0] != 2048:
+        print("MISSING: 起動可能な FAT パーティション (P1) がありません")
+        return 1
+    p2 = mbr[462:478]
+    if p2[4] != 0x83 or struct.unpack("<I", p2[8:12])[0] != 133120:
+        print("MISSING: データパーティション (P2) がありません")
+        return 1
+    print("ok: live USB image present (%d bytes, MBR + boot code + "
+          "FAT boot partition)" % os.path.getsize(IMG))
 
     try:
         b = Boot()

@@ -58,6 +58,16 @@ typedef int (*guisess_wallpaper_fn)(const char *name);
 typedef int (*guisess_audio_fn)(compat_gui_audio *a);
 /* 通知履歴 (シェルが保持する)。 */
 typedef int (*guisess_notif_fn)(compat_gui_notif *n);
+/* レコーダー (録音デバイスと再生状態はシェルが保持する)。 */
+typedef int (*guisess_recorder_fn)(compat_gui_recorder *a);
+/* カメラ (デバイスとフレームはシェルが保持する)。
+ * DRAW_FRAME の間は画像描画と同じく描画先がセッションの
+ * サーフェスへ差し替わっている。 */
+typedef int (*guisess_camera_fn)(compat_gui_camera *a);
+/* 動画 (フレーム列とデコードと再生状態はシェルが保持
+ * する)。DRAW_FRAME の間は描画先がサーフェスへ差し替
+ * わっている。 */
+typedef int (*guisess_video_fn)(compat_gui_video *a);
 
 typedef struct {
     guisess_theme_fn theme;
@@ -67,6 +77,9 @@ typedef struct {
     guisess_wallpaper_fn set_wallpaper;
     guisess_audio_fn audio;
     guisess_notif_fn notif;
+    guisess_recorder_fn recorder;
+    guisess_camera_fn camera;
+    guisess_video_fn video;
 } guisess_hooks;
 
 void guisess_register_hooks(const guisess_hooks *hooks);

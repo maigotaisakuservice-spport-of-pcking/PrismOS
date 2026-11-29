@@ -33,7 +33,19 @@ Verifies the GUI-session isolation (kernel/guisess.c):
      renders, Enter plays the track through the shell
      audio service (shell log, runs to the end), and the
      volume key shrinks the guest's volume bar.
-  9. With all seven app sessions alive (suspended), the
+  9. The Recorder app (Ctrl+Q) runs isolated: the title
+     renders, and Enter reaches the shell recorder
+     service, which honestly reports that this VM has
+     no recording device (shell log).
+ 10. The Camera app (Ctrl+J) runs isolated: with no USB
+     camera in this VM the guest renders the "no camera"
+     screen, and Enter/C (start/capture attempts) are
+     handled without a crash.
+ 11. The Video app (Ctrl+V) runs isolated: the shell
+     finds the frames, the HUD renders in the guest,
+     Space plays and pauses through the shell video
+     service (shell log, frame audio included).
+ 12. With all ten app sessions alive (suspended), the
      crash test runs again and still passes — one app's
      death does not disturb the others or the shell.
 
@@ -202,8 +214,12 @@ class Boot:
         time.sleep(0.5)
 
     def mouse_click(self):
+        # A short press can fall entirely between two guest
+        # polls under load (the guest edge-detects the polled
+        # button state), losing the click; hold it longer,
+        # like the power-menu test does.
         self.hmp("mouse_button 1")
-        time.sleep(0.5)
+        time.sleep(1.2)
         self.hmp("mouse_button 0")
         time.sleep(0.5)
 
@@ -245,7 +261,15 @@ class Boot:
         for _ in range(8):
             self.mouse_move(-200, -200)
         est = (0, 0)
-        for _ in range(16):
+        # Under load the dumped cursor lags one move behind
+        # the commanded stream (measured), so keep each step
+        # within one PS/2 packet (<=120 px) and, once the
+        # target seems reached, flush any residual motion
+        # with a +-1 px round trip and confirm the real
+        # position on a fresh dump before returning. The
+        # arrival condition (+-3 px) is unchanged.
+        settled = 0
+        for _ in range(24):
             _w, _h, raw = self.screendump("mouse-find.ppm")
             pos = self.find_cursor(raw, _w, _h)
             if pos is not None:
@@ -253,9 +277,15 @@ class Boot:
             dx = x - est[0]
             dy = y - est[1]
             if abs(dx) <= 3 and abs(dy) <= 3:
-                return
-            mx = max(-200, min(200, dx))
-            my = max(-200, min(200, dy))
+                if settled:
+                    return
+                settled = 1
+                self.mouse_move(1, 0)
+                self.mouse_move(-1, 0)
+                continue
+            settled = 0
+            mx = max(-120, min(120, dx))
+            my = max(-120, min(120, dy))
             self.mouse_move(mx, my)
             est = (max(0, min(_w - 1, est[0] + mx)),
                    max(0, min(_h - 1, est[1] + my)))
@@ -467,8 +497,22 @@ def main():
         # 7. Notifications (isolated): click the toast body
         #    (parked cursor, right side but clear of the
         #    close zone) to open the history panel.
-        b.mouse_click()
-        b.wait_for("notify: open history", 20)
+        #    A single click can be lost under load: the guest
+        #    edge-detects the polled button state, and the
+        #    toast's hit rectangle is only registered once
+        #    the toast has been drawn. Retry the click while
+        #    waiting, like a user would (the power-menu test
+        #    retries launcher clicks for the same reason).
+        #    The check itself (the click opens the history)
+        #    is unchanged.
+        for attempt in range(3):
+            b.mouse_click()
+            try:
+                b.wait_for("notify: open history", 6)
+                break
+            except Failure:
+                if attempt == 2:
+                    raise
         b.wait_for("guisess: session started for app-notif.elf",
                    20)
         b.wait_for("notif: isolated app started", 20)
@@ -518,7 +562,10 @@ def main():
         b.key("ret", 1.0)
         b.wait_for("music: playing melody.wav", 20)
         check(True, "music guest started playback")
-        b.wait_for("music: play done", 20)
+        # Playback completion advances in guest time and
+        # stretches in wall-clock under load (measured past
+        # 20 s); the condition is unchanged, only the wait.
+        b.wait_for("music: play done", 90)
         check(True, "playback ran to the end in the shell")
         # Volume down: the guest's volume bar (accent fill)
         # must shrink. melody.wav is ~0.15 s, far too short
@@ -540,7 +587,91 @@ def main():
               "music guest volume bar shrank (%d -> %d px)"
               % (vol_before, vol_after))
 
-        # 9. Back to the terminal; the seven sessions stay
+        # 9. Recorder (isolated): Ctrl+Q. Enter tries to
+        #    record; this VM has no capture device, and the
+        #    shell service says so honestly.
+        b.key("ctrl-q", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-recorder.elf", 20)
+        b.wait_for("recorder: isolated app started", 20)
+        b.wait_for("recorder: opened", 20)
+        check(True, "recorder session started")
+        w, h, raw = b.screendump("14-recorder.ppm")
+        title_n = count_near(raw, w, h, cx0 + 8, cy0 + 8,
+                             cx0 + 300, cy0 + 30, ACCENT, 40)
+        check(title_n > 20,
+              "recorder title renders in accent (%d px)"
+              % title_n)
+        b.key("right", 0.6)  # length 2 -> 3 s, must not crash
+        b.key("ret", 1.0)
+        b.wait_for("recorder: no device", 20)
+        check(True, "recorder guest reached the shell service")
+        w, h, raw = b.screendump("15-recorder-nodev.ppm")
+        status_n = count_whiteish(raw, w, h, cx0 + 8,
+                                  cy0 + 8 + 6 * 16,
+                                  cx0 + 500, cy0 + 8 + 7 * 16)
+        check(status_n > 5,
+              "recorder status line renders (%d px)" % status_n)
+
+        # 10. Camera (isolated): Ctrl+J. No USB camera in
+        #     this VM, so the guest renders the honest
+        #     "no camera" screen; start/capture attempts
+        #     must not crash it.
+        b.key("ctrl-j", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-camera.elf", 20)
+        b.wait_for("camera: isolated app started", 20)
+        b.wait_for("camera: opened", 20)
+        check(True, "camera session started")
+        w, h, raw = b.screendump("16-camera.ppm")
+        msg_n = count_whiteish(raw, w, h, cx0 + 8,
+                               cy0 + 8 + 3 * 16,
+                               cx0 + 400, cy0 + 8 + 4 * 16)
+        check(msg_n > 5,
+              "camera no-device message renders (%d px)"
+              % msg_n)
+        b.key("ret", 0.8)  # start attempt: no camera, no-op
+        b.key("c", 0.8)    # capture attempt: status only
+        w, h, raw = b.screendump("17-camera-after.ppm")
+        msg_n = count_whiteish(raw, w, h, cx0 + 8,
+                               cy0 + 8 + 3 * 16,
+                               cx0 + 400, cy0 + 8 + 4 * 16)
+        check(msg_n > 5,
+              "camera screen survives start/capture (%d px)"
+              % msg_n)
+
+        # 11. Video (isolated): Ctrl+V. The shell rebuilds
+        #     the frame list; Space plays (with the first
+        #     frame's audio) and pauses, all through the
+        #     shell video service.
+        b.key("ctrl-v", 1.0)
+        b.wait_for("video: 24 frames", 20)
+        b.wait_for("guisess: session started for "
+                   "app-video.elf", 20)
+        b.wait_for("video: isolated app started", 20)
+        check(True, "video session started")
+        w, h, raw = b.screendump("18-video.ppm")
+        hud_n = count_near(raw, w, h, cx0 + 8, cy0 + 8,
+                           cx0 + 400, cy0 + 24, ACCENT, 40)
+        check(hud_n > 20,
+              "video HUD renders in accent (%d px)" % hud_n)
+        b.key("spc", 1.0)
+        b.wait_for("video: play", 20)
+        check(True, "video guest started playback")
+        b.wait_for("video: audio frame", 20)
+        check(True, "frame audio plays in the shell")
+        b.key("spc", 1.0)
+        b.wait_for("video: pause", 20)
+        check(True, "video guest paused playback")
+        b.key("n", 0.8)  # next frame, must not crash
+        w, h, raw = b.screendump("19-video-frame2.ppm")
+        hud_n = count_near(raw, w, h, cx0 + 8, cy0 + 8,
+                           cx0 + 400, cy0 + 24, ACCENT, 40)
+        check(hud_n > 20,
+              "video HUD still renders after seek (%d px)"
+              % hud_n)
+
+        # 12. Back to the terminal; the ten sessions stay
         #    alive (suspended). The crash test must still pass.
         #    (Switching modes prints no new prompt — the shell
         #    is already waiting in its line reader.)

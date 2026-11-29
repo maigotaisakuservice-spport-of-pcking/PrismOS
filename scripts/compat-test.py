@@ -121,6 +121,28 @@ end to end, with the real guest apps:
     and watch Esc close one popup level at a time
     and the mnemonic underlines on the bar and in
     the popup.
+  * `run gui12-pe.exe` (27H2 stage 14) opens a
+    modal dialog from a DLGTEMPLATEEX template
+    with an owner-draw LISTBOX: the guest answers
+    WM_MEASUREITEM (row height 28) and
+    WM_DRAWITEM (per-item colours in rcItem,
+    checked on the surface), the test clicks the
+    third item to end the dialog, and the guest
+    then verifies the synthesized italic shear
+    itself with GetPixel before exiting cleanly.
+  * `run evilgui9-pe.exe` crashes inside a
+    WM_DRAWITEM callback; only that guest dies.
+  * `run gui13-pe.exe` (27H2 stage 15) round-trips
+    a CF_DIB through the clipboard in-process,
+    then works an owner-draw menu: the guest
+    answers WM_MEASUREITEM (CtlType ODT_MENU) and
+    WM_DRAWITEM for a bar item and popup items
+    (checked state, measured row height, colours
+    on the surface), runs a command from the
+    popup, and repeats the draw checks for a
+    TrackPopupMenu popup before exiting cleanly.
+  * `run evilgui10-pe.exe` crashes inside a menu
+    WM_DRAWITEM callback; only that guest dies.
 
 Usage: python3 scripts/compat-test.py
   (exit code 0 = passed; standard library only)
@@ -279,7 +301,13 @@ def main():
         for name in ("hello.elf", "calc.elf", "cat.elf", "unsup.elf",
                      "evil.elf", "loop.elf", "maindyn.elf", "cp.elf",
                      "wc.elf", "gfxdemo.elf", "netdemo.elf",
-                     "hello-pe.exe", "hello2-pe.exe", "gui-pe.exe",
+                     "hello-pe.exe", "hello2-pe.exe",
+                     "hello3-pe.exe", "crt-pe.exe",
+                     "evilcrt-pe.exe", "mingw-pe.exe",
+                     "ucrt-pe.exe", "evildyn-pe.exe",
+                     "ucrt-mingw-pe.exe", "thr-pe.exe",
+                     "evildead-pe.exe", "mingw-thread-pe.exe",
+                     "gui-pe.exe",
                      "evilgui-pe.exe", "gui2-pe.exe",
                      "evilgui2-pe.exe", "gui3-pe.exe",
                      "evilgui3-pe.exe", "gui4-pe.exe",
@@ -289,9 +317,19 @@ def main():
                      "evilgui7-pe.exe", "gui8-pe.exe",
                      "evilgui8-pe.exe", "gui9-pe.exe",
                      "gui10-pe.exe", "gui11-pe.exe",
+                     "gui12-pe.exe", "evilgui9-pe.exe",
+                     "gui13-pe.exe", "evilgui10-pe.exe",
+                     "gui14-pe.exe",
+                     "dllhost-pe.exe",
+                     "dlldyn-pe.exe", "seh-pe.exe",
+                     "evilseh-pe.exe",
+                     "evildllhost-pe.exe",
+                     "brokendllhost-pe.exe",
+                     "wrapdllhost-pe.exe",
+                     "hugedllhost-pe.exe", "cpp-pe.exe",
                      "hello.macho", "Hello.app"):
             b.wait_for(name, 20, "compat list shows %s" % name)
-        print("ok: compat list shows the 34 guest apps")
+        print("ok: compat list shows the 57 guest apps")
         b.wait_for("prismos> ", 20, "shell prompt")
 
         b.send("compat calls")
@@ -545,6 +583,320 @@ def main():
         b.wait_for("compat: hello2-pe.exe exited with code 11.", 20,
                    "PE2 guest exit code 11")
         print("ok: run hello2-pe.exe (widened Win32 subset)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- PE ゲスト第 3 弾 (hello3-pe.exe、互換トラック C1) ---
+        # ローダー基盤: 最小 TEB (gs 相対、スタック予約 1 MB の
+        # 反映)、TLS テンプレート複写と _tls_index の解決、
+        # PEB、フリーリスト方式ヒープの解放・再利用・ReAlloc を
+        # 使い、終了コード 13 で終わる。失敗時は 41 以降。
+        b.send("run hello3-pe.exe")
+        for line in ("pe3: up", "teb ok", "tls ok", "peb ok",
+                     "heap ok"):
+            b.wait_for(line, 20, "PE3 check: %s" % line)
+        b.wait_for("compat: hello3-pe.exe exited with code 13.", 20,
+                   "PE3 guest exit code 13")
+        print("ok: run hello3-pe.exe (loader foundation C1)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- PE ゲスト第 4 弾 (crt-pe.exe、互換トラック C2) ---
+        # TLS コールバックがエントリ前に 2 つ呼ばれ (出力の
+        # 順序で確認)、__getmainargs / _initterm_e /
+        # _initterm の起動列、msvcrt の printf / malloc /
+        # stdio 往復、atexit + exit(23) を使う。失敗時は
+        # 41 以降の終了コード。
+        b.send("run crt-pe.exe")
+        for line in ("tls cb1", "tls cb2", "crt: up",
+                     "crt printf 42 ok", "sse ok",
+                     "crt main done", "atexit ok"):
+            b.wait_for(line, 20, "CRT check: %s" % line)
+        b.wait_for("compat: crt-pe.exe exited with code 23.", 20,
+                   "CRT guest exit code 23")
+        print("ok: run crt-pe.exe (msvcrt + startup sequence C2)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 PE ゲスト (evilcrt-pe.exe、段階 C2) ---
+        # TLS コールバックの中でアドレス 0 へ書く。起動列の
+        # 中でもゲストだけが終わり、層は生き残ること。
+        b.send("run evilcrt-pe.exe")
+        b.wait_for("run: evilcrt-pe.exe: guest killed "
+                   "(fault, sandbox)", 20,
+                   "evil CRT guest killed in TLS callback")
+        print("ok: run evilcrt-pe.exe killed inside TLS callback")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the TLS crash")
+        print("ok: compat layer alive after the TLS crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 実 MinGW ゲスト (mingw-pe.exe、段階 C2) ---
+        # 実物の MinGW クロスコンパイラでビルドした
+        # コンソールプログラムをそのまま動かす。CRT の
+        # 起動列 (mainCRTStartup) が走り、printf / malloc /
+        # ファイル入出力 / atexit が連携すること。main の
+        # 戻り値 7 が終了コードになる。
+        b.send("run mingw-pe.exe")
+        for line in ("hello from mingw: argc=1",
+                     "argv[0]=mingw-pe.exe",
+                     "malloc: heap-ok (7)",
+                     "read back: file-line 42",
+                     "main done 3.50 1234567",
+                     "atexit: cleanup ran"):
+            b.wait_for(line, 20, "MinGW check: %s" % line)
+        b.wait_for("compat: mingw-pe.exe exited with code 7.", 20,
+                   "MinGW guest exit code 7")
+        print("ok: run mingw-pe.exe (real MinGW binary on PrismOS)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- PE ゲスト第 6 弾 (ucrt-pe.exe、互換トラック C3) ---
+        # api-ms-win-crt-* の分割インポートと UCRT 風の
+        # 起動列 (__p___argc 等の実体への書き込み、
+        # _initialize_narrow_environment)、VCRUNTIME140
+        # の memcpy とセキュリティクッキー照合、
+        # __stdio_common_vfprintf、LoadLibrary /
+        # GetProcAddress 経由の呼び出しがインポート
+        # 経由と一致することを使う。成功時は exit(29)、
+        # 失敗時は 61 以降の終了コード。
+        b.send("run ucrt-pe.exe")
+        for line in ("ucrt: up", "ucrt stdio 42 ok",
+                     "ucrt main done", "ucrt atexit ok"):
+            b.wait_for(line, 20, "UCRT check: %s" % line)
+        b.wait_for("compat: ucrt-pe.exe exited with code 29.", 20,
+                   "UCRT guest exit code 29")
+        print("ok: run ucrt-pe.exe (UCRT forwarding + dynamic "
+              "resolution C3)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 PE ゲスト (evildyn-pe.exe、段階 C3) ---
+        # 未対応 DLL 名の LoadLibraryA、実在しない関数名
+        # や序数の GetProcAddress、壊れたハンドルが
+        # 全て NULL + エラーで可視に失敗することを
+        # ゲスト自身が検証し、正常終了する。
+        b.send("run evildyn-pe.exe")
+        for line in ("evildyn: up",
+                     "evildyn: all rejected as expected"):
+            b.wait_for(line, 20, "evildyn check: %s" % line)
+        b.wait_for("compat: evildyn-pe.exe exited with code 0.",
+                   20, "evildyn guest exit code 0")
+        print("ok: run evildyn-pe.exe (dynamic resolution "
+              "failures are visible)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after evildyn")
+        print("ok: compat layer alive after evildyn")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 実 UCRT ゲスト (ucrt-mingw-pe.exe、段階 C3) ---
+        # 実物の MinGW クロスコンパイラで UCRT リンク
+        # (-lucrt) したバイナリをそのまま動かす。
+        # api-ms-win-crt-* の分割インポート (69 件) が
+        # C2 の CRT 実装へ振り分けられ、CRT 起動列が
+        # 通ること。LoadLibraryA("ucrtbase.dll") +
+        # GetProcAddress("strlen") の動的解決も使う。
+        # main の戻り値 7 が終了コードになる。
+        b.send("run ucrt-mingw-pe.exe")
+        for line in ("hello from ucrt: argc=1",
+                     "argv[0]=ucrt-mingw-pe.exe",
+                     "malloc: heap-ok (7)",
+                     "read back: file-line 42",
+                     "dynamic strlen: 10",
+                     "main done 3.50 1234567",
+                     "atexit: cleanup ran"):
+            b.wait_for(line, 20, "UCRT MinGW check: %s" % line)
+        b.wait_for("compat: ucrt-mingw-pe.exe exited with "
+                   "code 7.", 20, "UCRT MinGW guest exit code 7")
+        print("ok: run ucrt-mingw-pe.exe (real UCRT binary "
+              "on PrismOS)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- PE ゲスト第 8 弾 (thr-pe.exe、互換トラック C4) ---
+        # ワーカー 2 本が CriticalSection 越しに共有
+        # カウンタを 100 回ずつ加算し (合計 200)、TLS の
+        # 値がスレッドごとに分かれることをゲスト自身が
+        # 検証する。ワーカー 1 はワーカー 2 の完了
+        # イベントを実際に待ちで受け取る。
+        b.send("run thr-pe.exe")
+        for line in ("thr: up", "thr: counter and TLS ok"):
+            b.wait_for(line, 20, "thread check: %s" % line)
+        b.wait_for("compat: thr-pe.exe exited with code 0.",
+                   20, "thread guest exit code 0")
+        print("ok: run thr-pe.exe (cooperative threads + "
+              "synchronization C4)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 PE ゲスト (evildead-pe.exe、段階 C4) ---
+        # 誰も立てないイベントを無期限に待つ。スケジューラ
+        # の行き詰まり検出でゲストだけが終わり、層は
+        # 生き残ること。
+        b.send("run evildead-pe.exe")
+        b.wait_for("evildead: waiting forever", 20,
+                   "evildead guest waits forever")
+        b.wait_for("run: evildead-pe.exe: guest killed "
+                   "(thread deadlock, sandbox)", 20,
+                   "evildead guest killed by deadlock detection")
+        print("ok: run evildead-pe.exe contained by "
+              "deadlock detection")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after evildead")
+        print("ok: compat layer alive after evildead")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 実 MinGW スレッドゲスト (mingw-thread-pe.exe) ---
+        # 実物の MinGW クロスコンパイラでビルドした
+        # スレッド使用プログラム: CreateThread /
+        # CriticalSection / TLS / WaitForMultipleObjects
+        # を使い、ワーカー 2 本がカウンタを 250 回ずつ
+        # 加算する (合計 500)。main の戻り値 5 が
+        # 終了コードになる。
+        b.send("run mingw-thread-pe.exe")
+        for line in ("mingw thread: up",
+                     "counter=500 exits=101,102 tls=a0",
+                     "mingw thread: ok"):
+            b.wait_for(line, 20, "MinGW thread check: %s" % line)
+        b.wait_for("compat: mingw-thread-pe.exe exited with "
+                   "code 5.", 20, "MinGW thread guest exit code 5")
+        print("ok: run mingw-thread-pe.exe (real MinGW "
+              "threaded binary on PrismOS)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 実ファイル DLL (dllhost-pe.exe、段階 C5) ---
+        # EXE と同一フォルダの plug.dll を静的インポート
+        # で読み、DllMain の実行・関数呼び出し・静的
+        # 変数の保持・データエクスポートを照合する。
+        b.send("run dllhost-pe.exe")
+        for line in ("dllhost: add=42 bump=101,102 "
+                     "attach=77 magic=20730",
+                     "dllhost: OK"):
+            b.wait_for(line, 20, "DLL check: %s" % line)
+        b.wait_for("compat: dllhost-pe.exe exited with "
+                   "code 11.", 20, "DLL guest exit code 11")
+        print("ok: run dllhost-pe.exe (real bundled DLL)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- LoadLibrary の実ファイル経路 (dlldyn) ---
+        b.send("run dlldyn-pe.exe")
+        for line in ("dlldyn: load=set",
+                     "dlldyn: add=42 bump=101 magic=20730 "
+                     "missing=null err=127",
+                     "dlldyn: bad=null bad2=null none=null "
+                     "err=126",
+                     "dlldyn: modulehandle=same",
+                     "dlldyn: after-free=null",
+                     "dlldyn: OK"):
+            b.wait_for(line, 20, "dlldyn check: %s" % line)
+        b.wait_for("compat: dlldyn-pe.exe exited with "
+                   "code 22.", 20, "dlldyn exit code 22")
+        print("ok: run dlldyn-pe.exe (LoadLibrary on a "
+              "real file)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- SEH (seh-pe.exe、段階 C5) ---
+        # __try1 のフィルタが例外コードを見て、
+        # __except1 のブロックへ制御が移り、継続する。
+        b.send("run seh-pe.exe")
+        for line in ("seh: filter code=0xc0000005",
+                     "seh: caught av",
+                     "seh: after av r=5",
+                     "seh: filter code=0xc0000094",
+                     "seh: caught div",
+                     "seh: final r=7"):
+            b.wait_for(line, 20, "SEH check: %s" % line)
+        b.wait_for("compat: seh-pe.exe exited with "
+                   "code 7.", 20, "SEH guest exit code 7")
+        print("ok: run seh-pe.exe (__try/__except works)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 未処理例外の封じ込め (evilseh-pe.exe) ---
+        # フィルタが継続探索を返すので未処理になり、
+        # ゲストだけが終わる。
+        b.send("run evilseh-pe.exe")
+        b.wait_for("evilseh: filter says search", 20,
+                   "evilseh filter ran")
+        b.wait_for("run: evilseh-pe.exe: guest killed "
+                   "(fault, sandbox)", 20,
+                   "evilseh killed as unhandled")
+        print("ok: run evilseh-pe.exe killed (unhandled "
+              "exception contained)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- DllMain のフォルト (evildllhost-pe.exe) ---
+        # 起動列 (DllMain の ATTACH) の中で NULL へ
+        # 書く。ゲストだけが終わり、層は生き残る。
+        b.send("run evildllhost-pe.exe")
+        b.wait_for("run: evildllhost-pe.exe: guest killed "
+                   "(fault, sandbox)", 20,
+                   "evildllhost killed in DllMain")
+        print("ok: run evildllhost-pe.exe killed in "
+              "DllMain (contained)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.",
+                   20, "compat still works after evildllhost")
+        print("ok: compat layer alive after evildllhost")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 壊れた DLL (brokendllhost-pe.exe) ---
+        # .reloc のページ RVA が範囲外。読み込みが
+        # 可視に失敗し、層は壊れない。
+        b.send("run brokendllhost-pe.exe")
+        b.wait_for("cannot load bundled DLL brokendll.dll",
+                   20, "brokendll refused visibly")
+        print("ok: run brokendllhost-pe.exe refused "
+              "(broken relocation)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.",
+                   20, "compat still works after brokendll")
+        print("ok: compat layer alive after brokendll")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 桁あふれする再配置 (wrapdllhost-pe.exe) ---
+        # .reloc が第 1 ブロック大きさ 8・第 2 ブロック
+        # 大きさ 0xFFFFFFF8。旧検査は 32 ビット加算の
+        # 桁あふれで第 2 ブロックを通し、無限ループした。
+        # 読み込みが可視に失敗し、層は壊れない。
+        b.send("run wrapdllhost-pe.exe")
+        b.wait_for("cannot load bundled DLL wrapdll.dll",
+                   20, "wrapdll refused visibly")
+        print("ok: run wrapdllhost-pe.exe refused "
+              "(wraparound relocation)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.",
+                   20, "compat still works after wrapdll")
+        print("ok: compat layer alive after wrapdll")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 巨大な再配置 (hugedllhost-pe.exe) ---
+        # 先頭ブロックの大きさ 0x80000000、ディレクトリの
+        # 大きさ 0xFFFFFFFF。旧検査は通るがブロックは
+        # ファイルをはみ出し、項目の読み取りが範囲外に
+        # 出た。読み込みが可視に失敗し、層は壊れない。
+        b.send("run hugedllhost-pe.exe")
+        b.wait_for("cannot load bundled DLL hugedll.dll",
+                   20, "hugedll refused visibly")
+        print("ok: run hugedllhost-pe.exe refused "
+              "(oversized relocation)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.",
+                   20, "compat still works after hugedll")
+        print("ok: compat layer alive after hugedll")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- C++ 例外の試行 (cpp-pe.exe、段階 C5) ---
+        # libgcc の _Unwind が RtlLookupFunctionEntry /
+        # RtlVirtualUnwind で throw / catch できるか。
+        b.send("run cpp-pe.exe")
+        b.wait_for("cpp: caught 42", 30, "cpp catch")
+        b.wait_for("cpp: done got=42", 20, "cpp done")
+        b.wait_for("compat: cpp-pe.exe exited with "
+                   "code 3.", 20, "cpp exit code 3")
+        print("ok: run cpp-pe.exe (C++ throw/catch)")
         b.wait_for("prismos> ", 20, "shell prompt")
 
         # --- GUI な PE ゲスト (gui-pe.exe、27H2 段階 3) ---
@@ -1675,6 +2027,243 @@ def main():
         print("ok: run gui11-pe.exe (stage 13 end to end)")
         b.wait_for("prismos> ", 20, "shell prompt")
 
+        # --- DLGTEMPLATEEX・斜体・オーナードローの
+        # PE ゲスト (gui12-pe.exe、27H2 段階 14) ---
+        # ダイアログは単位 (20,20) 200x120 → 表面
+        # (40,40) 400x240。LISTBOX は (10,10) 120x60
+        # 単位 → 表面 (60,60) 240x120、行高は
+        # WM_MEASUREITEM で決めた 28。ゲストは
+        # WM_DRAWITEM で項目 0=赤、1=緑、2=青に塗る。
+        for _attempt in range(3):
+            b.send("run gui12-pe.exe")
+            try:
+                b.wait_for("run gui12-pe.exe", 5,
+                           "GUI12 run echo")
+                break
+            except CompatTestFailure:
+                continue
+        b.wait_for("gui12: up", 20, "GUI12 window created")
+        b.wait_for("gui12: measure ok", 20,
+                   "GUI12 WM_MEASUREITEM answered")
+        b.wait_for("gui12: dlg ok", 20,
+                   "GUI12 EX dialog initialised")
+        b.wait_for("gui12: draw ok", 20,
+                   "GUI12 WM_DRAWITEM delivered")
+        print("ok: gui12-pe.exe EX dialog owner-draw "
+              "callbacks")
+        # 項目の色: 項目 0 の中央 (180,75) は赤、
+        # 項目 1 の中央 (180,103) は緑、項目 2 の
+        # 中央 (180,131) は青 (表面座標)。
+        wait_gui_pixel(180, 75, (0xFF, 0x00, 0x00), 15,
+                       "GUI12 item 0 drawn red")
+        wait_gui_pixel(180, 103, (0x00, 0xFF, 0x00), 10,
+                       "GUI12 item 1 drawn green")
+        wait_gui_pixel(180, 131, (0x00, 0x00, 0xFF), 10,
+                       "GUI12 item 2 drawn blue")
+        print("ok: gui12-pe.exe owner-draw item colours")
+        # 項目 2 をクリックすると LBN_SELCHANGE で
+        # ダイアログが EndDialog(7) して閉じる。
+        click_at(surf_x + 180, surf_y + 131)
+        b.wait_for("gui12: sel ok", 20,
+                   "GUI12 selchange reported")
+        b.wait_for("gui12: dlg done", 20,
+                   "GUI12 dialog returned 7")
+        print("ok: gui12-pe.exe click ended the EX dialog")
+        # 斜体はゲスト自身が GetPixel で検証する。
+        b.wait_for("gui12: italic ok", 20,
+                   "GUI12 italic shear verified")
+        print("ok: gui12-pe.exe synthesized italic")
+        b.wait_for("gui12: ready", 20, "GUI12 ready")
+        # 本体をクリックして 'Q' で正常終了。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui12: done", 20, "GUI12 finished")
+        b.wait_for("compat: gui12-pe.exe exited with code 0.",
+                   20, "GUI12 exit code 0")
+        print("ok: run gui12-pe.exe (stage 14 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- オーナードローメニューと CF_DIB の
+        # PE ゲスト (gui13-pe.exe、27H2 段階 15) ---
+        # 窓は表面 (40,30) 480x340。バー項目は
+        # 測定で幅 120 になりゲストが緑で塗る。
+        # ポップアップは (40,54) に 160x56 で開き、
+        # 項目 501 (チェック付き) を赤、502 を緑に
+        # 塗る。TrackPopupMenu は (100,100) に開き、
+        # 601 を青、602 を赤に塗る。
+        for _attempt in range(3):
+            b.send("run gui13-pe.exe")
+            try:
+                b.wait_for("run gui13-pe.exe", 5,
+                           "GUI13 run echo")
+                break
+            except CompatTestFailure:
+                continue
+        b.wait_for("gui13: up", 20, "GUI13 window created")
+        b.wait_for("gui13: dib ok", 20,
+                   "GUI13 CF_DIB round trip")
+        b.wait_for("gui13: measure ok", 20,
+                   "GUI13 menu WM_MEASUREITEM answered")
+        b.wait_for("gui13: bar draw ok", 20,
+                   "GUI13 bar item WM_DRAWITEM delivered")
+        print("ok: gui13-pe.exe clipboard + menu measure "
+              "and bar draw")
+        wait_gui_pixel(100, 42, (0x00, 0xFF, 0x00), 15,
+                       "GUI13 bar item painted green")
+        b.wait_for("gui13: ready", 20, "GUI13 ready")
+        # バー項目をクリックしてポップアップを開く。
+        click_at(surf_x + 100, surf_y + 42)
+        b.wait_for("gui13: draw ok", 20,
+                   "GUI13 popup items drawn by the guest")
+        wait_gui_pixel(120, 69, (0xFF, 0x00, 0x00), 15,
+                       "GUI13 item 501 painted red")
+        wait_gui_pixel(120, 95, (0x00, 0xFF, 0x00), 10,
+                       "GUI13 item 502 painted green")
+        print("ok: gui13-pe.exe owner-draw popup colours")
+        # 項目 501 をクリックすると WM_COMMAND が
+        # 来て、ゲストが TrackPopupMenu を出す。
+        click_at(surf_x + 120, surf_y + 69)
+        b.wait_for("gui13: cmd ok", 20,
+                   "GUI13 menu command delivered")
+        b.wait_for("gui13: track draw ok", 20,
+                   "GUI13 tracked popup items drawn")
+        wait_gui_pixel(180, 115, (0x00, 0x00, 0xFF), 15,
+                       "GUI13 item 601 painted blue")
+        wait_gui_pixel(180, 141, (0xFF, 0x00, 0x00), 10,
+                       "GUI13 item 602 painted red")
+        print("ok: gui13-pe.exe TrackPopupMenu owner-draw")
+        # 項目 601 をクリックすると戻り値 601。
+        click_at(surf_x + 180, surf_y + 115)
+        b.wait_for("gui13: track ok", 20,
+                   "GUI13 TrackPopupMenu returned 601")
+        print("ok: gui13-pe.exe tracked popup command")
+        # 本体をクリックして 'Q' で正常終了。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui13: done", 20, "GUI13 finished")
+        b.wait_for("compat: gui13-pe.exe exited with code 0.",
+                   20, "GUI13 exit code 0")
+        print("ok: run gui13-pe.exe (stage 15 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 可変高オーナードロー、ドロップダウン、
+        # CF_BITMAP、WS_EX_TOPMOST の PE ゲスト
+        # (gui14-pe.exe、27H2 段階 16) ---
+        # 窓は表面 (40,30) 480x340。LISTBOX は
+        # (50,40) 200x150 で項目高 18/25/32、ゲストが
+        # 緑で塗る。コンボは (50,210) 200x26、表示部を
+        # 青で塗る。ドロップは (50,234) 200x68 で開き、
+        # 項目高 22、選択中は赤・他は緑。
+        def move_at(sx, sy):
+            for _ in range(8):
+                b.hmp("mouse_move -200 -200")
+            x, y = sx, sy
+            while x > 0 or y > 0:
+                dx = min(200, x)
+                dy = min(200, y)
+                b.hmp("mouse_move %d %d" % (dx, dy))
+                x -= dx
+                y -= dy
+            time.sleep(0.4)
+
+        for _attempt in range(3):
+            b.send("run gui14-pe.exe")
+            try:
+                b.wait_for("run gui14-pe.exe", 5,
+                           "GUI14 run echo")
+                break
+            except CompatTestFailure:
+                continue
+        b.wait_for("gui14: up", 20, "GUI14 window created")
+        b.wait_for("gui14: bmp ok", 20,
+                   "GUI14 CF_BITMAP round trip")
+        b.wait_for("gui14: topmost ok", 20,
+                   "GUI14 WS_EX_TOPMOST band verified")
+        b.wait_for("gui14: var draw ok", 20,
+                   "GUI14 variable item rects delivered")
+        b.wait_for("gui14: var ok", 20,
+                   "GUI14 variable heights and caret")
+        print("ok: gui14-pe.exe variable listbox + bitmap "
+              "+ topmost")
+        wait_gui_pixel(100, 50, (0x00, 0xFF, 0x00), 15,
+                       "GUI14 listbox item 0 painted green")
+        wait_gui_pixel(100, 100, (0x00, 0xFF, 0x00), 10,
+                       "GUI14 listbox item 2 painted green")
+        b.wait_for("gui14: disp ok", 20,
+                   "GUI14 combo display part drawn")
+        b.wait_for("gui14: ready", 20, "GUI14 ready")
+        wait_gui_pixel(100, 220, (0x00, 0x00, 0xFF), 15,
+                       "GUI14 display part painted blue")
+        # コンボをクリックしてドロップを開く。
+        click_at(surf_x + 60, surf_y + 220)
+        b.wait_for("gui14: drop ok", 20,
+                   "GUI14 drop items drawn by the guest")
+        wait_gui_pixel(60, 245, (0x00, 0xFF, 0x00), 15,
+                       "GUI14 drop item 0 painted green")
+        wait_gui_pixel(60, 265, (0xFF, 0x00, 0x00), 10,
+                       "GUI14 drop item 1 painted red")
+        print("ok: gui14-pe.exe owner-draw dropdown list")
+        # 項目 2 の上へ移動すると ODA_SELECT が届く。
+        move_at(surf_x + 60, surf_y + 290)
+        b.wait_for("gui14: hot ok", 20,
+                   "GUI14 hot item redrawn with ODA_SELECT")
+        print("ok: gui14-pe.exe dropdown hot tracking")
+        # Enter で確定し CBN_SELCHANGE が届く。
+        b.hmp("sendkey ret")
+        b.wait_for("gui14: sel ok", 20,
+                   "GUI14 Enter committed the selection")
+        print("ok: gui14-pe.exe dropdown commit")
+        # 本体をクリックして 'Q' で正常終了。
+        click_at(surf_x + 400, surf_y + 300)
+        b.hmp("sendkey q")
+        b.wait_for("gui14: done", 20, "GUI14 finished")
+        b.wait_for("compat: gui14-pe.exe exited with code 0.",
+                   20, "GUI14 exit code 0")
+        print("ok: run gui14-pe.exe (stage 16 end to end)")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 10 (evilgui10-pe.exe) ---
+        # メニューの WM_DRAWITEM の処理中にアドレス
+        # 0 へ書く。新しいコールバック経路の中で
+        # 落ちてもゲストだけが終わること。
+        b.send("run evilgui10-pe.exe")
+        b.wait_for("evil10: ready", 20, "evil GUI10 started")
+        b.wait_for("evil10: draw", 20,
+                   "evil GUI10 saw menu WM_DRAWITEM")
+        b.wait_for("run: evilgui10-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI10 guest killed in WM_DRAWITEM")
+        print("ok: run evilgui10-pe.exe killed inside "
+              "menu WM_DRAWITEM")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI10 crash")
+        print("ok: compat layer alive after the GUI10 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 細工 GUI ゲスト 9 (evilgui9-pe.exe) ---
+        # WM_DRAWITEM の処理中にアドレス 0 へ書く。
+        # オーナードローのコールバック経路の中で
+        # 落ちてもゲストだけが終わること。
+        b.send("run evilgui9-pe.exe")
+        b.wait_for("evil9: ready", 20, "evil GUI9 started")
+        b.wait_for("evil9: init", 20,
+                   "evil GUI9 dialog initialised")
+        b.wait_for("evil9: draw", 20,
+                   "evil GUI9 saw WM_DRAWITEM")
+        b.wait_for("run: evilgui9-pe.exe: guest killed "
+                   "(fault, sandbox)", 25,
+                   "evil GUI9 guest killed in WM_DRAWITEM")
+        print("ok: run evilgui9-pe.exe killed inside "
+              "WM_DRAWITEM")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("run hello.elf")
+        b.wait_for("compat: hello.elf exited with code 0.", 20,
+                   "compat still works after the GUI9 crash")
+        print("ok: compat layer alive after the GUI9 crash")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
         # --- 細工 GUI ゲスト 6 (evilgui6-pe.exe) ---
         # WM_HSCROLL の処理中にアドレス 0 へ書く。新しい
         # スクロール通知の経路の中で落ちてもゲストだけ
@@ -1779,14 +2368,21 @@ def main():
     # 悪意ゲストのページフォルト (0xe) が 1 回だけ起きて
     # 処理されるのが正常。それ以外の例外 (特に二重フォルト
     # 0x8 とトリプルフォルト) があれば失敗とする。
+    # 段階 C5 の SEH ゲストはゼロ除算 (0x0) も意図的に
+    # 起こして捕捉を検証するため、リング 3 (cpl=3) の
+    # 0x0 だけは次の行の文脈とあわせて許可する。
     try:
         with open(DEBUG_LOG, "rb") as f:
             dbg = f.read().decode("utf-8", "replace")
         bad = []
-        for line in dbg.splitlines():
+        lines = dbg.splitlines()
+        for i, line in enumerate(lines):
             if "Triple fault" in line:
                 bad.append(line)
             elif "check_exception" in line and "new 0xe" not in line:
+                if ("new 0x0" in line and i + 1 < len(lines)
+                        and "cpl=3" in lines[i + 1]):
+                    continue
                 bad.append(line)
         if bad:
             print("MISSING: unexpected exception in QEMU debug log:")

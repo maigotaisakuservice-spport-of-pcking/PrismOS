@@ -25,7 +25,7 @@ extern uint64_t compat_guest_cr3; /* compat_gate.S の .bss */
  * 7 本 (時計・カレンダー・ペイント・連絡先・写真・音楽・
  * 通知履歴) + 自己テスト用 1 本が上限で、余裕を見て 10。
  * セッションはサーフェス (画面全体分) を 1 つずつ持つ。 */
-#define GUISESS_MAX 10
+#define GUISESS_MAX 16
 
 typedef struct {
     int used;
@@ -421,6 +421,47 @@ static int sess_notif(compat_gui_notif *n) {
     return g_hooks.notif(n);
 }
 
+static int sess_recorder(compat_gui_recorder *a) {
+    if (g_hooks.recorder == NULL) {
+        return -1;
+    }
+    return g_hooks.recorder(a);
+}
+
+static int sess_camera(compat_gui_camera *a) {
+    if (g_hooks.camera == NULL) {
+        return -1;
+    }
+    if (a->op == COMPAT_GUI_CAMERA_DRAW_FRAME) {
+        /* フレーム描画はサーフェスへ差し替えてから渡す
+         * (画像描画と同じ)。 */
+        guisess *s = g_cur;
+        if (s == NULL || sess_begin_draw(s) != 0) {
+            return -1;
+        }
+        int rc = g_hooks.camera(a);
+        fb_redirect_end();
+        return rc;
+    }
+    return g_hooks.camera(a);
+}
+
+static int sess_video(compat_gui_video *a) {
+    if (g_hooks.video == NULL) {
+        return -1;
+    }
+    if (a->op == COMPAT_GUI_VIDEO_DRAW_FRAME) {
+        guisess *s = g_cur;
+        if (s == NULL || sess_begin_draw(s) != 0) {
+            return -1;
+        }
+        int rc = g_hooks.video(a);
+        fb_redirect_end();
+        return rc;
+    }
+    return g_hooks.video(a);
+}
+
 static const compat_gui_io g_sess_gui_io = {
     .wait_event = sess_wait_event,
     .time = sess_time,
@@ -439,6 +480,9 @@ static const compat_gui_io g_sess_gui_io = {
     .set_wallpaper = sess_set_wallpaper,
     .audio = sess_audio,
     .notif = sess_notif,
+    .recorder = sess_recorder,
+    .camera = sess_camera,
+    .video = sess_video,
 };
 
 /* ---- ターン実行 ---- */

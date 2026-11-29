@@ -287,6 +287,34 @@ PIN ダイアログが表示されない問題も修正しました。
   appisolation-test で 4 本すべての起動・描画・実操作と、
   7 本のセッションが生きている状態での異常終了の
   封じ込めを検証しました（make test 5,190 件／0 失敗）。
+- **内蔵アプリのプロセス隔離（第 3 バッチ、2026-11-29 の
+  リリース後更新）**: レコーダー・カメラ・動画の 3 本も
+  同じ仕組みで分離しました（分離済みは計 10 本、残り
+  14 本は同一アドレス空間のまま）。3 本とも、デバイスと
+  大きなバッファと再生・録音・配信の状態はシェル側に
+  保持し、ゲストは操作と状態取得と描画指示だけを行う
+  委譲型です。この 3 本のために GUI システムコールを
+  3 本追加しました：レコーダー（録音・再生・停止・
+  削除。採取と保存はシェル側）、カメラ（開始・停止・
+  形式切替・撮影・フレーム描画。ポーリングとフレーム
+  バッファはシェル側）、動画（再生切替・シーク・音量・
+  フレーム描画。フレーム進行とフレーム音声はシェル側）。
+  セッション上限は 10 から 16 に増やしました。
+  トランプゲーム集は大規模なロジック移植になるため
+  今回は見送りました。移行の過程で、実バグが 3 件
+  見つかり直しました：サンドボックス実行中に PIT の
+  分周が変わり音声の同期待ちが終わらなくなる問題
+  （OS 全体が固まる）、PIT のモードの残留で以後の
+  同期待ちがすべて半分の時間で終わる問題、SB16 の
+  DMA バッファが確保順によっては ISA DMA の届かない
+  16MB 以上に置かれ無関係なメモリを再生する問題
+  （分離前から存在した潜在バグ）。あわせて動画の
+  フレーム進行間隔の量子化も直しました。
+  appisolation-test で 3 本すべての起動・描画・実操作と、
+  10 本のセッションが生きている状態での異常終了の
+  封じ込めを検証し、video-audio-test でも分離版の
+  再生音声が内蔵版と同一であることを確認しました
+  （make test 5,936 件／0 失敗）。
 - **文字サイズ「特大」のはみ出し**: 文字拡大（X2）は
   クリップ導入と主要画面の追従まで実施しましたが、
   最大サイズ（特大）では設定ページなど固定レイアウトの
@@ -695,3 +723,549 @@ LB_GETCARETINDEX は、選択と独立した
 DLGTEMPLATEEX、IsDialogMessage、
 フォントの斜体は未実装で、今後の
 課題です。
+
+### 進捗（2026-11-29）: 段階 (14) DLGTEMPLATEEX・斜体・オーナードローを実装
+
+段階 (14) として、ダイアログと描画の
+残りを実装しました。(1) DLGTEMPLATEEX
+（先頭 0x0001 + 署名 0xFFFF）を
+解析し、モーダルとモードレスの
+両経路で動くようにしました。項目 ID
+は 32 ビットのまま保持し、
+DS_SHELLFONT は通常版と同じ流儀で
+扱います。EX 固有の helpID と
+exStyle、EX フォントの太さ・斜体
+指定・文字セットは読み取りますが、
+対応する概念が無いため反映しません
+（pe.h に明記）。(2) フォントの斜体。
+lfItalic のフォントを選んだ
+TextOutA は、AA 描画で行ごとに
+ずらす合成斜体で描かれるように
+なりました。ホスト描画コントロール
+の文字には適用されず、書体は
+引き続き内蔵 1 書体のみです。
+(3) オーナードロー項目。LISTBOX と
+CBS_SIMPLE の COMBOBOX の
+OWNERDRAWFIXED に対応しました。
+行高は WM_MEASUREITEM、描画は
+WM_DRAWITEM でゲストへ依頼し、
+DRAWITEMSTRUCT の rcItem 内へ
+ゲストが GDI で描けます。選択・
+フォーカスの状態と action の値は
+実物どおりです。OWNERDRAWVARIABLE
+とドロップダウン形式のオーナー
+ドローは作成時に失敗します。
+テスト用 GUI PE で EX ダイアログの
+測定・描画・選択変更と斜体の
+ピクセル傾斜を検証し、WM_DRAWITEM
+の中で落ちる細工ゲストでも層が
+生き残ることを確認しました
+（compat-test PASSED、単体テスト
+5,373 件／0 失敗）。メニューの
+オーナードロー項目、OWNERDRAW
+VARIABLE、ドロップダウン形式の
+オーナードロー、クリップボードの
+その他の形式、IsDialogMessage、
+複数書体は未実装で、今後の
+課題です。
+
+### 進捗（2026-11-29）: 段階 (15) メニューのオーナードロー・CF_DIB・helpID/exStyle を実装
+
+段階 (15) として、メニューと
+クリップボードとダイアログの
+残りを実装しました。(1) メニューの
+オーナードロー項目。MF_OWNERDRAW の
+項目は大きさを WM_MEASUREITEM
+（CtlType は ODT_MENU）でゲストへ
+聞き、描画を WM_DRAWITEM で依頼
+します。ポップアップ項目には
+メニュー専用の DC を渡し、ゲストが
+項目ごとに色を変えて描けます。
+チェック・無効・グレー等の状態も
+実物の意味で渡します。あわせて、
+コールバックの中からモーダルな
+API を呼んでも壊れないよう、
+ランナーの土台（深さごとの
+ディスパッチスタックと、モーダル
+待ちの再開フレームの保存）を
+直しました。(2) クリップボードに
+CF_DIB / CF_DIBV5 を追加しました。
+DIB をバイト列として検証して
+保持し、DIBV5 から DIB への変換も
+行います。EnumClipboardFormats で
+形式を列挙できます。CF_BITMAP は
+ビットマップオブジェクトが無い
+ため未対応のままです。(3)
+DLGTEMPLATEEX の helpID と
+exStyle を保持し、
+GetWindowContextHelpId /
+SetWindowContextHelpId と
+GetWindowLongA で読み書きできる
+ようにしました。WS_EX_* で実際に
+効くのは WS_EX_TRANSPARENT
+だけです。USER32 は 77 API に
+なりました。テスト用 GUI PE で
+DIB の往復、メニューの測定・描画・
+コマンドからの TrackPopupMenu を
+検証し、メニューの WM_DRAWITEM の
+中で落ちる細工ゲストでも層が
+生き残ることを確認しました
+（compat-test PASSED、単体テスト
+5,552 件／0 失敗、power-menu-test／
+desktop-test／boot-test PASSED）。
+OWNERDRAWVARIABLE、ドロップダウン
+形式のオーナードロー、IsDialog
+Message、複数書体は未実装で、
+今後の課題です。
+
+### 進捗（2026-11-29）: 互換トラック段階 C1（ローダー基盤の拡張）
+
+GUI トラックと並行するコンソール／CRT／
+ローダー基盤トラックの第 1 段階として、
+PE ローダーの土台を拡張しました。
+(1) インポートの上限を総数 64 → 1024、
+DLL 名長 32 → 64 バイトへ引き上げ、
+33 文字の api-ms-win-crt-* 系 DLL 名も
+パースできるようになりました。
+(2) TLS ディレクトリを解析し、
+テンプレート複写と _tls_index の解決
+（スロット 0）まで対応しました。
+TLS コールバックは配列を保持する
+だけで、呼び出しは次の段階で行います。
+(3) 最小 TEB／PEB を構築し、ゲスト
+実行中は GS ベースが TEB を指すように
+なりました。(4) SizeOfStackReserve を
+実スタックへ反映しました（下限 16 KB、
+上限 8 MB、全量を読み込み時に
+コミット）。(5) ヒープを 16 MB の
+フリーリスト方式にし、HeapFree の
+実解放、HeapReAlloc／HeapSize、
+HEAP_ZERO_MEMORY に対応しました
+（KERNEL32 は 61 API）。
+実証ゲスト hello3-pe.exe で TEB／
+TLS／PEB／ヒープを実機で確認し、
+compat-test PASSED（単体テスト
+5,427 件／0 失敗、power-menu-test／
+desktop-test／boot-test PASSED）。
+正直な到達範囲として、CRT がまだ
+無いため実在のバイナリは動きません。
+次は段階 C2（msvcrt のホスト実装と
+起動列）です。
+
+### 進捗（2026-11-29）: 互換トラック段階 C2（msvcrt 実装と起動列）
+
+(1) msvcrt.dll の中核サブセットを
+ホスト実装しました。メモリ（malloc
+系は KERNEL32 ヒープへ委譲）、
+文字列・メモリ操作、stdio（printf
+系の書式化は整数演算だけの正確な
+変換で %f／%e／%g に対応、ファイル
+系は CreateFile／ReadFile／
+WriteFile の上に構築）、低レベル
+入出力、起動・終了（__getmainargs、
+_initterm、atexit の保持と終了時の
+実行、_fmode 等のデータインポート
+の実体化）、時刻、変換（CP932
+対応）です。表に無い関数と浮動
+小数点を返す関数は、読み込み時に
+可視に失敗します。(2) C1 で記録
+だけだった TLS コールバックを、
+エントリの前に実際に呼ぶように
+しました。コールバックの中で例外を
+起こすゲスト（evilcrt-pe.exe）は
+ゲストだけが終了し、層は生き残り
+ます。(3) KERNEL32 に変換
+（UTF-8／UTF-16／CP932）、
+GetACP、性能カウンタ、コマンド
+ラインと環境変数の W 版最小限等を
+追加し、89 API になりました。
+(4) ファイル系は同時オープン
+32 本、シークしての上書き、名前
+保持長 255 文字へ増強しました。
+(5) 実コンパイラ検証として MinGW
+クロスコンパイラを導入し、printf／
+malloc／ファイル入出力／atexit を
+使う実物のコンソールプログラムを
+ビルドして PrismOS 上で実行しま
+した（mingw-pe.exe：CRT の起動列
+から main、ファイルの読み戻し、
+atexit ハンドラ、終了コード 7
+まで完走）。この過程で、ゲスト
+区間で SSE を有効にすること
+（CR4 の OSFXSR）と、合成コール
+バックフレームに呼び出し元の
+ホームスペースを確保することが
+実バイナリには必要と分かり、
+どちらも実装しました。検証は
+compat-test PASSED 172 件
+（単体テスト 5,662 件／0 失敗、
+power-menu-test／desktop-test／
+boot-test PASSED）。正直な到達
+範囲は「MinGW でビルドされた
+単純なコンソールプログラム
+（stdio + malloc + 文字列処理
+中心）」です。UCRT 系の DLL、
+LoadLibrary／GetProcAddress、
+スレッド、SEH は未対応で、それら
+を要するバイナリは読み込み時に
+失敗します。
+
+### 進捗（2026-11-29）: 互換トラック段階 C3（UCRT と動的解決）
+
+(1) api-ms-win-crt-* 群を、C2 の
+CRT 実装へのフォワーディングと
+して受けられるようにしました。
+DLL 名を分類（runtime／stdio／
+heap／string／convert／time／
+environment／locale／private／
+filesystem／process）へ写し、
+分類で絞って振り分けます。
+ucrtbase.dll も同じ実装の別名
+として受けます。UCRT の起動列
+（__p___argc 等の実体、
+_configure_*_argv による
+コマンドライン解析と実体への
+反映、環境配列の構築、
+__stdio_common_vfprintf／
+vfwprintf、_tzset 等）も実装
+しました。(2) VCRUNTIME140.dll
+は非例外部分のみ受けます
+（メモリ・文字列関数、
+__security_cookie の実体と
+__security_check_cookie の照合）。
+__C_specific_handler は継続探索
+を返すのみで、SEH の配送は
+しません（段階 C5）。(3)
+LoadLibrary／GetProcAddress を
+ホスト実装済み DLL に対して
+だけ実装しました（KERNEL32 は
+93 API）。実ファイルの DLL は
+読まず、未対応名は NULL＋
+エラー 126 で失敗します。
+GetProcAddress が返す関数
+アドレスは動的スタブページの
+トランポリンで、呼び出しは
+インポート経由と完全に同じ
+経路を通ります。(4) 実コンパイラ
+検証として、MinGW で UCRT
+リンク（-lucrt）した実バイナリ
+（ucrt-mingw-pe.exe：api-ms
+分割インポート 69 件）が CRT
+起動列を通って完走し、動的解決
+も実証しました。未対応 DLL 名や
+実在しない関数名が可視に失敗
+することも細工ゲスト
+（evildyn-pe.exe）で確認して
+います。検証は compat-test
+PASSED 176 件（単体テスト
+5,702 件／0 失敗、power-menu-
+test／desktop-test／boot-test
+PASSED）。正直な到達範囲は
+「MinGW の msvcrt リンクと
+UCRT リンクの単純なコンソール
+プログラム」です。実ファイル
+DLL の読み込み、スレッド、SEH
+は未対応です。
+
+### 進捗（2026-11-29）: 互換トラック段階 C4（協調スレッドと同期）
+
+(1) 協調スレッドを実装しました。
+CreateThread／ExitThread／
+GetExitCodeThread／
+GetCurrentThread／
+SuspendThread／ResumeThread
+（KERNEL32 は 106 API）。
+スレッドごとに専用のスタックと
+TEB（TLS 配列を含む）を用意し、
+開始ルーチンの戻りは専用スタブ
+経由で終了処理へ接続します。
+**真の並行実行ではありません**:
+切り替わるのは待ちに入る
+呼び出し（Wait 系、競合した
+EnterCriticalSection、Sleep）と
+スレッドの終了のときだけです。
+計算を回し続けるスレッドは他を
+飢えさせます（その場合は従来
+どおりウォッチドッグがゲスト
+全体を止めます）。(2) 同期。
+WaitForSingleObject／
+WaitForMultipleObjects
+（スレッドハンドル、イベント、
+ミューテックス。期限はこの層の
+tick＝RTC 由来 1 秒粒度で評価）、
+CreateEventA／SetEvent／
+ResetEvent（手動・自動リセット。
+名前付きはエラー 87 で未対応）、
+CreateMutexA／ReleaseMutex
+（再入を数え、放棄は通常の
+シグナルとして扱います）。
+CriticalSection は C2 の
+単一スレッド帳簿から実意味論へ
+格上げし、競合時は待ちに入り
+ます。(3) TLS API の値を
+スレッドごとに分け、C1 の TLS
+テンプレートもスレッドごとに
+複製します。FlsAlloc 系は
+引き続き未対応です。(4) CRT の
+_beginthreadex／_beginthread／
+_endthreadex／_endthread も
+協調スレッドへ接続しました。
+(5) 全スレッドが無期限の待ちに
+入った場合は行き詰まりとして
+ゲストを終了させます
+（evildead-pe.exe で検証し、
+層は生き残ります）。(6) 実
+コンパイラ検証として、MinGW で
+ビルドしたスレッド使用
+プログラム（mingw-thread-pe
+.exe：カウンタ 500、終了
+コード 101／102、TLS 分離を
+main が照合）が完走しました。
+合成ゲスト thr-pe.exe（イベント
+のブロックと起床を含む）でも
+検証しています。検証は
+compat-test PASSED 180 件
+（単体テスト 5,787 件／0 失敗、
+power-menu-test／desktop-test／
+boot-test PASSED）。正直な制限:
+協調実行のためタイミング依存の
+激しいアプリや真の並行を前提に
+するアプリは対象外です。CRT の
+内部バッファ（gmtime の作業場、
+strtok の保存位置、stdio の
+状態）はスレッド間で共有の
+ままなので、複数スレッドが
+同じ CRT 関数を交互に使うと
+内容が混ざることがあります。
+ワーカースレッドからの GUI
+呼び出しと GUI コールバック内の
+待ちは検証範囲外です。
+PulseEvent／TerminateThread／
+DuplicateHandle は未対応
+（インポート時点で失敗）。
+実ファイル DLL の読み込みと
+SEH は段階 C5 です。
+
+### 進捗（2026-11-29）: 段階 (16) 可変高オーナードロー・CF_BITMAP・最前面バンド・キャレットを実装
+
+段階 (16) として、GUI の残りを
+実装しました。(1) OWNERDRAW
+VARIABLE。LISTBOX / COMBOBOX の
+項目ごとに WM_MEASUREITEM を
+届け、返された高さを項目ごとに
+保持します。描画・当たり判定・
+スクロール・ドロップの寸法は
+全て項目ごとの高さの累積で
+計算し、項目の高さのメッセージ
+も項目ごとの値を返します。(2)
+ドロップダウンのオーナードローの
+仕上げ。閉じた DROPDOWNLIST の
+表示部と、開いているドロップ
+一覧の項目をゲストが描きます
+（一覧には専用の DC を渡し、
+強調の移動では ODA_SELECT が
+届きます）。所有者窓の再描画が
+開いている一覧を上塗りする
+不具合を実機検証で見つけ、
+EndPaint の復旧で描き直すよう
+直しました。(3) クリップボードに
+CF_BITMAP を追加しました。
+ヘッダとビット列を検証して
+保持し、DIB と相互変換できる
+範囲で変換します（4/8bpp の
+BITMAP はパレットが無いため
+CF_DIB では取り出せません）。
+(4) WS_EX_TOPMOST に最前面
+バンドの実効果を、WS_EX_
+NOACTIVATE にクリックで
+アクティブ化しない実効果を
+付けました。WS_EX_TOOLWINDOW
+は対象のタイトルバーが無いため
+保持のみのままです。(5) 選択と
+独立したキャレットを導入し、
+LB_SETCARETINDEX /
+LB_GETCARETINDEX に対応
+しました。新しい API は増えて
+いません（USER32 77 のまま）。
+テスト用 GUI PE で可変高の
+測定と描画、キャレット、
+CF_BITMAP の往復、最前面
+バンド、ドロップ一覧の描画と
+確定を検証しました
+（compat-test PASSED 185 件、
+単体テスト 5,901 件／0 失敗、
+power-menu-test／desktop-test／
+boot-test PASSED）。IsDialog
+Message、複数書体、ホスト描画
+テキストの斜体、EX フォント
+指定、その他の WS_EX_* は
+未実装で、今後の課題です。
+
+### 進捗（2026-11-29）: Live USB イメージを両対応ハイブリッド構成に作り替え
+
+実機（ノート PC）の Live USB が
+起動しないという報告を受けて
+調べたところ、従来の Live USB
+イメージは CD 用 ISO のコピーで、
+MBR が protective のみ（実
+ブートコードなし）でした。
+レガシー BIOS が USB メモリを
+ハードディスクとして起動する
+経路では原理的に起動できない
+製品欠陥です。リリース時の
+検証が QEMU の CD 起動のみ
+だったため、USB の HDD 起動
+経路は未検証のままでした。
+
+`make live-usb` を専用ビルダー
+（scripts/make-live-usb.py）に
+切り替え、ディスクイメージと
+して組み直しました。構成は
+MBR パーティション形式で、
+P1（64MB、FAT16、起動可能）に
+limine-bios.sys / limine.conf /
+カーネルと EFI/BOOT/BOOTX64.EFI
+を置き、MBR には limine
+bios-install でブートコードを
+入れました。P2 には空の
+PRISMFS を置きます（インス
+トール済みディスクと同じ配置）。
+GPT でなく MBR にしたのは、
+レガシー経路が MBR の実
+ブートコードを必須とすること、
+UEFI は MBR 上の FAT からでも
+フォールバック起動できるため
+両立することによります。FAT の
+クラスタは 8KB にし、ファーム
+ウェア経由の読み込み回数を
+減らしました。CD 用 ISO
+（make iso）の経路は変更して
+いません。
+
+検証は QEMU 8.2.2 で行い、
+SeaBIOS の HDD 起動、OVMF
+（UEFI）の HDD 起動のどちらも
+デスクトップ到達を確認し、
+live-usb-test（USB スト
+レージ経由）も PASSED、
+boot-test PASSED、単体テスト
+5,901 件／0 失敗でした。
+正直な限界として、これは
+QEMU 上の検証であり、報告の
+あった実機そのもので起動する
+保証にはなりません。実機での
+確認は未実施です。また検証の
+初期に、負荷の高い状況で
+USB 起動が極端に遅くなる
+（制限時間内にバナーが出ない）
+事象と、シェル初期化で 1 回
+だけ例外停止する事象を観測
+しましたが、後者はクラスタ
+拡大後の複数回の起動では
+再現していません。
+
+### 進捗（2026-11-29）: 互換トラック段階 C5（実ファイル DLL と SEH）
+
+互換トラックの最終段階として、
+実ファイル DLL
+の読み込みと SEH（構造化例
+外処理）を実装しました。(1)
+実ファイル
+DLL。アプリと同一フォルダの
+DLL のみを許可し（設計判断
+として確定済み）、同じアドレス
+空間へ配置して、DLL 自身の
+インポート解決、再配置、TLS
+、DllMain（ATTACH
+/ DETACH）を実行します
+。LoadLibrary /
+GetProcAddress 
+も実ファイル対応になり、フォル
+ダ外を指す名前（パス区切りや
+".." を含むもの）はエラー
+126 で可視に拒否します。F
+reeLibrary
+で参照数が 0 になったら
+DETACH を呼びますが、ペ
+ージの解放はプロセス終了まで行
+いません（再読み込みは
+ATTACH のみやり直します
+）。DllMain
+の中からの入れ子の
+LoadLibrary
+はエラー 1114
+で拒否します。
+
+(2) SEH。x64 の
+.pdata / .xdata
+に基づく例外配送を実装しました
+。アクセス違反やゼロ除算などの
+ハードウェア例外を捕捉し、関数
+テーブルを引いて
+UNWIND_INFO を解釈
+し、言語ハンドラとフィルタを実
+際に呼びます。__C_spec
+ific_handler はス
+コープ表を解釈する実体として実
+装し、__try/__exce
+pt が成立します。Raise
+Exception / Rtl
+CaptureContext
+/ RtlLookupFunc
+tionEntry / Rtl
+VirtualUnwind /
+RtlUnwindEx
+を追加し（KERNEL32 は
+113 API）、アンワインド
+の到達先フレームでは言語ハンド
+ラを
+TARGET_UNWIND
+付きで最後にもう一度呼びます。
+
+(3)
+実コンパイラ検証。MinGW
+でビルドした EXE と自前
+DLL
+の組（静的インポートと実行時
+LoadLibrary の両方
+で、関数の呼び出し・DllMa
+in の実行・静的変数の保持を
+ゲストが照合）、__try/_
+_except でアクセス違反
+とゼロ除算を捕捉して継続するバ
+イナリ、そして計画では範囲外と
+していた MinGW（libg
+cc）形式の C++ の
+throw/catch（int
+の throw を catch
+して継続）まで完走しました。D
+llMain
+で不正アドレスへ書く
+DLL、壊れた再配置を持つ D
+LL、フィルタが継続探索を返す
+ゲストでも、ゲストだけが終わっ
+て層は生き残ることを確認してい
+ます。検証は compat-
+test PASSED 194
+件（単体テスト 5,920
+件／0 失敗、power-
+menu-
+test／desktop-
+test／boot-test
+PASSED）。
+
+正直な制限:
+__finally は配送しま
+せん（アンワインド中に __C
+_specific_handl
+er が呼ばれたら継続探索を返
+します）。配送中の例外は入れ子
+にせずゲストを終わらせます。フ
+ォルト時点の XMM レジスタ
+は捕捉しません。実行時に読み込
+んだ DLL の TLS は、
+読み込み前に開始したワーカース
+レッドへは伝播しません。MSV
+C 形式の C++ 例外（_C
+xxThrowExceptio
+n）は未対応です。

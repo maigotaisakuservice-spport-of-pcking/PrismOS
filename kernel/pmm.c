@@ -141,6 +141,36 @@ uint64_t pmm_alloc_page(void) {
     return pmm_alloc_pages(1);
 }
 
+uint64_t pmm_alloc_pages_below(size_t count, uint64_t limit) {
+    if (count == 0) {
+        return 0;
+    }
+    uint64_t need = (uint64_t)count * PMM_PAGE_SIZE;
+    limit = align_down(limit, PMM_PAGE_SIZE);
+    for (size_t i = 0; i < range_count; i++) {
+        uint64_t base = ranges[i].base;
+        if (base >= limit) {
+            continue;
+        }
+        uint64_t avail = ranges[i].length;
+        if (base + avail > limit) {
+            avail = limit - base;
+        }
+        if (avail >= need) {
+            ranges[i].base += need;
+            ranges[i].length -= need;
+            if (ranges[i].length == 0) {
+                for (size_t j = i; j + 1 < range_count; j++) {
+                    ranges[j] = ranges[j + 1];
+                }
+                range_count--;
+            }
+            return base;
+        }
+    }
+    return 0;
+}
+
 void pmm_free_pages(uint64_t addr, size_t count) {
     if (addr == 0 || count == 0) {
         return;

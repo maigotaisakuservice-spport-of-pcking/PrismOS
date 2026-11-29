@@ -175,6 +175,27 @@ int gui_notif(gui_notif_io *n) {
                : -1;
 }
 
+int gui_recorder(gui_recorder_io *a) {
+    return gui_call(SYS_GUI_RECORDER, (uint64_t)(uintptr_t)a, 0, 0,
+                    0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_camera(gui_camera_io *a) {
+    return gui_call(SYS_GUI_CAMERA, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_video(gui_video_io *a) {
+    return gui_call(SYS_GUI_VIDEO, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
 /* ---- 小物 ---- */
 
 size_t g_strlen(const char *s) {
