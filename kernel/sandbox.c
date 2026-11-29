@@ -6,6 +6,7 @@
 #include "io.h"
 #include "pic.h"
 #include "pmm.h"
+#include "speaker.h"
 #include "string.h"
 
 #define PG_PRESENT (1ULL << 0)
@@ -222,10 +223,19 @@ void sandbox_watchdog_start(void) {
     watchdog_ticks = 0;
     idt_set_gate(32, (void *)watchdog_irq, 0x8E);
     /* PIT チャンネル 0 を約 100Hz にする (分周 11932)。
-     * チャンネル 2 (スピーカー) とは独立。 */
-    prism_outb(0x43, 0x36);
+     * チャンネル 2 (スピーカー) とは独立。
+     * モードは 2 (0x34) にする: モード 3 (矩形波) は
+     * カウンタが 1 クロックに 2 ずつ減るため、
+     * speaker_wait_ticks の「1 カウント = 1/1193182 秒」
+     * の前提が崩れ、待ちが半分の時間で終わってしまう
+     * (音声の同期待ち再生が途中で切れる)。 */
+    prism_outb(0x43, 0x34);
     prism_outb(0x40, (uint8_t)(11932 & 0xFF));
     prism_outb(0x40, (uint8_t)(11932 >> 8));
+    /* speaker_wait_ticks が折り返しを正しく数えられるよう
+     * 分周の変更を知らせる (知らせないと、ターン内からの
+     * PIT 待ちが永遠に終わらない)。 */
+    speaker_pit0_set_reload(11932);
     /* IRQ0 のマスクを外す。 */
     uint8_t mask = prism_inb(0x21);
     prism_outb(0x21, (uint8_t)(mask & ~0x01));
@@ -239,10 +249,13 @@ void sandbox_watchdog_stop(void) {
     /* PIT チャンネル 0 の分周を元 (65536 = 約 18.2Hz) に
      * 戻す。戻し忘れると、ゲストを 1 回動かしただけで
      * 以後の PIT 待ち (UHCI の待ち・スピーカー・音楽)
-     * が最大で約 5.5 倍速く狂う。 */
-    prism_outb(0x43, 0x36);
+     * が最大で約 5.5 倍速く狂う。モードも開始時と同じ
+     * 2 に戻す (モード 3 のままだとカウンタの減り方が
+     * 2 倍になり待ちが半分になる)。 */
+    prism_outb(0x43, 0x34);
     prism_outb(0x40, 0x00);
     prism_outb(0x40, 0x00);
+    speaker_pit0_set_reload(65536);
     uint8_t mask = prism_inb(0x21);
     prism_outb(0x21, (uint8_t)(mask | 0x01));
     idt_set_gate(32, NULL, 0);

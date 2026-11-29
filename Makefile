@@ -32,6 +32,17 @@
 
 .RECIPEPREFIX = >
 
+# テスト・実行用 QEMU の選択: ~/workspace/qemu11 (11.0.5) があれば
+# そちらを PATH の先頭に置いて優先し、無ければ PATH 上の
+# qemu-system-x86_64 を使う。CI 環境には qemu11 が無いので、
+# そこでは従来どおりシステムの QEMU になる。ARM 用
+# (qemu-system-aarch64) は qemu11 に含まれないため対象外で、
+# 従来どおり PATH から解決される。
+QEMU11_BIN := $(HOME)/workspace/qemu11/bin
+ifneq ($(wildcard $(QEMU11_BIN)/qemu-system-x86_64),)
+export PATH := $(QEMU11_BIN):$(PATH)
+endif
+
 CC      ?= cc
 HOST_CC ?= cc
 
@@ -908,17 +919,29 @@ disk-boot-test: disk
 > python3 scripts/disk-boot-test.py
 
 # --- Live ブート (USB) 版 -------------------------------------------
-# USB メモリへそのまま書き込めるイメージ。ISO はハイブリッド形式
-# (BIOS + UEFI、protective-msdos-label つき) で作ってあるため、
-# 中身は ISO と同じで、dd 等で USB メモリへ書けば起動できる。
-# 専用の成果物として名前を付けて用意し、USB ストレージとして
-# 起動するテスト (live-usb-test) で確認する。
+# USB メモリへそのまま書き込めるディスクイメージ。CD 用 ISO の
+# コピーではなく、USB をハードディスクとして起動する実機向けに
+# 組んだ専用イメージ (scripts/make-live-usb.py):
+#   - MBR のブートコード (limine bios-install) でレガシー BIOS
+#     から起動でき、同じ FAT ブートパーティション内の
+#     EFI/BOOT/BOOTX64.EFI で UEFI からも起動できる。
+#   - パーティションは MBR 形式。GPT の protective MBR には
+#     実ブートコードが無く、レガシー経路では原理的に起動
+#     できない (旧レシピ = ISO コピーの欠陥)。UEFI は MBR 上の
+#     FAT からでもフォールバック起動できるため両立する。
+#   - P2 には空の PRISMFS を置く (インストール済みディスクと
+#     同じ配置。HDD として接続した場合はカーネルがデータ用に
+#     使う。USB ストレージ経由の起動ではカーネルはスティックを
+#     ディスクとして扱わず、Live セッションは RAM 上で動く)。
+# CD 用 ISO (make iso) の経路は一切変更しない。起動確認は
+# live-usb-test (USB ストレージ経由) で行う。
 LIVE_USB := $(BUILD)/prismos-live-usb.img
 
 live-usb: $(LIVE_USB)
 
-$(LIVE_USB): $(ISO)
-> cp $(ISO) $@
+$(LIVE_USB): $(KERNEL) $(BUILD)/limine/limine limine.conf \
+             scripts/make-live-usb.py
+> python3 scripts/make-live-usb.py
 > @ls -lh $@
 
 live-usb-test: $(LIVE_USB)
