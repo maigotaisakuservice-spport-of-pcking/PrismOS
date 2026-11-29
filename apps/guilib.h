@@ -79,6 +79,14 @@ int gui_audio(gui_audio_io *a);
 /* 通知履歴の取得と消去。0 = 成功。 */
 int gui_notif(gui_notif_io *n);
 
+/* ---- 録音・カメラ・動画 (状態はシェル保持) ---- */
+/* レコーダーの操作と状態取得。0 = 成功。 */
+int gui_recorder(gui_recorder_io *a);
+/* カメラの操作と状態取得、フレーム描画。0 = 成功。 */
+int gui_camera(gui_camera_io *a);
+/* 動画の操作と状態取得、フレーム描画。0 = 成功。 */
+int gui_video(gui_video_io *a);
+
 /* ---- 時計サービス (シェル保持) ---- */
 int gui_alarm_get(gui_alarm *a);
 int gui_alarm_set(const gui_alarm *a);

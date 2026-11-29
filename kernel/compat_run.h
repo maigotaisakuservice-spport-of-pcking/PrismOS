@@ -23,6 +23,27 @@
 #define COMPAT_KILL_FAULT (-1001)
 #define COMPAT_KILL_WATCHDOG (-1002)
 
+/* SEH 配送可能なフォルトで区間が終わったときの印
+ * (段階 C5)。IDT が全レジスタを compat_seh_ctx へ
+ * 捕捉してから compat_guest_bail する。ランナーは
+ * pe_seh_fault_begin へ渡して配送を始める。 */
+#define COMPAT_SEH_FAULT (-2002)
+
+/* 捕捉されたフォルト文脈 (段階 C5)。regs は
+ * compat_gate.S の保存並び (汎用 15 + RIP/CS/
+ * RFLAGS/RSP/SS)。 */
+typedef struct {
+    uint64_t regs[20];
+    uint32_t vector;
+    uint32_t error_code;
+    uint64_t cr2;
+} compat_seh_ctx;
+
+/* 直近の SEH フォルトの捕捉先と、配送を武装するか
+ * (PE ゲストの実行中だけ 1)。実体は compat_run.c。 */
+extern compat_seh_ctx g_compat_seh_ctx;
+extern volatile int compat_seh_armed;
+
 /* HHDM のずれを覚える (kmain が起動時に呼ぶ)。 */
 void compat_set_hhdm(uint64_t hhdm_offset);
 

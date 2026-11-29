@@ -44,6 +44,12 @@ uint64_t pmm_alloc_page(void);
 /* count ページを連続で確保する。物理アドレスを返す。枯渇したら 0。 */
 uint64_t pmm_alloc_pages(size_t count);
 
+/* count ページを連続で確保するが、確保範囲の末尾が limit
+ * (物理アドレス) 以下に収まるものだけを探す。ISA DMA の
+ * ようにアドレス幅が狭いデバイス (24 ビット = 16MB まで)
+ * のバッファ用。収まる空きが無ければ 0 を返す。 */
+uint64_t pmm_alloc_pages_below(size_t count, uint64_t limit);
+
 /* 確保したページを返す。ページ境界でないもの、範囲外のもの、
  * すでに空いているものは無視する。 */
 void pmm_free_page(uint64_t addr);

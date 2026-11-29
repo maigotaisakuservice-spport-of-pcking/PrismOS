@@ -17,21 +17,44 @@ uint16_t speaker_pit0_count(void) {
     return (uint16_t)((uint16_t)hi << 8 | lo);
 }
 
+/* 現在の PIT チャンネル 0 リロード値。既定は分周なし
+ * (65536)。ウォッチドッグ実行中は 11932 になる。 */
+static uint32_t pit0_reload = 65536;
+
+void speaker_pit0_set_reload(uint32_t reload) {
+    pit0_reload = reload == 0 ? 65536 : reload;
+}
+
 void speaker_wait_ticks(uint32_t ticks) {
-    /* カウンタは 16 ビットで 65536 ティックごとに折り返すため、
-     * 差分だけでは 65536 ティック以上の待ちを測れない。
-     * 60000 ティックずつに分けて待つ。 */
-    while (ticks > 0) {
-        uint32_t chunk = ticks > 60000 ? 60000 : ticks;
-        uint16_t start = speaker_pit0_count();
-        uint32_t waited = 0;
-        while (waited < chunk) {
-            uint16_t now = speaker_pit0_count();
-            /* カウンタは減少する。16 ビットの折り返しも
-             * 符号なし演算でそのまま扱える。 */
-            waited = (uint32_t)(uint16_t)(start - now);
+    /* カウンタの減少をポーリングで少しずつ累積して待つ。
+     * 以前は「開始値からの差分」を 60000 ティック単位で
+     * 見ていたが、ウォッチドッグが分周を 11932 に変えて
+     * いる間はカウンタが 11932 未満しか下がらず、差分が
+     * 60000 に永遠に届かず固まっていた (ゲストのターン内
+     * から呼ばれると OS 全体が止まる)。累積方式なら、
+     * 折り返しはリロード値で補正でき、どちらの分周でも
+     * 同じ実時間だけ待てる。 */
+    uint32_t waited = 0;
+    uint16_t prev = speaker_pit0_count();
+    while (waited < ticks) {
+        uint16_t now = speaker_pit0_count();
+        if (now == prev) {
+            continue;
         }
-        ticks -= chunk;
+        uint32_t d;
+        if (now < prev) {
+            d = (uint32_t)prev - (uint32_t)now;
+        } else {
+            /* リロードをまたいだ: 残り + 前回値を足す。 */
+            d = (uint32_t)prev + (pit0_reload - (uint32_t)now);
+        }
+        /* 1 回のポーリング間隔で進むのは数カウントだけ。
+         * 大きな飛びは読み取りの乱れとして数えない (待ちが
+         * 短くなる方向には決して働かせない)。 */
+        if (d <= 4096) {
+            waited += d;
+        }
+        prev = now;
     }
 }
 

@@ -17,6 +17,12 @@
 /* PIT チャンネル 0 のカウンタを 1 回読む (減少カウンタ)。 */
 uint16_t speaker_pit0_count(void);
 
+/* PIT チャンネル 0 の現在のリロード値 (分周) を知らせる。
+ * サンドボックスのウォッチドッグが実行中に分周を 11932 へ
+ * 変えるため、speaker_wait_ticks が折り返しを正しく数え
+ * られるよう、分周を変える側が呼ぶ。通常時は 65536。 */
+void speaker_pit0_set_reload(uint32_t reload);
+
 /* 指定した PIT ティック数だけ待つ (1 ティック = 1/1193182 秒)。
  * 16 ビットカウンタの折り返しをまたいでも正しく待つ。 */
 void speaker_wait_ticks(uint32_t ticks);
