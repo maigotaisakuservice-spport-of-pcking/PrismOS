@@ -357,7 +357,7 @@ static void cmd_help_en(out_buf *o) {
     help_line(o, "  mail pin <sha256>  set the mail server certificate pin");
     help_line(o, "  security status  show security settings");
     help_line(o, "  security remote  show remote lock/wipe state");
-    help_line(o, "  pq keygen|encaps|decaps|seal|open  post-quantum key exchange and sealing");
+    help_line(o, "  pq keygen|kex|encaps|decaps|seal|open  post-quantum key exchange and sealing");
     help_line(o, "  pq signkey|sign|verify  post-quantum signatures");
     help_line(o, "  bio enroll|verify|status  fingerprint/face (simulated sensor)");
     help_line(o, "  lock             lock the session (PIN or biometrics)");
@@ -423,7 +423,7 @@ static void cmd_help_ja(out_buf *o) {
     help_line(o, "  mail tls <on|off>  メールの TLS を使う・使わない");
     help_line(o, "  mail imap <ホスト> <ポート>  IMAP で受信する");
     help_line(o, "  mail pin <sha256>  メールサーバの証明書の指紋を決める");
-    help_line(o, "  pq keygen|encaps|decaps  耐量子の鍵交換をする");
+    help_line(o, "  pq keygen|kex|encaps|decaps  耐量子の鍵交換をする");
     help_line(o, "  pq seal|open <ファイル>  耐量子の鍵で封をする・開ける");
     help_line(o, "  pq signkey|sign|verify  耐量子の署名をする・確かめる");
     help_line(o, "  bio enroll|verify|status  指紋・顔の登録と照合（模擬センサー）");

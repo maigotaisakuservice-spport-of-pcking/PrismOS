@@ -29,7 +29,13 @@
 
 #include <stddef.h>
 
-#define PRISM_VFS_MAX_FILES 128
+/* 組み込みファイルが分離アプリのゲスト等で増えたため、
+ * 実ファイルの余地 (従来は 128 - 117 = 11 件) が不足し、
+ * allowlist.txt のような設定ファイルすら作れなくなった。
+ * 192 に広げる (エントリは約 56 バイトで影響は小さい)。
+ * ディスク側の上限 (DISKFS_MAX_FILES) は保存対象の
+ * 実ファイルだけに効くので据え置く。 */
+#define PRISM_VFS_MAX_FILES 192
 /* 1 ファイルの上限。版5 のディスクと合わせ 4MB まで
  * (1280x800x3 の BMP 原寸 3072054 バイトを含む)。 */
 #define PRISM_VFS_MAX_FILE_SIZE 4194304

@@ -12,8 +12,14 @@
 #include "sha3.h"
 #include "mlkem.h"
 #include "mldsa.h"
+#include "kex.h"
 #include "pq_vectors.h"
 #include "pq_vectors_512.h"
+
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 
 /* -I shell があると <string.h> がカーネルのものになるため、
  * memcmp は使わず自前で比べる。 */
@@ -71,6 +77,46 @@ static size_t unhex(const char *h, uint8_t *out) {
                            hexval((unsigned char)h[i * 2 + 1]));
     }
     return n;
+}
+
+/* KEX テスト用の決定的乱数源 (xorshift32)。 */
+static void test_rng(void *ctx, uint8_t *out, size_t n) {
+    uint32_t *st = (uint32_t *)ctx;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t x = *st;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *st = x;
+        out[i] = (uint8_t)(x & 0xff);
+    }
+}
+
+/* KEX テスト用の搬送層 (ソケット fd への全量送受信)。 */
+static int sock_send_all(void *ctx, const uint8_t *buf, size_t n) {
+    int fd = *(int *)ctx;
+    size_t sent = 0;
+    while (sent < n) {
+        ssize_t w = write(fd, buf + sent, n - sent);
+        if (w <= 0) {
+            return -1;
+        }
+        sent += (size_t)w;
+    }
+    return 0;
+}
+
+static int sock_recv_exact(void *ctx, uint8_t *buf, size_t n) {
+    int fd = *(int *)ctx;
+    size_t got = 0;
+    while (got < n) {
+        ssize_t r = read(fd, buf + got, n - got);
+        if (r <= 0) {
+            return -1;
+        }
+        got += (size_t)r;
+    }
+    return 0;
 }
 
 int main(void) {
@@ -268,6 +314,170 @@ int main(void) {
         mldsa44_sign(sk, (const uint8_t *)m, mlen, sig);
         check(bytes_eq(sig, sig2, MLDSA44_SIG_LEN),
               "mldsa44 sign deterministic");
+    }
+
+    /* ---- KEX: ML-KEM 鍵交換プロトコル (shell/kex.c) ---- */
+    {
+        /* 決定的な乱数源 (テスト用)。 */
+        /* 手順どおりにメッセージを運ぶ往復で、両端の
+         * セッション鍵が一致すること。 */
+        kex_responder_state rst;
+        kex_initiator_state ist;
+        kex_session rs, is;
+        uint8_t ek_msg[KEX_EK_MSG_LEN];
+        uint8_t ct_msg[KEX_CT_MSG_LEN];
+        uint8_t cf_msg[KEX_CONFIRM_MSG_LEN];
+        size_t ek_len = 0, ct_len = 0, cf_len = 0;
+        uint32_t seed_r = 0x12345678u;
+        uint32_t seed_i = 0x9abcdef0u;
+        check(kex_responder_start(&rst, test_rng, &seed_r, ek_msg,
+                                  &ek_len) == KEX_OK,
+              "kex responder start");
+        check(ek_len == KEX_EK_MSG_LEN, "kex ek msg len");
+        check(kex_initiator_respond(&ist, test_rng, &seed_i, ek_msg,
+                                    ek_len, ct_msg, &ct_len, cf_msg,
+                                    &cf_len, &is) == KEX_OK,
+              "kex initiator respond");
+        check(is.valid, "kex initiator session valid");
+        check(kex_responder_finish(&rst, ct_msg, ct_len, cf_msg,
+                                   cf_len, &rs) == KEX_OK,
+              "kex responder finish");
+        check(rs.valid, "kex responder session valid");
+        check(bytes_eq(rs.key, is.key, KEX_SESSION_KEY_LEN),
+              "kex session keys match");
+
+        /* 暗号文を 1 バイト変えると確認タグが一致せず、
+         * 応答側は失敗し、鍵は残らない (ゼロ消去)。 */
+        kex_responder_state rst2;
+        kex_session rs2, is2;
+        uint32_t seed_r2 = 0x0badf00du;
+        uint32_t seed_i2 = 0x13572468u;
+        check(kex_responder_start(&rst2, test_rng, &seed_r2, ek_msg,
+                                  &ek_len) == KEX_OK,
+              "kex responder start (tamper case)");
+        check(kex_initiator_respond(&ist, test_rng, &seed_i2, ek_msg,
+                                    ek_len, ct_msg, &ct_len, cf_msg,
+                                    &cf_len, &is2) == KEX_OK,
+              "kex initiator respond (tamper case)");
+        ct_msg[KEX_HDR_LEN + 10] ^= 0x01;
+        check(kex_responder_finish(&rst2, ct_msg, ct_len, cf_msg,
+                                   cf_len, &rs2) == KEX_ERR_CONFIRM,
+              "kex tampered ct rejected by confirm tag");
+        check(!rs2.valid, "kex tampered session invalid");
+        {
+            int zero = 1;
+            for (int i = 0; i < KEX_SESSION_KEY_LEN; i++) {
+                if (rs2.key[i] != 0) {
+                    zero = 0;
+                }
+            }
+            check(zero, "kex tampered session key wiped");
+        }
+
+        /* ヘッダの壊れた EK は開始側が形式エラーで拒否し、
+         * 鍵は残らない。 */
+        kex_session is3;
+        uint32_t seed_i3 = 0x5555aaaau;
+        ek_msg[0] = 'X';
+        check(kex_initiator_respond(&ist, test_rng, &seed_i3, ek_msg,
+                                    ek_len, ct_msg, &ct_len, cf_msg,
+                                    &cf_len, &is3) == KEX_ERR_FORMAT,
+              "kex bad ek header rejected");
+        check(!is3.valid, "kex bad header session invalid");
+
+        /* 確認メッセージの長さが違うと応答側は形式エラー。 */
+        kex_responder_state rst3;
+        kex_session rs3, is4;
+        uint32_t seed_r3 = 0x11112222u;
+        uint32_t seed_i4 = 0x33334444u;
+        check(kex_responder_start(&rst3, test_rng, &seed_r3, ek_msg,
+                                  &ek_len) == KEX_OK,
+              "kex responder start (length case)");
+        check(kex_initiator_respond(&ist, test_rng, &seed_i4, ek_msg,
+                                    ek_len, ct_msg, &ct_len, cf_msg,
+                                    &cf_len, &is4) == KEX_OK,
+              "kex initiator respond (length case)");
+        check(kex_responder_finish(&rst3, ct_msg, ct_len, cf_msg,
+                                   cf_len - 1, &rs3) ==
+                  KEX_ERR_FORMAT,
+              "kex short confirm rejected");
+        check(!rs3.valid, "kex short confirm session invalid");
+    }
+
+    /* ---- KEX: 搬送層ラッパを実際のバイト列 (socketpair) で ---- */
+    {
+        int sv[2];
+        check(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0,
+              "kex socketpair created");
+        int keypipe[2];
+        check(pipe(keypipe) == 0, "kex key pipe created");
+        pid_t pid = fork();
+        if (pid == 0) {
+            /* 子: 応答側。確立した鍵を pipe で親へ渡す。 */
+            close(sv[0]);
+            close(keypipe[0]);
+            kex_transport t = {&sv[1], sock_send_all, sock_recv_exact};
+            uint32_t seed = 0xabcdef01u;
+            kex_session s;
+            int rc = kex_handshake_responder(&t, test_rng, &seed, &s);
+            if (rc == KEX_OK && s.valid) {
+                const uint8_t *p = s.key;
+                size_t left = KEX_SESSION_KEY_LEN;
+                while (left > 0) {
+                    ssize_t w = write(keypipe[1], p, left);
+                    if (w <= 0) {
+                        _exit(3);
+                    }
+                    p += w;
+                    left -= (size_t)w;
+                }
+                _exit(0);
+            }
+            _exit(2);
+        }
+        /* 親: 開始側。 */
+        close(sv[1]);
+        close(keypipe[1]);
+        kex_transport t = {&sv[0], sock_send_all, sock_recv_exact};
+        uint32_t seed = 0x10293847u;
+        kex_session mine;
+        int rc = kex_handshake_initiator(&t, test_rng, &seed, &mine);
+        check(rc == KEX_OK, "kex handshake over socketpair");
+        check(mine.valid, "kex socketpair session valid");
+        uint8_t other[KEX_SESSION_KEY_LEN];
+        size_t got = 0;
+        while (got < sizeof(other)) {
+            ssize_t r = read(keypipe[0], other + got,
+                             sizeof(other) - got);
+            if (r <= 0) {
+                break;
+            }
+            got += (size_t)r;
+        }
+        check(got == sizeof(other), "kex responder key received");
+        check(bytes_eq(mine.key, other, KEX_SESSION_KEY_LEN),
+              "kex socketpair keys match");
+        int status = 0;
+        check(waitpid(pid, &status, 0) == pid &&
+                  WIFEXITED(status) && WEXITSTATUS(status) == 0,
+              "kex responder process ok");
+        close(sv[0]);
+        close(keypipe[0]);
+
+        /* 相手が即座に切断したら搬送エラーで中断し、
+         * 鍵は残らない。 */
+        int sv2[2];
+        check(socketpair(AF_UNIX, SOCK_STREAM, 0, sv2) == 0,
+              "kex socketpair2 created");
+        close(sv2[1]);
+        kex_transport t2 = {&sv2[0], sock_send_all, sock_recv_exact};
+        uint32_t seed2 = 0x77777777u;
+        kex_session dead;
+        check(kex_handshake_initiator(&t2, test_rng, &seed2, &dead) ==
+                  KEX_ERR_TRANSPORT,
+              "kex closed peer aborts with transport error");
+        check(!dead.valid, "kex closed peer session invalid");
+        close(sv2[0]);
     }
 
     printf("pqc tests: %d checks, %d failures\n", checks, failures);

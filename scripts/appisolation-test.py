@@ -45,9 +45,25 @@ Verifies the GUI-session isolation (kernel/guisess.c):
      finds the frames, the HUD renders in the guest,
      Space plays and pauses through the shell video
      service (shell log, frame audio included).
- 12. With all ten app sessions alive (suspended), the
-     crash test runs again and still passes — one app's
-     death does not disturb the others or the shell.
+ 12. The Cards app (F11) runs isolated: the game menu
+     tiles render, key 1 selects blackjack (guest log),
+     n deals a hand (cards render), Esc returns to the
+     menu (guest-side), and key 2 starts draw poker
+     (guest log) whose d draw settles the hand (guest
+     result log).
+ 13. The Sheet app (Ctrl+O) runs isolated: the grid and
+     the selected cell render, typing 42 and Enter commits
+     the cell (the value renders), s saves sheet.csv
+     (guest log), and g toggles the chart (guest log).
+ 14. The Slides app (Ctrl+P) runs isolated: the header
+     and slide list render, Ctrl+P again enters the
+     slideshow (the big title renders), Esc leaves the
+     show, Ctrl+N adds a slide (its list tile renders
+     selected), and F6 saves slides.txt (guest log).
+ 15. With all thirteen app sessions alive (suspended),
+     the crash test runs again and still passes — one
+     app's death does not disturb the others or the
+     shell.
 
 Usage: python3 scripts/appisolation-test.py
   (exit code 0 = passed; standard library only)
@@ -671,8 +687,114 @@ def main():
               "video HUD still renders after seek (%d px)"
               % hud_n)
 
-        # 12. Back to the terminal; the ten sessions stay
-        #    alive (suspended). The crash test must still pass.
+        # 12. Cards (isolated): F11. The menu tiles render,
+        #     1 selects blackjack and n deals (guest logs),
+        #     Esc goes back to the guest's menu, and 2 + d
+        #     plays draw poker to a result (guest log).
+        b.key("f11", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-cards.elf", 20)
+        b.wait_for("cards: isolated app started", 20)
+        check(True, "cards session started")
+        w, h, raw = b.screendump("20-cards-menu.ppm")
+        tile_n = count_whiteish(raw, w, h, cx0 + 40, cy0 + 45,
+                                cx0 + 92, cy0 + 110)
+        check(tile_n > 500,
+              "cards menu tile renders its card (%d px)"
+              % tile_n)
+        b.key("1", 0.8)
+        b.wait_for("cards: game Blackjack", 20)
+        check(True, "cards guest selected blackjack")
+        b.key("n", 1.0)
+        w, h, raw = b.screendump("21-cards-dealt.ppm")
+        hand_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 180,
+                                cx0 + 320, cy0 + 345)
+        check(hand_n > 500,
+              "blackjack hands render in the guest (%d px)"
+              % hand_n)
+        b.key("esc", 0.8)
+        b.key("2", 0.8)
+        b.wait_for("cards: game Draw Poker", 20)
+        b.wait_for("cards: poker new game", 20)
+        check(True, "cards guest returned to menu, poker dealt")
+        b.key("d", 1.0)
+        b.wait_for("cards: poker you=", 20)
+        check(True, "cards guest settled the poker hand")
+
+        # 13. Sheet (isolated): Ctrl+O. The grid renders
+        #     with the selected cell in accent, typing edits
+        #     the cell, s saves through the guest's file
+        #     service (guest log), g toggles the chart.
+        b.key("ctrl-o", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-sheet.elf", 20)
+        b.wait_for("sheet: isolated app started", 20)
+        check(True, "sheet session started")
+        w, h, raw = b.screendump("22-sheet-grid.ppm")
+        sel_n = count_near(raw, w, h, cx0 + 50, cy0 + 50,
+                           cx0 + 140, cy0 + 62, ACCENT, 40)
+        check(sel_n > 200,
+              "sheet selected cell renders in accent (%d px)"
+              % sel_n)
+        b.key("4", 0.4)
+        b.key("2", 0.4)
+        b.key("ret", 0.8)  # commit the cell
+        w, h, raw = b.screendump("23-sheet-value.ppm")
+        val_n = count_whiteish(raw, w, h, cx0 + 50, cy0 + 48,
+                               cx0 + 140, cy0 + 64)
+        check(val_n > 5,
+              "sheet cell value 42 renders (%d px)" % val_n)
+        b.key("s", 0.8)
+        b.wait_for("sheet: saved sheet.csv", 20)
+        check(True, "sheet guest saved sheet.csv")
+        b.key("g", 0.8)
+        b.wait_for("sheet: chart on", 20)
+        b.key("g", 0.8)
+        b.wait_for("sheet: chart off", 20)
+        check(True, "sheet guest toggled the chart")
+
+        # 14. Slides (isolated): Ctrl+P. The header and the
+        #     slide list render, F6 saves (guest log),
+        #     Ctrl+N adds a slide, and Ctrl+P again (the
+        #     launch action) enters the slideshow in the
+        #     guest; Esc leaves it.
+        b.key("ctrl-p", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-slides.elf", 20)
+        b.wait_for("slides: isolated app started", 20)
+        check(True, "slides session started")
+        w, h, raw = b.screendump("24-slides-edit.ppm")
+        head_n = count_near(raw, w, h, cx0 + 8, cy0 + 8,
+                            cx0 + 300, cy0 + 24, ACCENT, 40)
+        check(head_n > 20,
+              "slides header renders in accent (%d px)"
+              % head_n)
+        b.key("ctrl-p", 1.0)  # toggle into the slideshow
+        w, h, raw = b.screendump("25-slides-show.ppm")
+        show_n = count_near(raw, w, h, cx0 + 8, cy0 + 40,
+                            cx0 + 600, cy0 + 90, ACCENT, 40)
+        check(show_n > 100,
+              "slideshow big title renders in accent (%d px)"
+              % show_n)
+        b.key("esc", 0.8)  # back to the editor (guest-side)
+        b.key("ctrl-n", 0.8)
+        w, h, raw = b.screendump("26-slides-new.ppm")
+        # The third tile (selected) carries an accent frame;
+        # its exact y depends on the runtime cell height,
+        # so count the accent frame over the band it must
+        # fall in.
+        tile_n = count_near(raw, w, h, cx0 + 8, cy0 + 150,
+                            cx0 + 148, cy0 + 240, ACCENT, 40)
+        check(tile_n > 100,
+              "slides new slide tile renders selected (%d px)"
+              % tile_n)
+        b.key("f6", 0.8)
+        b.wait_for("slides: saved slides.txt", 20)
+        check(True, "slides guest saved slides.txt")
+
+        # 15. Back to the terminal; the thirteen sessions
+        #    stay alive (suspended). The crash test must
+        #    still pass.
         #    (Switching modes prints no new prompt — the shell
         #    is already waiting in its line reader.)
         b.key("f1", 1.0)

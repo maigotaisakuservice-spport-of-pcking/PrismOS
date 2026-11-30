@@ -191,21 +191,22 @@ int main(void) {
     run(&st, "rm", out, sizeof(out));
     CHECK_CONTAINS(out, "usage:");
 
-    /* VFS の上限: 128 件まで。組み込みファイルの件数は
-     * 増えることがあるため、空きを数えてから満杯にする。 */
+    /* VFS の上限 (PRISM_VFS_MAX_FILES) まで。組み込み
+     * ファイルの件数は増えることがあるため、空きを
+     * 数えてから満杯にする。 */
     {
-        int room = 128 - vfs_file_count();
+        int room = PRISM_VFS_MAX_FILES - vfs_file_count();
         char name[16];
         for (int i = 0; i < room; i++) {
             snprintf(name, sizeof(name), "f%d.txt", i);
             CHECK(vfs_write(name, "x", 1) == 0);
         }
-        CHECK(vfs_file_count() == 128);
+        CHECK(vfs_file_count() == PRISM_VFS_MAX_FILES);
         CHECK(vfs_write("one-more.txt", "x", 1) == -2);
         static char big[PRISM_VFS_MAX_FILE_SIZE + 1];
         memset(big, 'y', sizeof(big));
         CHECK(vfs_write("README.txt", big, sizeof(big)) == -1);
-        CHECK(vfs_file_count() == 128);
+        CHECK(vfs_file_count() == PRISM_VFS_MAX_FILES);
         /* 不正な名前 */
         CHECK(vfs_write("../evil", "x", 1) == -3);
         CHECK(vfs_write("a//b", "x", 1) == -3);
@@ -215,7 +216,7 @@ int main(void) {
         /* 1 件消せばまた作れる */
         CHECK(vfs_delete("f0.txt") == 0);
         CHECK(vfs_write("new.txt", "ok", 2) == 0);
-        CHECK(vfs_file_count() == 128);
+        CHECK(vfs_file_count() == PRISM_VFS_MAX_FILES);
         /* ディレクトリ区切りの名前は正規 (サブディレクトリ) */
         CHECK(vfs_delete("new.txt") == 0);
         CHECK(vfs_write("sub/file.txt", "x", 1) == 0);
@@ -225,7 +226,7 @@ int main(void) {
         CHECK(vfs_write("x.txt", "x", 1) == -4);
         vfs_set_allocator(malloc, free);
         prism_shell_init(&st); /* 組み込みファイルの件数に戻す */
-        CHECK(vfs_file_count() == 128 - room);
+        CHECK(vfs_file_count() == PRISM_VFS_MAX_FILES - room);
     }
 
     /* clear / cls はフラグだけ立てて出力を出さない */

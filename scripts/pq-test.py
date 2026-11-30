@@ -5,6 +5,8 @@
   * pq keygen → pq encaps と pq decaps のセッション
     フィンガープリントが一致する (鍵交換が成立)
   * pq seal / pq open で文章が往復する
+  * pq kex (鍵交換プロトコル) で両端のフィンガープリントが
+    一致し、その鍵でも seal / open が往復する
   * 鍵を差し替えた後は復号の認証が失敗する (HMAC)
   * pq signkey → pq sign → pq verify が通り、文章を
     変えると pq verify が INVALID を返す
@@ -101,6 +103,13 @@ class Boot:
         text = bytes(self.buf).decode("utf-8", "replace")
         return re.findall(r"session fingerprint ([0-9a-f]{8})", text)
 
+    def kex_fingerprints(self):
+        """pq kex の両端 fingerprint を (役割, 値) で全部返す。"""
+        text = bytes(self.buf).decode("utf-8", "replace")
+        return re.findall(
+            r"kex (initiator|responder) fingerprint ([0-9a-f]{8})",
+            text)
+
     def stop(self):
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
@@ -153,6 +162,29 @@ def main():
         b.send("cat msg.out")
         b.wait_for("hello pq world", 20, "opened text matches")
         print("ok: pq seal/open round trip")
+        b.wait_for("prismos> ", 20, "shell prompt")
+
+        # --- 鍵交換プロトコル (pq kex) ---
+        b.send("pq kex")
+        b.wait_for("pq: kex session established.", 30, "kex")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        kfx = b.kex_fingerprints()
+        if len(kfx) < 2 or kfx[0][1] != kfx[1][1]:
+            raise PqTestFailure(
+                "kex endpoint fingerprints differ: %r" % (kfx,))
+        print("ok: ML-KEM key exchange protocol (fingerprint %s)"
+              % kfx[0][1])
+
+        # --- kex で確立した鍵で seal / open が往復すること ---
+        b.send("pq seal msg.txt msg2.sealed")
+        b.wait_for("pq: sealed.", 30, "seal with kex key")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("pq open msg2.sealed msg2.out")
+        b.wait_for("pq: opened.", 30, "open with kex key")
+        b.wait_for("prismos> ", 20, "shell prompt")
+        b.send("cat msg2.out")
+        b.wait_for("hello pq world", 20, "kex-sealed text matches")
+        print("ok: pq seal/open round trip with kex session key")
         b.wait_for("prismos> ", 20, "shell prompt")
 
         # --- 鍵を差し替えると認証が失敗すること ---

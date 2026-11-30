@@ -430,6 +430,9 @@ static const struct {
       app_guest_recorder_len },
     { "app-camera.elf", app_guest_camera, app_guest_camera_len },
     { "app-video.elf", app_guest_video, app_guest_video_len },
+    { "app-cards.elf", app_guest_cards, app_guest_cards_len },
+    { "app-sheet.elf", app_guest_sheet, app_guest_sheet_len },
+    { "app-slides.elf", app_guest_slides, app_guest_slides_len },
     { "app-crash.elf", app_guest_crash, app_guest_crash_len },
 };
 

@@ -100,7 +100,7 @@ KERNEL_C_SRCS := kernel/main.c kernel/serial.c kernel/string.c \
                  kernel/compat_run.c \
                  kernel/guisess.c \
                  kernel/gdt.c kernel/sandbox.c \
-                 shell/sha3.c shell/mlkem.c shell/mldsa.c \
+                 shell/sha3.c shell/mlkem.c shell/mldsa.c shell/kex.c \
                  kernel/ahci.c kernel/virtio_blk.c kernel/virtio_net.c kernel/nvme.c kernel/block.c kernel/smp.c kernel/acpi.c kernel/hda.c kernel/hda_cap.c kernel/sdhci.c kernel/vinput.c kernel/vbe.c kernel/virtio_gpu.c \
                  kernel/uhci.c kernel/ehci.c kernel/xhci.c kernel/uvc.c kernel/fat16.c kernel/jfont.c kernel/bio.c \
                  kernel/wifi.c \
@@ -374,10 +374,12 @@ $(BUILD)/test_crypto: tests/test_crypto.c kernel/crypto.c kernel/crypto.h
 # カーネルと同じ shell/sha3.c、shell/mlkem.c、shell/mldsa.c を使う。
 $(BUILD)/test_pqc: tests/test_pqc.c shell/sha3.c shell/sha3.h \
                    shell/mlkem.c shell/mlkem.h shell/mldsa.c \
-                   shell/mldsa.h tests/pq_vectors.h
+                   shell/mldsa.h shell/kex.c shell/kex.h \
+                   tests/pq_vectors.h
 > @mkdir -p $(BUILD)
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I shell -I tests -o $@ \
-      tests/test_pqc.c shell/sha3.c shell/mlkem.c shell/mldsa.c
+      tests/test_pqc.c shell/sha3.c shell/mlkem.c shell/mldsa.c \
+      shell/kex.c
 
 # test_tls: TLS 1.2 クライアントの純粋部分 (GCM/PRF/RSA/
 # X.509)。ハンドシェイク自体は mail-test がローカル
@@ -1156,7 +1158,7 @@ ARM_PORTABLE_SRCS := shell/core.c shell/vfs.c shell/diskfs.c \
     shell/mail.c shell/doc.c shell/inflate.c shell/zip.c shell/docx.c \
     shell/slides.c shell/deflate.c shell/pptx.c shell/xml.c \
     kernel/security.c shell/compat.c \
-    shell/sha3.c shell/mlkem.c shell/mldsa.c
+    shell/sha3.c shell/mlkem.c shell/mldsa.c shell/kex.c
 
 arm-check:
 > @if [ -z "$(ARM_CC)" ] || ! command -v $(ARM_CC) >/dev/null 2>&1; then \

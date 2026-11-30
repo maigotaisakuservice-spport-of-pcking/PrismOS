@@ -72,6 +72,7 @@
 #include "../shell/mail.h"
 #include "../shell/mldsa.h"
 #include "../shell/mlkem.h"
+#include "../shell/kex.h"
 #include "../shell/vfs.h"
 
 #define LINE_CAP 512
@@ -2516,6 +2517,9 @@ static void xhci_storage_test(void) {
  * 実際に使える手順としてシェルに載せたもの:
  *   pq keygen            ML-KEM-768 の鍵対を作り
  *                        pqkem.pub / pqkem.key に保存
+ *   pq kex               鍵交換プロトコル (shell/kex.c) を
+ *                        2 つの端点で通し、両端の鍵が一致
+ *                        したらセッション鍵として採用する
  *   pq encaps <pub> <ct> 相手の公開鍵でカプセル化し、
  *                        暗号文ファイルとセッション鍵
  *                        (RAM 内) を得る
@@ -2540,6 +2544,24 @@ static uint8_t pq_sk[MLDSA44_SK_LEN];
 static uint8_t pq_sig[MLDSA44_SIG_LEN];
 static uint8_t pq_data[PRISM_VFS_MAX_APP_FILE_SIZE];
 static uint8_t pq_sealed[PRISM_VFS_MAX_APP_FILE_SIZE + 64];
+
+/* kex 用の乱数源アダプタ (カーネルのエントロピーを使う)。 */
+static void pq_kex_rng(void *ctx, uint8_t *out, size_t n) {
+    (void)ctx;
+    entropy_bytes(out, n);
+}
+
+/* 鍵のフィンガープリント (先頭 4 バイトの 16 進) を out に作る。 */
+static void pq_fingerprint_hex(const uint8_t *key, char out[9]) {
+    uint8_t fp[32];
+    crypto_sha256(key, 32, fp);
+    static const char hexd[] = "0123456789abcdef";
+    for (int i = 0; i < 4; i++) {
+        out[2 * i] = hexd[fp[i] >> 4];
+        out[2 * i + 1] = hexd[fp[i] & 15];
+    }
+    out[8] = '\0';
+}
 
 static void pq_derive_session(const uint8_t ss[MLKEM_SS_LEN]) {
     crypto_sha256_ctx h;
@@ -3135,6 +3157,62 @@ static void pq_flow(const char *line) {
             "pq: ML-KEM-768 key pair stored (pqkem.pub / pqkem.key).");
         return;
     }
+    if (strcmp(arg, "kex") == 0) {
+        /* 鍵交換プロトコルを応答側・開始側の 2 端点で通す。
+         * メッセージはメモリ上で手渡しする (手順と検証は
+         * shell/kex.c が担い、搬送はここでは端点間の受け
+         * 渡しに置き換えている)。両端のセッション鍵が
+         * 一致し、確認タグが通った場合だけ、その鍵を
+         * seal/open 用のセッション鍵として採用する。
+         * 失敗時はセッション鍵を残さない。 */
+        static kex_responder_state rst;
+        static kex_initiator_state ist;
+        static uint8_t ek_msg[KEX_EK_MSG_LEN];
+        static uint8_t ct_msg[KEX_CT_MSG_LEN];
+        static uint8_t cf_msg[KEX_CONFIRM_MSG_LEN];
+        static kex_session rs, is;
+        size_t ek_len = 0, ct_len = 0, cf_len = 0;
+        int ok = kex_responder_start(&rst, pq_kex_rng, NULL, ek_msg,
+                                     &ek_len) == KEX_OK &&
+                 kex_initiator_respond(&ist, pq_kex_rng, NULL, ek_msg,
+                                       ek_len, ct_msg, &ct_len, cf_msg,
+                                       &cf_len, &is) == KEX_OK &&
+                 kex_responder_finish(&rst, ct_msg, ct_len, cf_msg,
+                                      cf_len, &rs) == KEX_OK &&
+                 rs.valid && is.valid;
+        if (ok) {
+            for (int i = 0; i < KEX_SESSION_KEY_LEN; i++) {
+                if (rs.key[i] != is.key[i]) {
+                    ok = 0;
+                }
+            }
+        }
+        if (!ok) {
+            for (int i = 0; i < 32; i++) {
+                pq_session_key[i] = 0;
+            }
+            pq_session_valid = 0;
+            kex_session_clear(&rs);
+            kex_session_clear(&is);
+            serial_write_line("pq: key exchange failed.");
+            return;
+        }
+        for (int i = 0; i < 32; i++) {
+            pq_session_key[i] = is.key[i];
+        }
+        pq_session_valid = 1;
+        char hex[9];
+        pq_fingerprint_hex(is.key, hex);
+        serial_write("pq: kex initiator fingerprint ");
+        serial_write_line(hex);
+        pq_fingerprint_hex(rs.key, hex);
+        serial_write("pq: kex responder fingerprint ");
+        serial_write_line(hex);
+        kex_session_clear(&rs);
+        kex_session_clear(&is);
+        serial_write_line("pq: kex session established.");
+        return;
+    }
     if (strcmp(arg, "signkey") == 0) {
         uint8_t seed[MLDSA44_SEED_LEN];
         entropy_bytes(seed, sizeof(seed));
@@ -3362,7 +3440,7 @@ static void pq_flow(const char *line) {
         return;
     }
     serial_write_line(
-        "Usage: pq keygen|encaps <pub> <ct>|decaps <ct>|seal <in> "
+        "Usage: pq keygen|kex|encaps <pub> <ct>|decaps <ct>|seal <in> "
         "<out>|open <in> <out>|signkey|sign <file>|verify <file>");
 }
 

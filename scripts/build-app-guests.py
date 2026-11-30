@@ -41,6 +41,9 @@ GUESTS = [
     ("app-recorder.elf", "app-recorder.c", "app_guest_recorder"),
     ("app-camera.elf", "app-camera.c", "app_guest_camera"),
     ("app-video.elf", "app-video.c", "app_guest_video"),
+    ("app-cards.elf", "app-cards.c", "app_guest_cards"),
+    ("app-sheet.elf", "app-sheet.c", "app_guest_sheet"),
+    ("app-slides.elf", "app-slides.c", "app_guest_slides"),
     ("app-crash.elf", "app-crash.c", "app_guest_crash"),
 ]
 
