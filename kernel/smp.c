@@ -89,8 +89,12 @@ static void spin_us_approx(uint32_t us) {
 
 /* AP の入口 (トランポリンから跳んでくる)。 */
 static void ap_main(void) {
-    gdt_load_existing();
+    /* IDT を先に読み込む。GDT 再ロード中の例外でも
+     * 三重フォルトにならず、例外ハンドラに届くように
+     * するための順序 (セレクタはトランポリン側 GDT と
+     * カーネル GDT で共通)。 */
     idt_load_existing();
+    gdt_load_existing();
     /* 自分の LAPIC を有効化する。 */
     lapic_write(LAPIC_SVR, 0x1FF);
     uint8_t id = my_apic_id();
@@ -354,6 +358,21 @@ int smp_init(uint64_t rsdp_addr, uint64_t hhdm_offset) {
     if (found == 0 || lapic_phys == 0) {
         serial_write_line("[smp] MADT has no usable CPU; single CPU");
         return 1;
+    }
+    /* IA32_APIC_BASE の EXTd (bit 10) が立っていると LAPIC は
+     * x2APIC モードであり、MMIO 経由の読み書きは通用しない。
+     * その状態を引き継いだ相手では MMIO 前提の初期化を一切
+     * 行わず、単一 CPU で続行する (従来は無条件に MMIO を
+     * 触っており、相手次第で例外停止しうる形状だった)。 */
+    {
+        uint32_t msr_lo, msr_hi;
+        __asm__ volatile("rdmsr"
+                         : "=a"(msr_lo), "=d"(msr_hi)
+                         : "c"(0x1B));
+        if (msr_lo & (1u << 10)) {
+            serial_write_line("[smp] x2APIC mode preset; single CPU");
+            return 1;
+        }
     }
     if (paging_map_mmio(lapic_phys, 0x1000, hhdm_offset) != 0) {
         serial_write_line("[smp] LAPIC map failed; single CPU");

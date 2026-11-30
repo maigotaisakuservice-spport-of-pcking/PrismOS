@@ -166,7 +166,12 @@ static int ps2_wait_output_full(void) {
 }
 
 static void ps2_flush_output(void) {
-    while ((prism_inb(KBD_STATUS) & 0x01) != 0) {
+    /* 出力バッファ満杯ビットが二度と落ちない相手でも
+     * 無限に回らないよう、読み捨て回数に上限を置く。 */
+    for (int i = 0; i < 100000; i++) {
+        if ((prism_inb(KBD_STATUS) & 0x01) == 0) {
+            break;
+        }
         (void)prism_inb(KBD_DATA);
     }
 }

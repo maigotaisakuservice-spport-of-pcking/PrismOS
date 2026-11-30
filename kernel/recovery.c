@@ -22,6 +22,7 @@
 #include "persist.h"
 #include "rtc.h"
 #include "serial.h"
+#include "speaker.h"
 #include "settings.h"
 #include "string.h"
 #include "update.h"
@@ -153,6 +154,14 @@ int recovery_key_check(void) {
     prism_rtc_time start;
     int have_time = (rtc_read(&start) == 0);
     uint8_t start_sec = have_time ? start.second : 0;
+    /* PIT チャンネル 0 の経過も併せて数える。時計 (RTC) の
+     * 秒が二度と進まない相手でも、PIT 側で約 3.5 秒経てば
+     * 待ちを打ち切れるようにするため。この時点では PIT の
+     * 分周は既定 (65536) のままなので折り返しは 65536 で
+     * 補正する。PIT 自体が止まっている相手向けには回数上限
+     * も残す。 */
+    uint16_t pit_prev = speaker_pit0_count();
+    uint32_t pit_elapsed = 0;
     /* 時計が読めれば 2 秒、読めなければ決まった回数だけ待つ。 */
     for (uint32_t spin = 0;; spin++) {
         int c = recovery_get_char();
@@ -160,6 +169,26 @@ int recovery_key_check(void) {
             serial_write_line("Recovery requested.");
             key_requested = 1;
             return 1;
+        }
+        {
+            uint16_t pit_now = speaker_pit0_count();
+            if (pit_now != pit_prev) {
+                uint32_t d;
+                if (pit_now < pit_prev) {
+                    d = (uint32_t)pit_prev - (uint32_t)pit_now;
+                } else {
+                    d = (uint32_t)pit_prev + (65536u - (uint32_t)pit_now);
+                }
+                if (d <= 4096) {
+                    pit_elapsed += d;
+                }
+                pit_prev = pit_now;
+            }
+        }
+        if (pit_elapsed > 1193182u * 7 / 2 || spin > 100000000u) {
+            serial_write_line("[boot] recovery wait: clock stalled, "
+                              "continuing");
+            return 0;
         }
         if (have_time) {
             prism_rtc_time now;

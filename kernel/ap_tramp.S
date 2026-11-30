@@ -53,10 +53,22 @@ tramp_prot32:
     /* CR3 は BSP がスロットに書いたカーネルの値 */
     movl 0x8000 + (tramp_cr3_slot - ap_trampoline), %eax
     movl %eax, %cr3
-    /* EFER.LME */
+    /* EFER.LME。NX 対応 CPU では NXE も同時に有効化する。
+     * BSP と共有するページテーブルはデータページに NX を
+     * 付けうる。NXE が切れたまま AP がそのページに触ると
+     * 予約ビット違反の #PF になり、この段階では IDT が
+     * 未ロードのため三重フォルトで機械ごとリセットする
+     * (実測で確認済みの起動時リセットループの原因)。 */
+    movl $0x80000001, %eax
+    cpuid
+    movl %edx, %ebx
     movl $0xC0000080, %ecx
     rdmsr
     orl $(1 << 8), %eax
+    testl $(1 << 20), %ebx
+    jz 1f
+    orl $(1 << 11), %eax
+1:
     wrmsr
     /* ページング有効化 (互換モードに入る) */
     movl %cr0, %eax
