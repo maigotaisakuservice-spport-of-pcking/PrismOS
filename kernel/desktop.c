@@ -10174,8 +10174,8 @@ static char br_hist[16][256];
 static int br_hist_len;
 static int br_hist_pos = -1;
 static int br_hist_skip;
-static int br_btn_x[6];
-static int br_btn_w[6];
+static int br_btn_x[7];
+static int br_btn_w[7];
 static void browser_load(void);
 
 static void br_hist_push(void) {
@@ -10241,8 +10241,18 @@ static int br_tab_count = 1;
 static int br_tab_cur;
 static int br_tabs_ready;
 
-/* パネル: 0=なし, 1=ブックマーク, 2=閲覧履歴。 */
+/* パネル: 0=なし, 1=ブックマーク, 2=閲覧履歴,
+ * 3=閲覧データ消去の確認リスト。 */
 static int br_panel;
+/* 消去範囲の選択 (ビット): 履歴 / Cookie / 一時ファイル。
+ * 一時ファイルとは、開いていないタブが保持する取得済み
+ * ページのコピーのこと (ブラウザはディスク上にキャッシュを
+ * 持たない)。消去してもタブ自体 (URL・タイトル・位置) は
+ * 変わらず、そのタブを開いたときに再取得する。 */
+#define BR_CLEAR_HISTORY 1
+#define BR_CLEAR_COOKIES 2
+#define BR_CLEAR_TEMP 4
+static int br_clear_mask;
 static int br_panel_sel;
 static int br_panel_top;
 /* パネル/タブバーの描画ジオメトリ (クリック判定用)。 */
@@ -10321,6 +10331,16 @@ static void br_tab_apply(br_tab *t) {
             browser_scroll = t->scroll;
             return;
         }
+    }
+    if (t->state == 1 && t->raw == NULL) {
+        /* 取得済みコピーが無い読み込み済みタブ: 一時ファイル
+         * 消去で破棄された場合は、タブ自体はそのままに
+         * ページを再取得する。 */
+        browser_load();
+        if (browser_state == 1) {
+            browser_scroll = t->scroll;
+        }
+        return;
     }
     br_free_images();
     br_line_count = 0;
@@ -10623,6 +10643,80 @@ static void br_hrec_add(const char *url, const char *title) {
                  br_hrec_count);
 }
 
+/* ---- 閲覧データの消去 ----
+ * 消去は端末内だけで完結する (外部へは何も送らない)。
+ * 永続化されている履歴と Cookie はファイル側も空にする
+ * ので、再起動後に復活しない。ブックマーク、開いている
+ * タブ、ダウンロード済みファイルには触れない。 */
+
+static void br_clear_open(void) {
+    br_tabs_ensure();
+    br_panel = 3;
+    br_panel_sel = 0;
+    br_panel_top = 0;
+    br_clear_mask = BR_CLEAR_HISTORY | BR_CLEAR_COOKIES |
+                    BR_CLEAR_TEMP;
+    serial_write_line("browser: clear panel opened");
+    desktop_redraw();
+}
+
+static void br_clear_toggle(int bit) {
+    br_clear_mask ^= bit;
+    serial_write("browser: clear mask ");
+    serial_write_num(br_clear_mask);
+    serial_write_line("");
+    desktop_redraw();
+}
+
+static void br_clear_execute(void) {
+    int mask = br_clear_mask;
+    br_panel = 0;
+    if (mask & BR_CLEAR_HISTORY) {
+        /* 永続化した閲覧履歴を空にする。 */
+        br_hrec_ensure();
+        br_hrec_count = 0;
+        br_list_save("browser_history.txt", br_hrec_url,
+                     br_hrec_title, 0);
+        /* セッション内の戻る/進む履歴も全タブ分を消す。 */
+        br_hist_len = 0;
+        br_hist_pos = -1;
+        for (int i = 0; i < br_tab_count; i++) {
+            br_tabs[i].hist_len = 0;
+            br_tabs[i].hist_pos = -1;
+        }
+        serial_write_line("browser: history cleared");
+    }
+    if (mask & BR_CLEAR_COOKIES) {
+        /* Cookie の保存ファイルとメモリ上の jar を空にする。 */
+        br_cookie_jar[0] = '\0';
+        if (vfs_write("cookies.txt", "", 0) == 0) {
+            (void)persist_maybe_sync();
+        }
+        serial_write_line("browser: cookies cleared");
+    }
+    if (mask & BR_CLEAR_TEMP) {
+        /* 開いていないタブの取得済みコピーを破棄する。
+         * 表示中のタブと、タブ自体 (URL・タイトル) は
+         * 変えない。破棄したタブは開いたときに再取得する。 */
+        for (int i = 0; i < br_tab_count; i++) {
+            if (i == br_tab_cur) {
+                continue;
+            }
+            if (br_tabs[i].raw != NULL) {
+                kfree(br_tabs[i].raw);
+                br_tabs[i].raw = NULL;
+                br_tabs[i].raw_len = 0;
+            }
+        }
+        serial_write_line("browser: temp cleared");
+    }
+    if (mask != 0) {
+        desktop_notify(L("Browsing data cleared",
+                         "閲覧データを消去しました"));
+    }
+    desktop_redraw();
+}
+
 static void br_panel_open(int which) {
     if (which == 1) {
         br_bmk_ensure();
@@ -10638,6 +10732,9 @@ static void br_panel_open(int which) {
 }
 
 static int br_panel_count(void) {
+    if (br_panel == 3) {
+        return 4; /* 選択肢 3 件 + 「消去する」行 */
+    }
     if (br_panel == 1) {
         return br_bmk_count < 0 ? 0 : br_bmk_count;
     }
@@ -11033,6 +11130,18 @@ static void br_navigate(const char *url) {
 }
 
 static void br_panel_activate(void) {
+    if (br_panel == 3) {
+        if (br_panel_sel == 0) {
+            br_clear_toggle(BR_CLEAR_HISTORY);
+        } else if (br_panel_sel == 1) {
+            br_clear_toggle(BR_CLEAR_COOKIES);
+        } else if (br_panel_sel == 2) {
+            br_clear_toggle(BR_CLEAR_TEMP);
+        } else {
+            br_clear_execute();
+        }
+        return;
+    }
     const char *u = br_panel_url(br_panel_sel);
     if (u == NULL) {
         br_panel = 0;
@@ -11078,6 +11187,92 @@ static void br_trunc_aa(const char *s, char *out, size_t cap,
 static void br_draw_panel(uint64_t x0, uint64_t y0) {
     if (!br_panel) {
         br_panel_rows = 0;
+        return;
+    }
+    if (br_panel == 3) {
+        /* 閲覧データ消去の確認リスト: 範囲の選択肢 3 行と
+         * 「消去する」行。行の位置はクリック判定と共有する。 */
+        static const char *const scope_en[3] = {
+            "History", "Cookies", "Temporary files"};
+        static const char *const scope_ja[3] = {
+            "履歴", "Cookie", "一時ファイル"};
+        static const int scope_bit[3] = {
+            BR_CLEAR_HISTORY, BR_CLEAR_COOKIES, BR_CLEAR_TEMP};
+        if (br_panel_sel < 0) {
+            br_panel_sel = 0;
+        }
+        if (br_panel_sel > 3) {
+            br_panel_sel = 3;
+        }
+        uint64_t pw = win_w() - 16;
+        if (pw > 640) {
+            pw = 640;
+        }
+        uint64_t px0 = x0;
+        uint64_t py0 = BR_CONTENT_TOP(y0) + 6;
+        uint64_t rh = CELL_H + 8;
+        uint64_t ph = CELL_H + 10 + 4 * rh + CELL_H + 10;
+        br_panel_y = (int)py0;
+        br_panel_list_y = (int)(py0 + CELL_H + 8);
+        br_panel_row_h = (int)rh;
+        br_panel_rows = 4;
+        fb_fill_round_rect((int64_t)px0, (int64_t)py0,
+                           (int64_t)pw, (int64_t)ph, UI_R_WIN,
+                           col_card());
+        fb_stroke_round_rect((int64_t)px0, (int64_t)py0,
+                             (int64_t)pw, (int64_t)ph, UI_R_WIN,
+                             col_border());
+        draw_text_small(px0 + 12, py0 + 5,
+                        L("Clear browsing data", "閲覧データを消去"),
+                        col_accent(), col_card());
+        for (int r = 0; r < 4; r++) {
+            uint64_t ry = py0 + CELL_H + 8 + (uint64_t)r * rh;
+            int sel = (r == br_panel_sel);
+            uint32_t rbg = col_card();
+            if (sel) {
+                fb_fill_round_rect((int64_t)px0 + 6,
+                                   (int64_t)ry, (int64_t)pw - 12,
+                                   (int64_t)rh - 3, UI_R_CTL,
+                                   col_accent());
+                rbg = col_accent();
+            } else if (ui_hover((int)px0 + 6, (int)ry,
+                                (int)pw - 12, (int)rh - 3)) {
+                fb_fill_round_rect((int64_t)px0 + 6,
+                                   (int64_t)ry, (int64_t)pw - 12,
+                                   (int64_t)rh - 3, UI_R_CTL,
+                                   col_hover());
+                rbg = col_hover();
+            }
+            char lbuf[64];
+            size_t lp = 0;
+            if (r < 3) {
+                const char *box =
+                    (br_clear_mask & scope_bit[r]) ? "[x] "
+                                                   : "[ ] ";
+                while (*box != '\0' && lp + 1 < sizeof(lbuf)) {
+                    lbuf[lp++] = *box++;
+                }
+                const char *s = desk_settings.language
+                                    ? scope_ja[r]
+                                    : scope_en[r];
+                while (*s != '\0' && lp + 1 < sizeof(lbuf)) {
+                    lbuf[lp++] = *s++;
+                }
+            } else {
+                const char *s = L("Clear selected",
+                                  "選んだ範囲を消去");
+                while (*s != '\0' && lp + 1 < sizeof(lbuf)) {
+                    lbuf[lp++] = *s++;
+                }
+            }
+            lbuf[lp] = '\0';
+            draw_text_small(px0 + 12, ry + 2, lbuf,
+                            sel ? rgb(0xFFFFFF) : col_text(), rbg);
+        }
+        draw_text_small(px0 + 12, py0 + CELL_H + 8 + 4 * rh + 2,
+                        L("Space: select, Enter: run, Esc: cancel",
+                          "Space: 選択、Enter: 実行、Esc: キャンセル"),
+                        col_dim(), col_card());
         return;
     }
     int count = br_panel_count();
@@ -11535,22 +11730,22 @@ static void draw_browser(void) {
     /* 常設アドレスバー (C4): 戻る/進む/更新ボタンと
      * 枠つきアドレス欄。 */
     {
-        static const char *const blab_en[6] = {
+        static const char *const blab_en[7] = {
             "Back", "Forward", "Reload",
-            "Bookmark", "Bookmarks", "History"};
-        static const char *const blab_ja[6] = {
+            "Bookmark", "Bookmarks", "History", "Clear"};
+        static const char *const blab_ja[7] = {
             "戻る", "進む", "更新",
-            "ブックマーク", "ブックマーク一覧", "履歴"};
+            "ブックマーク", "ブックマーク一覧", "履歴", "消去"};
         uint64_t bx = x0;
         uint64_t by = BR_TOOL_Y(y0);
         int bmk_on = browser_state == 1 &&
                      br_bmk_find(browser_url) >= 0;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             const char *s = desk_settings.language ? blab_ja[i]
                                                    : blab_en[i];
             int en = (i == 0 && br_hist_pos > 0) ||
                      (i == 1 && br_hist_pos + 1 < br_hist_len) ||
-                     i == 2 || i == 4 || i == 5 ||
+                     i == 2 || i == 4 || i == 5 || i == 6 ||
                      (i == 3 && browser_state == 1);
             uint64_t bw = fb_text_aa_width(s, aa_px_body(), 0) +
                           18;
@@ -21311,11 +21506,15 @@ static void draw_window(void) {
             draw_music();
         }
     } else if (desk_mode == DESK_CARDS) {
-        draw_cards();
+        if (!sess_draw(DESK_CARDS)) {
+            draw_cards();
+        }
     } else if (desk_mode == DESK_SHOOTER) {
         draw_shooter();
     } else if (desk_mode == DESK_SHEET) {
-        draw_sheet();
+        if (!sess_draw(DESK_SHEET)) {
+            draw_sheet();
+        }
     } else if (desk_mode == DESK_VIDEO) {
         if (!sess_draw(DESK_VIDEO)) {
             draw_video();
@@ -21327,7 +21526,9 @@ static void draw_window(void) {
     } else if (desk_mode == DESK_DOCS) {
         draw_docs();
     } else if (desk_mode == DESK_SLIDES) {
-        draw_slides();
+        if (!sess_draw(DESK_SLIDES)) {
+            draw_slides();
+        }
     } else if (desk_mode == DESK_CONTACTS) {
         if (!sess_draw(DESK_CONTACTS)) {
             draw_contacts();
@@ -26467,7 +26668,8 @@ static void desk_contain_fault(const char *where) {
 
 /* ---- 分離アプリ (GUI セッション) の橋渡し ----
  * 時計・カレンダー・ペイント・連絡先・写真・音楽・通知
- * 履歴・レコーダー・カメラ・動画は、自分のアドレス空間
+ * 履歴・レコーダー・カメラ・動画・トランプ・表計算・
+ * スライドは、自分のアドレス空間
  * で動くゲスト (kernel/guisess.c、apps/) として実装
  * されている。
  * ここはシェル側の窓・入力・テーマ・アラーム・音声・
@@ -26496,6 +26698,12 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-camera.elf";
     case DESK_VIDEO:
         return "app-video.elf";
+    case DESK_CARDS:
+        return "app-cards.elf";
+    case DESK_SHEET:
+        return "app-sheet.elf";
+    case DESK_SLIDES:
+        return "app-slides.elf";
     default:
         return NULL;
     }
@@ -28284,7 +28492,7 @@ static void desktop_mouse_click(int x, int y) {
         /* アドレスバーのボタン。 */
         int64_t bary = (int64_t)BR_TOOL_Y(text_y());
         if (y >= bary && y < bary + (int)BR_TOOL_H) {
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 7; i++) {
                 if (x >= br_btn_x[i] &&
                     x < br_btn_x[i] + br_btn_w[i]) {
                     if (i == 0) {
@@ -28304,6 +28512,8 @@ static void desktop_mouse_click(int x, int y) {
                         br_panel_open(1);
                     } else if (i == 5) {
                         br_panel_open(2);
+                    } else if (i == 6) {
+                        br_clear_open();
                     }
                     return;
                 }
@@ -28715,6 +28925,11 @@ static void desktop_mouse_click(int x, int y) {
         }
         return;
     }
+    if (desk_mode == DESK_SHEET && sess_click(DESK_SHEET, x, y)) {
+        /* 分離版: クリックはゲストが扱う。セッションが
+         * 無ければ下の内蔵処理に落ちる。 */
+        return;
+    }
     if (desk_mode == DESK_SHEET && !sheet_chart) {
         /* ツールバーとセル選択のクリック (C11)。 */
         if (y >= (int)text_y() && y < (int)text_y() + (int)CELL_H) {
@@ -28836,6 +29051,12 @@ static void desktop_mouse_click(int x, int y) {
                 }
             }
         }
+        return;
+    }
+    if (desk_mode == DESK_SLIDES && sess_click(DESK_SLIDES, x, y)) {
+        /* 分離版: クリックはゲストが扱う (ショー中は
+         * ゲストも受けない)。セッションが無ければ下の
+         * 内蔵処理に落ちる。 */
         return;
     }
     if (desk_mode == DESK_SLIDES && !slides_show) {
@@ -28984,6 +29205,12 @@ static void desktop_mouse_click(int x, int y) {
                 return;
             }
         }
+        return;
+    }
+    if (desk_mode == DESK_CARDS && sess_click(DESK_CARDS, x, y)) {
+        /* 分離版: クリックはゲストが扱う (メニューの
+         * タイル選択)。セッションが無ければ下の内蔵
+         * 処理に落ちる。 */
         return;
     }
     if (desk_mode == DESK_CARDS && cards_game == 0) {
@@ -29654,7 +29881,11 @@ static void launch_action(int a) {
             break;
         }
         if (desk_mode == DESK_SLIDES) {
-            /* スライド表示中はショーの切り替え (従来の Ctrl+P)。 */
+            /* スライド表示中はショーの切り替え (従来の Ctrl+P)。
+             * 分離版はゲストへそのまま届ける。 */
+            if (sess_key(DESK_SLIDES, PRISM_KEY_CTRL_P)) {
+                break;
+            }
             slides_commit_edit();
             slides_show = !slides_show;
             desktop_redraw();
@@ -30345,6 +30576,9 @@ static int desktop_handle_key_inner(int c) {
         }
     }
     if (c == DESK_KEY_CTRL_N) {
+        if (desk_mode == DESK_SLIDES && sess_key(DESK_SLIDES, c)) {
+            return 1;
+        }
         if (desk_mode == DESK_SLIDES && !slides_show) {
             int was_editing = slides_editing;
             slides_commit_edit();
@@ -30364,6 +30598,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (c == DESK_KEY_CTRL_E) {
+        if (desk_mode == DESK_SLIDES && sess_key(DESK_SLIDES, c)) {
+            return 1;
+        }
         if (desk_mode == DESK_DOCS) {
             docs_export();
             desktop_refresh_console();
@@ -30374,6 +30611,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (c == DESK_KEY_CTRL_R) {
+        if (desk_mode == DESK_SLIDES && sess_key(DESK_SLIDES, c)) {
+            return 1;
+        }
         if (desk_mode == DESK_DOCS) {
             docs_import();
             desktop_redraw();
@@ -30393,7 +30633,9 @@ static int desktop_handle_key_inner(int c) {
             desktop_refresh_console();
         }
         if (desk_mode == DESK_SLIDES) {
-            slides_save();
+            if (!sess_key(DESK_SLIDES, c)) {
+                slides_save();
+            }
             desktop_refresh_console();
         }
         if (desk_mode == DESK_EDITOR) {
@@ -30416,9 +30658,21 @@ static int desktop_handle_key_inner(int c) {
             desktop_refresh_console();
             return 1;
         }
+        if (desk_mode == DESK_SLIDES && sess_key(DESK_SLIDES, c)) {
+            /* 分離版: Esc はゲストが扱う (ショー中なら
+             * 編集画面へ戻る)。 */
+            return 1;
+        }
         if (desk_mode == DESK_SLIDES && slides_show) {
             slides_show = 0;
             desktop_redraw();
+            return 1;
+        }
+        if (desk_mode == DESK_CARDS && sess_key(DESK_CARDS, c)) {
+            /* 分離版: Esc はゲストが扱う (ゲーム中なら
+             * メニューへ、メニューならゲストが終了して
+             * ターミナルへ戻る)。セッションが無ければ
+             * 下の内蔵処理に落ちる。 */
             return 1;
         }
         if (desk_mode == DESK_CARDS && cards_game != 0) {
@@ -31711,6 +31965,10 @@ static int desktop_handle_key_inner(int c) {
                 if (br_panel_sel + 1 < br_panel_count()) {
                     br_panel_sel++;
                 }
+            } else if (br_panel == 3 && c == ' ' &&
+                       br_panel_sel < 3) {
+                /* 消去パネルでは Space も範囲の切り替え。 */
+                br_panel_activate();
             } else if (c == '\n' || c == '\r') {
                 br_panel_activate();
             }
@@ -32257,6 +32515,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_SLIDES) {
+        if (sess_key(DESK_SLIDES, c)) {
+            return 1;
+        }
         slides_load();
         if (!slides_show && c == 0xC9) { /* Ctrl+Z */
             slides_undo_apply();
@@ -32523,6 +32784,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_CARDS) {
+        if (sess_key(DESK_CARDS, c)) {
+            return 1;
+        }
         return cards_handle_key(c);
     }
     if (desk_mode == DESK_SHOOTER) {
@@ -32575,6 +32839,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_SHEET) {
+        if (sess_key(DESK_SHEET, c)) {
+            return 1;
+        }
         if (sheet_fr_stage > 0) {
             return sheet_fr_key(c);
         }
