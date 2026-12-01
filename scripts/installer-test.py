@@ -3,8 +3,12 @@
 
 Builds the bootable disk image (scripts/make-disk.py), then:
   1. boots the ISO with that disk attached, opens the Installer
-     app (Ctrl+I), walks welcome -> disk -> profile -> confirm,
-     installs the standard profile, and reboots from the disk;
+     app (Ctrl+I) — since isolation batch 15 the isolated
+     guest drives the UI (the session start is asserted, so
+     the installs below are performed through the guest,
+     with all disk side effects shell-side) — walks
+     welcome -> disk -> profile -> confirm, installs the
+     standard profile, and reboots from the disk;
   2. boots the disk alone and checks the installed files are
      there (prism.bmp present, settings.txt says standard);
   3. repeats the whole flow with a fresh disk and the minimal
@@ -225,6 +229,14 @@ def install_flow(b, profile_key, profile_name):
     b.sendkey("ctrl-i")
     b.wait_for("installer: opened", 20, "installer opened")
     print("ok: Installer app opens")
+    # Isolation batch 15: the isolated guest must be the
+    # one driving the UI for the installs below (session
+    # start lines appear right after the open).
+    b.wait_for("guisess: session started for app-installer.elf",
+               20, "installer guest session")
+    b.wait_for("installer: isolated app started", 20,
+               "installer guest start")
+    print("ok: Installer runs isolated (guest session)")
     time.sleep(0.8)
     w, h, raw = b.screendump("36-installer-%s.ppm" % profile_name)
     # The window is centred the same way the kernel draws it.

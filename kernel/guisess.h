@@ -68,6 +68,35 @@ typedef int (*guisess_camera_fn)(compat_gui_camera *a);
  * する)。DRAW_FRAME の間は描画先がサーフェスへ差し替
  * わっている。 */
 typedef int (*guisess_video_fn)(compat_gui_video *a);
+/* ファイル管理 (一覧のメタデータと表示用読み取りと、
+ * 副作用のある操作の実行はシェルが保持する)。 */
+typedef int (*guisess_files_fn)(compat_gui_files *a);
+/* 日本語入力 (変換エンジンと状態はシェルが保持する)。 */
+typedef int (*guisess_ime_fn)(compat_gui_ime *a);
+/* テキストクリップボード (シェルが保持する)。 */
+typedef int (*guisess_textclip_fn)(compat_gui_textclip *a);
+/* ストア (カタログ・導入・設定・着脱はシェルが保持する)。 */
+typedef int (*guisess_store_fn)(compat_gui_store *a);
+/* メール (メッセージ実体・設定・ネットワーク送受信は
+ * シェルが保持する)。 */
+typedef int (*guisess_mail_fn)(compat_gui_mail *a);
+
+/* 設定の委譲操作 (状態・権限判定はシェル側が保持)。 */
+typedef int (*guisess_settings_fn)(compat_gui_settings *a);
+
+/* ブラウザの委譲操作 (取得・解析・状態・Cookie はシェル
+ * 側が保持)。DRAW_IMAGE の間は画像描画と同じく描画先が
+ * セッションのサーフェスへ差し替わっている。 */
+typedef int (*guisess_browser_fn)(compat_gui_browser *a);
+
+/* 端末の委譲操作 (グリッド・シェル状態はシェル側が保持)。
+ * DRAW_VIEW の間は描画先がセッションのサーフェスへ
+ * 差し替わっている。 */
+typedef int (*guisess_terminal_fn)(compat_gui_terminal *a);
+
+/* インストーラの委譲操作 (ステップ・ディスク状態と
+ * すべての副作用はシェル側が保持)。 */
+typedef int (*guisess_installer_fn)(compat_gui_installer *a);
 
 typedef struct {
     guisess_theme_fn theme;
@@ -80,6 +109,15 @@ typedef struct {
     guisess_recorder_fn recorder;
     guisess_camera_fn camera;
     guisess_video_fn video;
+    guisess_files_fn files;
+    guisess_ime_fn ime;
+    guisess_textclip_fn textclip;
+    guisess_store_fn store;
+    guisess_mail_fn mail;
+    guisess_settings_fn settings;
+    guisess_browser_fn browser;
+    guisess_terminal_fn terminal;
+    guisess_installer_fn installer;
 } guisess_hooks;
 
 void guisess_register_hooks(const guisess_hooks *hooks);

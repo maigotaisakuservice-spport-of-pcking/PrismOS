@@ -107,6 +107,11 @@ void desktop_notify(const char *msg);
  * 起こし、封じ込めで戻ってくることをシリアルに出す。 */
 void desktop_appguard_selftest(void);
 
+/* 端末の分離ゲストへ異常終了イベントを届ける (テスト用:
+ * 内蔵端末への復帰を検証する)。 */
+void desktop_terminal_crash_for_test(void);
+void desktop_installer_crash_for_test(void);
+
 /* Shared text clipboard (Notes line copy/cut/paste, Files
  * name copy). */
 void desktop_clipboard_set(const char *s, size_t n);

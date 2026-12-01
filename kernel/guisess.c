@@ -22,10 +22,10 @@
 extern uint64_t compat_guest_cr3; /* compat_gate.S の .bss */
 
 /* 同時に生きていられるセッション数。分離済みアプリは
- * 7 本 (時計・カレンダー・ペイント・連絡先・写真・音楽・
- * 通知履歴) + 自己テスト用 1 本が上限で、余裕を見て 10。
- * セッションはサーフェス (画面全体分) を 1 つずつ持つ。 */
-#define GUISESS_MAX 16
+ * 15 本 (第 7 バッチまで) + 自己テスト用 1 本が上限で、
+ * 余裕を見て 20。セッションはサーフェス (画面全体分)
+ * を 1 つずつ持つ。 */
+#define GUISESS_MAX 28
 
 typedef struct {
     int used;
@@ -234,16 +234,20 @@ static int64_t sess_text_aa(uint32_t x, uint32_t y, const char *str,
     if (s == NULL || sess_begin_draw(s) != 0) {
         return -1;
     }
+    int bold = (px & COMPAT_GUI_TEXT_AA_BOLD) != 0;
+    uint32_t size = px & ~COMPAT_GUI_TEXT_AA_BOLD;
     int32_t bgp = bg < 0 ? -1 : (int32_t)pack_rgb((uint32_t)bg);
     uint64_t w = fb_draw_text_aa(
-        (int64_t)x, (int64_t)y + (int64_t)(px * 13 / 16), str,
-        pack_rgb(fg), bgp, (int)px, 0);
+        (int64_t)x, (int64_t)y + (int64_t)(size * 13 / 16), str,
+        pack_rgb(fg), bgp, (int)size, bold);
     fb_redirect_end();
     return (int64_t)w;
 }
 
 static uint64_t sess_text_aa_width(const char *str, uint32_t px) {
-    return fb_text_aa_width(str, (int)px, 0);
+    int bold = (px & COMPAT_GUI_TEXT_AA_BOLD) != 0;
+    uint32_t size = px & ~COMPAT_GUI_TEXT_AA_BOLD;
+    return fb_text_aa_width(str, (int)size, bold);
 }
 
 static int sess_theme(compat_gui_theme *out) {
@@ -284,6 +288,44 @@ static int sess_stroke_round(uint32_t x, uint32_t y, uint32_t w,
     }
     fb_stroke_round_rect((int64_t)x, (int64_t)y, (int64_t)w,
                          (int64_t)h, (int64_t)r, pack_rgb(rgb));
+    fb_redirect_end();
+    return 0;
+}
+
+/* 直線をサーフェスへ描く。座標は絞ってから描く
+ * (Bresenham の反復回数が座標差で決まるため)。 */
+static int sess_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                     uint32_t rgb) {
+    guisess *s = g_cur;
+    if (s == NULL || sess_begin_draw(s) != 0) {
+        return -1;
+    }
+    if (x0 < -8192) {
+        x0 = -8192;
+    }
+    if (x0 > 8192) {
+        x0 = 8192;
+    }
+    if (y0 < -8192) {
+        y0 = -8192;
+    }
+    if (y0 > 8192) {
+        y0 = 8192;
+    }
+    if (x1 < -8192) {
+        x1 = -8192;
+    }
+    if (x1 > 8192) {
+        x1 = 8192;
+    }
+    if (y1 < -8192) {
+        y1 = -8192;
+    }
+    if (y1 > 8192) {
+        y1 = 8192;
+    }
+    fb_draw_line((int64_t)x0, (int64_t)y0, (int64_t)x1, (int64_t)y1,
+                 pack_rgb(rgb));
     fb_redirect_end();
     return 0;
 }
@@ -462,6 +504,91 @@ static int sess_video(compat_gui_video *a) {
     return g_hooks.video(a);
 }
 
+static int sess_files(compat_gui_files *a) {
+    if (g_hooks.files == NULL) {
+        return -1;
+    }
+    return g_hooks.files(a);
+}
+
+static int sess_ime(compat_gui_ime *a) {
+    if (g_hooks.ime == NULL) {
+        return -1;
+    }
+    return g_hooks.ime(a);
+}
+
+static int sess_textclip(compat_gui_textclip *a) {
+    if (g_hooks.textclip == NULL) {
+        return -1;
+    }
+    return g_hooks.textclip(a);
+}
+
+static int sess_store(compat_gui_store *a) {
+    if (g_hooks.store == NULL) {
+        return -1;
+    }
+    return g_hooks.store(a);
+}
+
+static int sess_mail(compat_gui_mail *a) {
+    if (g_hooks.mail == NULL) {
+        return -1;
+    }
+    return g_hooks.mail(a);
+}
+
+static int sess_settings(compat_gui_settings *a) {
+    if (g_hooks.settings == NULL) {
+        return -1;
+    }
+    return g_hooks.settings(a);
+}
+
+static int sess_browser(compat_gui_browser *a) {
+    if (g_hooks.browser == NULL) {
+        return -1;
+    }
+    if (a->op == COMPAT_GUI_BROWSER_DRAW_IMAGE) {
+        /* 画像描画はサーフェスへ差し替えてから渡す
+         * (カメラの DRAW_FRAME と同じ)。 */
+        guisess *s = g_cur;
+        if (s == NULL || sess_begin_draw(s) != 0) {
+            return -1;
+        }
+        int rc = g_hooks.browser(a);
+        fb_redirect_end();
+        return rc;
+    }
+    return g_hooks.browser(a);
+}
+
+static int sess_installer(compat_gui_installer *a) {
+    if (g_hooks.installer == NULL) {
+        return -1;
+    }
+    return g_hooks.installer(a);
+}
+
+static int sess_terminal(compat_gui_terminal *a) {
+    if (g_hooks.terminal == NULL) {
+        return -1;
+    }
+    if (a->op == COMPAT_GUI_TERMINAL_DRAW_VIEW) {
+        /* 可視グリッドの描画はサーフェスへ差し替えてから
+         * 渡す (ブラウザの DRAW_IMAGE と同じ)。 */
+        guisess *s = g_cur;
+        if (s == NULL || sess_begin_draw(s) != 0) {
+            return -1;
+        }
+        int rc = g_hooks.terminal(a);
+        fb_redirect_end();
+        return rc;
+    }
+    return g_hooks.terminal(a);
+}
+
 static const compat_gui_io g_sess_gui_io = {
     .wait_event = sess_wait_event,
     .time = sess_time,
@@ -471,6 +598,7 @@ static const compat_gui_io g_sess_gui_io = {
     .log = sess_log,
     .fill_round = sess_fill_round,
     .stroke_round = sess_stroke_round,
+    .line = sess_line,
     .alarm = sess_alarm,
     .timer_watch = sess_timer_watch,
     .file_write = sess_file_write,
@@ -483,6 +611,15 @@ static const compat_gui_io g_sess_gui_io = {
     .recorder = sess_recorder,
     .camera = sess_camera,
     .video = sess_video,
+    .files = sess_files,
+    .ime = sess_ime,
+    .textclip = sess_textclip,
+    .store = sess_store,
+    .mail = sess_mail,
+    .settings = sess_settings,
+    .browser = sess_browser,
+    .terminal = sess_terminal,
+    .installer = sess_installer,
 };
 
 /* ---- ターン実行 ---- */

@@ -433,6 +433,20 @@ static const struct {
     { "app-cards.elf", app_guest_cards, app_guest_cards_len },
     { "app-sheet.elf", app_guest_sheet, app_guest_sheet_len },
     { "app-slides.elf", app_guest_slides, app_guest_slides_len },
+    { "app-shooter.elf", app_guest_shooter, app_guest_shooter_len },
+    { "app-files.elf", app_guest_files, app_guest_files_len },
+    { "app-notes.elf", app_guest_notes, app_guest_notes_len },
+    { "app-editor.elf", app_guest_editor, app_guest_editor_len },
+    { "app-docs.elf", app_guest_docs, app_guest_docs_len },
+    { "app-store.elf", app_guest_store, app_guest_store_len },
+    { "app-mail.elf", app_guest_mail, app_guest_mail_len },
+    { "app-settings.elf", app_guest_settings,
+      app_guest_settings_len },
+    { "app-browser.elf", app_guest_browser, app_guest_browser_len },
+    { "app-terminal.elf", app_guest_terminal,
+      app_guest_terminal_len },
+    { "app-installer.elf", app_guest_installer,
+      app_guest_installer_len },
     { "app-crash.elf", app_guest_crash, app_guest_crash_len },
 };
 
@@ -481,6 +495,47 @@ int vfs_is_builtin(const char *name) {
         if (vfs_eq(name, builtin_bins[i].name)) {
             return 1;
         }
+    }
+    return 0;
+}
+
+/* 分離アプリのゲスト (app-*.elf) で、中身が組み込みのまま
+ * 変わっていないものを判定する。ゲストはカーネルイメージの
+ * 一部であり、VFS の組み込みコピーから常に読み出せるので、
+ * ディスクへ書き戻す必要が無い (ディスクのファイル表は
+ * 128 件までで、組み込みファイルだけでほぼ埋まってしまう
+ * ため、ゲストを書き戻すと利用者ファイルが作れなくなる。
+ * persist の同期がこの判定を使う)。同名でも中身が書き
+ * 換えられていれば 0 を返し、通常通り保存される。 */
+int vfs_is_unmodified_app_guest(const char *name) {
+    if (name == NULL) {
+        return 0;
+    }
+    size_t nl = vfs_len(name);
+    if (nl < 9 || name[0] != 'a' || name[1] != 'p' ||
+        name[2] != 'p' || name[3] != '-' ||
+        name[nl - 4] != '.' || name[nl - 3] != 'e' ||
+        name[nl - 2] != 'l' || name[nl - 1] != 'f') {
+        return 0;
+    }
+    for (size_t i = 0;
+         i < sizeof(builtin_bins) / sizeof(builtin_bins[0]); i++) {
+        if (!vfs_eq(name, builtin_bins[i].name)) {
+            continue;
+        }
+        size_t len = 0;
+        const char *data = vfs_read_ptr(name, &len);
+        if (data == NULL || len != builtin_bins[i].len) {
+            return 0;
+        }
+        const uint8_t *a = (const uint8_t *)data;
+        const uint8_t *b = (const uint8_t *)builtin_bins[i].data;
+        for (size_t j = 0; j < len; j++) {
+            if (a[j] != b[j]) {
+                return 0;
+            }
+        }
+        return 1;
     }
     return 0;
 }

@@ -190,18 +190,22 @@ static int fake_gui_time(compat_gui_time *out) {
     return 0;
 }
 
+static uint32_t fake_gui_last_px;
+
 static int64_t fake_gui_text_aa(uint32_t x, uint32_t y, const char *s,
                                 uint32_t fg, int32_t bg, uint32_t px) {
     (void)x;
     (void)y;
     (void)fg;
     (void)bg;
-    (void)px;
+    fake_gui_last_px = px;
     return (int64_t)strlen(s) * 8;
 }
 
 static uint64_t fake_gui_text_aa_w(const char *s, uint32_t px) {
-    return (uint64_t)strlen(s) * (px / 2);
+    fake_gui_last_px = px;
+    return (uint64_t)strlen(s) *
+           ((px & ~COMPAT_GUI_TEXT_AA_BOLD) / 2);
 }
 
 static int fake_gui_theme(compat_gui_theme *out) {
@@ -376,6 +380,122 @@ static int fake_gui_video(compat_gui_video *a) {
     return 0;
 }
 
+static compat_gui_store fake_gui_store_last;
+
+static int fake_gui_store(compat_gui_store *a) {
+    fake_gui_store_last = *a;
+    a->count = 1;
+    memcpy(a->names[0], "helloapp", 9);
+    memcpy(a->vers[0], "1.0", 4);
+    a->installed[0] = 1;
+    memcpy(a->status, "Catalog loaded.", 16);
+    a->app_count = 24;
+    memcpy(a->app_name, "Calendar", 9);
+    a->app_state = 1;
+    return 0;
+}
+
+static compat_gui_mail fake_gui_mail_last;
+
+static int fake_gui_mail(compat_gui_mail *a) {
+    fake_gui_mail_last = *a;
+    a->count = 2;
+    a->configured = 1;
+    memcpy(a->folder, "Inbox", 6);
+    memcpy(a->folders[0], "Inbox", 6);
+    memcpy(a->folders[1], "Sent", 5);
+    memcpy(a->from, "alice@example.jp", 17);
+    memcpy(a->subject, "Hello", 6);
+    memcpy(a->status, "2 messages", 11);
+    if (a->buf != 0 && a->cap >= 5) {
+        memcpy((void *)(uintptr_t)a->buf, "body!", 5);
+        a->len = 5;
+        a->total = 5;
+    }
+    return 0;
+}
+
+static compat_gui_settings fake_gui_settings_last;
+
+static int fake_gui_settings(compat_gui_settings *a) {
+    fake_gui_settings_last = *a;
+    a->page = 3;
+    a->is_admin = 1;
+    a->sec_selected = 5;
+    a->sec_pin_min = 4;
+    memcpy(a->sec_status, "Security saved.", 16);
+    a->user_count = 1;
+    memcpy(a->user_names[0], "alice", 6);
+    a->user_is_admin[0] = 0;
+    a->pin_len = 0; /* 秘密は長さだけ */
+    if (a->op == COMPAT_GUI_SETTINGS_KEY && a->code == 0x1B) {
+        a->exit_req = 1;
+    }
+    return 0;
+}
+
+static compat_gui_browser fake_gui_browser_last;
+
+static int fake_gui_browser(compat_gui_browser *a) {
+    fake_gui_browser_last = *a;
+    a->state = 1;
+    a->tab_count = 2;
+    a->tab_cur = 0;
+    memcpy(a->title, "Example", 8);
+    memcpy(a->url, "example.com", 12);
+    if (a->op == COMPAT_GUI_BROWSER_KEY && a->code == 0x1B) {
+        a->exit_req = 1;
+    }
+    if (a->op == COMPAT_GUI_BROWSER_GET_LINES && a->buf != 0 &&
+        a->cap >= 4) {
+        uint32_t one = 1;
+        memcpy((void *)(uintptr_t)a->buf, &one, 4);
+        a->len = 4;
+        a->count = 1;
+    }
+    return 0;
+}
+
+static compat_gui_terminal fake_gui_terminal_last;
+
+static int fake_gui_terminal(compat_gui_terminal *a) {
+    fake_gui_terminal_last = *a;
+    a->cols = 80;
+    a->rows = 25;
+    a->cursor_col = 3;
+    a->cursor_row = 4;
+    a->gen = 42;
+    if (a->op == COMPAT_GUI_TERMINAL_KEY && a->code == 0x1B) {
+        a->consumed = 1;
+    }
+    return 0;
+}
+
+static compat_gui_installer fake_gui_installer_last;
+
+static int fake_gui_installer(compat_gui_installer *a) {
+    fake_gui_installer_last = *a;
+    a->step = 1;
+    a->has_disk = 1;
+    a->kind = 3;
+    a->target = 0;
+    a->profile = -1;
+    memcpy(a->model, "FakeDisk", 9);
+    a->sectors = 204800;
+    a->part_count = 1;
+    a->part_type[0] = 0x0C;
+    a->part_bootable[0] = 1;
+    a->part_start[0] = 2048;
+    a->part_sectors[0] = 102400;
+    a->total_files = 128;
+    a->minimal_files = 12;
+    memcpy(a->profile_name, "standard", 9);
+    if (a->op == COMPAT_GUI_INSTALLER_KEY && a->code == 0x1B) {
+        a->exit_req = 1;
+    }
+    return 0;
+}
+
 static const compat_gui_io g_test_gui = {
     .wait_event = fake_gui_wait,
     .time = fake_gui_time,
@@ -395,6 +515,12 @@ static const compat_gui_io g_test_gui = {
     .recorder = fake_gui_recorder,
     .camera = fake_gui_camera,
     .video = fake_gui_video,
+    .store = fake_gui_store,
+    .mail = fake_gui_mail,
+    .settings = fake_gui_settings,
+    .browser = fake_gui_browser,
+    .terminal = fake_gui_terminal,
+    .installer = fake_gui_installer,
 };
 
 static const compat_ext_io g_test_ext_sess = {
@@ -632,7 +758,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 117, "117 built-in files");
+    check(vfs_file_count() == 128, "128 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -957,6 +1083,9 @@ int main(void) {
                       (uint64_t)(stack + 512), 0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
               "gui_video without gui io is ENOSYS");
+        r = make_regs5(COMPAT_SYS_GUI_LINE, 0, 0, 10, 10, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_ENOSYS,
+              "gui_line without gui io is ENOSYS");
 
         /* gui フックがある文脈では各呼び出しが届く。 */
         compat_set_context(&g_test_io_gui, &img, malloc, free);
@@ -1028,6 +1157,42 @@ int main(void) {
         r.r9 = 16;
         check(compat_syscall_dispatch_c(&r) == 40,
               "gui_text_aa_w returns the hook's width");
+
+        /* gui_text_aa_w の太字ビット: 寸法は素の値で検証し、
+         * ビットはフックへそのまま渡る (幅は変わらない)。 */
+        fake_gui_last_px = 0;
+        r = make_regs(COMPAT_SYS_GUI_TEXT_AA_W,
+                      (uint64_t)(stack + 512), 0, 0);
+        r.r9 = COMPAT_GUI_TEXT_AA_BOLD | 16;
+        check(compat_syscall_dispatch_c(&r) == 40,
+              "gui_text_aa_w with the bold bit keeps the width");
+        check(fake_gui_last_px ==
+                  (COMPAT_GUI_TEXT_AA_BOLD | 16),
+              "gui_text_aa_w passes the bold bit to the hook");
+        /* 太字ビットだけ (寸法 0) と寸法過大は従来どおり
+         * 拒否する。 */
+        r = make_regs(COMPAT_SYS_GUI_TEXT_AA_W,
+                      (uint64_t)(stack + 512), 0, 0);
+        r.r9 = COMPAT_GUI_TEXT_AA_BOLD;
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_text_aa_w rejects a zero size with bold bit");
+        r = make_regs(COMPAT_SYS_GUI_TEXT_AA_W,
+                      (uint64_t)(stack + 512), 0, 0);
+        r.r9 = COMPAT_GUI_TEXT_AA_BOLD | 129;
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_text_aa_w rejects an oversize with bold bit");
+        /* gui_text_aa 側も太字ビットがフックへ届く。 */
+        fake_gui_last_px = 0;
+        r = make_regs(COMPAT_SYS_GUI_TEXT_AA,
+                      1, 2, (uint64_t)(stack + 512));
+        r.r10 = 0xFFFFFF;
+        r.r8 = (uint64_t)-1;
+        r.r9 = COMPAT_GUI_TEXT_AA_BOLD | 24;
+        check(compat_syscall_dispatch_c(&r) == 40,
+              "gui_text_aa with the bold bit returns the width");
+        check(fake_gui_last_px ==
+                  (COMPAT_GUI_TEXT_AA_BOLD | 24),
+              "gui_text_aa passes the bold bit to the hook");
 
         /* gui_log: 文字列がフックへ届く。 */
         fake_gui_logged[0] = '\0';
@@ -1310,6 +1475,358 @@ int main(void) {
                       (uint64_t)(stack + 512), 0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
               "gui_video with a bad op is EINVAL");
+
+        /* gui_store: カタログと状態欄が書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。 */
+        {
+            compat_gui_store *a =
+                (compat_gui_store *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_STORE_GET_CATALOG;
+        }
+        r = make_regs(COMPAT_SYS_GUI_STORE,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_store returns 0");
+        {
+            compat_gui_store *a =
+                (compat_gui_store *)(stack + 512);
+            check(a->count == 1 &&
+                      strcmp(a->names[0], "helloapp") == 0 &&
+                      strcmp(a->vers[0], "1.0") == 0 &&
+                      a->installed[0] == 1 &&
+                      strcmp(a->status, "Catalog loaded.") == 0 &&
+                      a->app_count == 24 &&
+                      strcmp(a->app_name, "Calendar") == 0 &&
+                      fake_gui_store_last.op ==
+                          COMPAT_GUI_STORE_GET_CATALOG,
+                  "gui_store round-trips the catalog");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_STORE,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_store with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_STORE, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_store with a bad pointer is EFAULT");
+
+        /* gui_mail: 状態と見出しが書き戻る。op 不正と
+         * 上限超のバッファは EINVAL、範囲外ポインタは
+         * EFAULT。パスワード欄は構造体に無い。 */
+        {
+            compat_gui_mail *a =
+                (compat_gui_mail *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_MAIL_GET_STATE;
+        }
+        r = make_regs(COMPAT_SYS_GUI_MAIL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_mail returns 0");
+        {
+            compat_gui_mail *a =
+                (compat_gui_mail *)(stack + 512);
+            check(a->count == 2 && a->configured == 1 &&
+                      strcmp(a->folder, "Inbox") == 0 &&
+                      strcmp(a->folders[1], "Sent") == 0 &&
+                      strcmp(a->status, "2 messages") == 0 &&
+                      fake_gui_mail_last.op ==
+                          COMPAT_GUI_MAIL_GET_STATE,
+                  "gui_mail round-trips the state");
+        }
+        {
+            compat_gui_mail *a =
+                (compat_gui_mail *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_MAIL_GET_VIEW;
+            a->index = 0;
+            a->buf = (uint64_t)(stack + 4096);
+            a->cap = 64;
+        }
+        r = make_regs(COMPAT_SYS_GUI_MAIL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_mail view returns 0");
+        {
+            compat_gui_mail *a =
+                (compat_gui_mail *)(stack + 512);
+            check(a->len == 5 &&
+                      memcmp((void *)(stack + 4096), "body!",
+                             5) == 0,
+                  "gui_mail view writes the body back");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_MAIL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_mail with a bad op is EINVAL");
+        {
+            compat_gui_mail *a =
+                (compat_gui_mail *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_MAIL_GET_VIEW;
+            a->buf = (uint64_t)(stack + 4096);
+            a->cap = COMPAT_GUI_MAIL_TEXT_MAX + 1;
+        }
+        r = make_regs(COMPAT_SYS_GUI_MAIL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_mail with an oversized buffer is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_MAIL, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_mail with a bad pointer is EFAULT");
+
+        /* gui_settings: スナップショットが書き戻る。Esc の
+         * KEY は exit_req を返す。op 不正は EINVAL、範囲外
+         * ポインタは EFAULT。PIN は長さだけが構造体に
+         * 載る (実値の欄は無い)。 */
+        {
+            compat_gui_settings *a =
+                (compat_gui_settings *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_SETTINGS_GET_VIEW;
+            a->page = 3;
+            a->content_h = 1234;
+        }
+        r = make_regs(COMPAT_SYS_GUI_SETTINGS,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_settings returns 0");
+        {
+            compat_gui_settings *a =
+                (compat_gui_settings *)(stack + 512);
+            check(a->page == 3 && a->is_admin == 1 &&
+                      a->sec_selected == 5 &&
+                      strcmp(a->sec_status,
+                             "Security saved.") == 0 &&
+                      a->user_count == 1 &&
+                      strcmp(a->user_names[0], "alice") == 0 &&
+                      fake_gui_settings_last.op ==
+                          COMPAT_GUI_SETTINGS_GET_VIEW &&
+                      fake_gui_settings_last.content_h == 1234,
+                  "gui_settings round-trips the snapshot");
+        }
+        {
+            compat_gui_settings *a =
+                (compat_gui_settings *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_SETTINGS_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_SETTINGS,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_settings key returns 0");
+        {
+            compat_gui_settings *a =
+                (compat_gui_settings *)(stack + 512);
+            check(a->exit_req == 1 &&
+                      fake_gui_settings_last.code == 0x1B,
+                  "gui_settings Esc asks the guest to exit");
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_SETTINGS,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_settings with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_SETTINGS, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_settings with a bad pointer is EFAULT");
+
+        /* gui_browser: スナップショットが書き戻る。Esc の
+         * KEY は exit_req を返す。GET_LINES の容量上限を
+         * 超えると EINVAL、op 不正は EINVAL、範囲外
+         * ポインタは EFAULT。Cookie の実値は構造体に
+         * 載らない (欄が無い)。 */
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_BROWSER_GET_STATE;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BROWSER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_browser returns 0");
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            check(a->state == 1 && a->tab_count == 2 &&
+                      strcmp(a->title, "Example") == 0 &&
+                      strcmp(a->url, "example.com") == 0 &&
+                      fake_gui_browser_last.op ==
+                          COMPAT_GUI_BROWSER_GET_STATE,
+                  "gui_browser round-trips the snapshot");
+        }
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_BROWSER_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BROWSER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_browser key returns 0");
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            check(a->exit_req == 1 &&
+                      fake_gui_browser_last.code == 0x1B,
+                  "gui_browser Esc asks the guest to exit");
+        }
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_BROWSER_GET_LINES;
+            a->buf = (uint64_t)(stack + 8192);
+            a->cap = 64;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BROWSER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_browser get_lines returns 0");
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            check(a->len == 4 && a->count == 1 &&
+                      fake_gui_browser_last.cap == 64,
+                  "gui_browser get_lines copies back len/count");
+            a->cap = COMPAT_GUI_BROWSER_LINES_MAX + 1;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BROWSER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_browser get_lines over the cap is EINVAL");
+        {
+            compat_gui_browser *a =
+                (compat_gui_browser *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BROWSER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_browser with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_BROWSER, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_browser with a bad pointer is EFAULT");
+
+        /* gui_terminal: 表示状態のスナップショットが
+         * 書き戻る。KEY の消費判定も書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。グリッドの
+         * 実体は構造体に載らない (欄が無い)。 */
+        {
+            compat_gui_terminal *a =
+                (compat_gui_terminal *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_TERMINAL_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TERMINAL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_terminal returns 0");
+        {
+            compat_gui_terminal *a =
+                (compat_gui_terminal *)(stack + 512);
+            check(a->cols == 80 && a->rows == 25 &&
+                      a->cursor_col == 3 && a->cursor_row == 4 &&
+                      a->gen == 42 &&
+                      fake_gui_terminal_last.op ==
+                          COMPAT_GUI_TERMINAL_GET_VIEW,
+                  "gui_terminal round-trips the view snapshot");
+        }
+        {
+            compat_gui_terminal *a =
+                (compat_gui_terminal *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_TERMINAL_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TERMINAL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_terminal key returns 0");
+        {
+            compat_gui_terminal *a =
+                (compat_gui_terminal *)(stack + 512);
+            check(a->consumed == 1 &&
+                      fake_gui_terminal_last.code == 0x1B,
+                  "gui_terminal key copies back the verdict");
+        }
+        {
+            compat_gui_terminal *a =
+                (compat_gui_terminal *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TERMINAL,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_terminal with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_TERMINAL, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_terminal with a bad pointer is EFAULT");
+
+        /* gui_installer: 表示状態のスナップショットが
+         * 書き戻る。KEY の終了合図も書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。ディスクへの
+         * 書き込み経路は構造体に無い (欄が無い)。 */
+        {
+            compat_gui_installer *a =
+                (compat_gui_installer *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_INSTALLER_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_INSTALLER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_installer returns 0");
+        {
+            compat_gui_installer *a =
+                (compat_gui_installer *)(stack + 512);
+            check(a->step == 1 && a->has_disk == 1 &&
+                      a->kind == 3 && a->sectors == 204800 &&
+                      a->part_count == 1 &&
+                      a->part_type[0] == 0x0C &&
+                      a->part_bootable[0] == 1 &&
+                      a->total_files == 128 &&
+                      a->minimal_files == 12 &&
+                      fake_gui_installer_last.op ==
+                          COMPAT_GUI_INSTALLER_GET_VIEW,
+                  "gui_installer round-trips the view snapshot");
+        }
+        {
+            compat_gui_installer *a =
+                (compat_gui_installer *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_INSTALLER_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_INSTALLER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_installer key returns 0");
+        {
+            compat_gui_installer *a =
+                (compat_gui_installer *)(stack + 512);
+            check(a->exit_req == 1 &&
+                      fake_gui_installer_last.code == 0x1B,
+                  "gui_installer key copies back the exit request");
+        }
+        {
+            compat_gui_installer *a =
+                (compat_gui_installer *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_INSTALLER,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_installer with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_INSTALLER, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_installer with a bad pointer is EFAULT");
 
         compat_set_context(&g_test_io, &img, malloc, free);
 

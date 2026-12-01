@@ -44,6 +44,17 @@ GUESTS = [
     ("app-cards.elf", "app-cards.c", "app_guest_cards"),
     ("app-sheet.elf", "app-sheet.c", "app_guest_sheet"),
     ("app-slides.elf", "app-slides.c", "app_guest_slides"),
+    ("app-shooter.elf", "app-shooter.c", "app_guest_shooter"),
+    ("app-files.elf", "app-files.c", "app_guest_files"),
+    ("app-notes.elf", "app-notes.c", "app_guest_notes"),
+    ("app-editor.elf", "app-editor.c", "app_guest_editor"),
+    ("app-docs.elf", "app-docs.c", "app_guest_docs"),
+    ("app-store.elf", "app-store.c", "app_guest_store"),
+    ("app-mail.elf", "app-mail.c", "app_guest_mail"),
+    ("app-settings.elf", "app-settings.c", "app_guest_settings"),
+    ("app-browser.elf", "app-browser.c", "app_guest_browser"),
+    ("app-terminal.elf", "app-terminal.c", "app_guest_terminal"),
+    ("app-installer.elf", "app-installer.c", "app_guest_installer"),
     ("app-crash.elf", "app-crash.c", "app_guest_crash"),
 ]
 

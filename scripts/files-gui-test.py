@@ -49,8 +49,11 @@ def to_last_row(b):
 
 
 def select_row(b, idx):
-    for _ in range(60):
-        b.key("up", 0.15)
+    # The selection persists across app switches and can
+    # sit anywhere in a ~130-row list, so sweep well past
+    # the top (extra Ups clamp at row 0).
+    for _ in range(140):
+        b.key("up", 0.08)
     for _ in range(idx):
         b.key("down", 0.15)
 
@@ -76,6 +79,16 @@ def root_rows(b):
     files = sorted(r for r in rows if not r.endswith("/"))
     it = iter(files)
     return [r if r.endswith("/") else next(it) for r in rows]
+
+
+def settle(b):
+    # A guest operation's log line appears mid-turn; the
+    # guest then refreshes its whole listing before it can
+    # take the next key. Screendump + wait lets that turn
+    # finish (keys sent mid-turn can overflow the PS/2
+    # queue and be lost).
+    b.hmp("screendump /tmp/files-gui-settle.ppm")
+    time.sleep(1.5)
 
 
 def clear_and_type(b, old_len, name):
@@ -132,11 +145,13 @@ def main():
         b.wait_for("files: copied renamed1.txt -> copy1.txt", 20,
                    "copy")
         check(True, "copied from the Files app")
+        settle(b)
         # 新規ファイルとフォルダ。
         b.key("n", 0.5)
         type_name(b, "fresh1.txt")
         b.key("ret", 0.4)
         b.wait_for("files: created fresh1.txt", 20, "new file")
+        settle(b)
         b.key("m", 0.5)
         type_name(b, "guifolder")
         b.key("ret", 0.4)
@@ -158,6 +173,7 @@ def main():
         b.key("f2", 1.0)
         select_row(b, rows.index("trash/"))
         b.key("ret", 1.0)
+        settle(b)
         # 復元。
         b.key("down", 0.3)
         b.key("r", 0.5)

@@ -83,6 +83,11 @@
                                    * bg=r8 (-1 = 透明), px=r9)
                                    * -> 描画幅 */
 #define COMPAT_SYS_GUI_TEXT_AA_W 22 /* (ptr str, px=r9) -> 幅 */
+/* TEXT_AA / TEXT_AA_W の px の最上位ビットは太字指定
+ * (第 9 バッチで文書の太字区間と見出し 2 のために追加)。
+ * 残りのビットがピクセル寸法 (1..128)。太字は描画の見た目
+ * だけを変え、ポインタ検証や寸法の上限は従来どおり。 */
+#define COMPAT_GUI_TEXT_AA_BOLD (1u << 31)
 #define COMPAT_SYS_GUI_THEME 23 /* (ptr compat_gui_theme) -> 0 */
 #define COMPAT_SYS_GUI_LOG 24   /* (ptr str) -> 0 (シリアル) */
 #define COMPAT_SYS_GUI_FILL_ROUND 25 /* (x, y, w, h, r=r8,
@@ -128,6 +133,103 @@
                                   * -> 0 / -EINVAL */
 #define COMPAT_SYS_GUI_VIDEO 40 /* (ptr compat_gui_video)
                                  * -> 0 / -EINVAL */
+/* 第 6 バッチの分離アプリ (シューター) 用の追加呼び出し。
+ * 直線をセッションのサーフェスへ描く (フックが無ければ
+ * -ENOSYS)。座標はシェル側で絞ってから描く。 */
+#define COMPAT_SYS_GUI_LINE 41 /* (x0, y0, x1, y1=r10,
+                                * color=r8) -> 0 */
+/* 第 7 バッチの分離アプリ (ファイル管理) 用の追加呼び出し。
+ * 一覧・並べ替え・選択・描画はゲスト側、副作用のある
+ * ファイル操作の実行と表示用の中身の変換と互換アプリの
+ * 実行判定はシェル側に残す委譲型。名前を取る操作は
+ * 振り分け側で保護ファイル検査を必ず通す (ゲスト経由で
+ * 保護ファイルを読み書き・削除することはできない)。 */
+#define COMPAT_SYS_GUI_FILES 42 /* (ptr compat_gui_files)
+                                 * -> 0 / -EINVAL / -EACCES */
+/* 第 8 バッチの分離アプリ (メモ / テキストエディタ) 用の
+ * 追加呼び出し。日本語入力 (IME) は変換エンジンと状態を
+ * シェル側に残す委譲型: ゲストはキーを 1 つ渡し、確定
+ * 文字列と変換中の表示状態 (候補一覧を含む) を受け取る。
+ * 候補の表示と選択はゲストのウィンドウ内で完結する。 */
+#define COMPAT_SYS_GUI_IME 43 /* (ptr compat_gui_ime)
+                               * -> 0 / -EINVAL */
+/* テキストクリップボード (シェル保持) の読み書き。
+ * コピー/切り取りの通知は内蔵版と同じ文でシェル側が
+ * 出す (note フィールドで指定)。 */
+#define COMPAT_SYS_GUI_TEXTCLIP 44 /* (ptr compat_gui_textclip)
+                                    * -> 0 / -EINVAL */
+/* 第 10 バッチの分離アプリ (ストア) 用の追加呼び出し。
+ * カタログ取得 (ネットワーク)・パッケージ導入 (署名
+ * 検証を含む)・削除・サーバー設定の保存・標準アプリの
+ * 着脱はすべてシェル側に残す委譲型: ゲストはカタログの
+ * 閲覧・選択・フォーム編集などの UI 状態だけを持ち、
+ * 副作用のある操作はフックが内蔵版と同じ手順で実行
+ * する。ゲストアカウントの拒否とサーバー保存の管理者
+ * 判定もシェル側で行う (ゲストが GATE を呼ばなくても
+ * 各操作で検査する)。 */
+#define COMPAT_SYS_GUI_STORE 45 /* (ptr compat_gui_store)
+                                 * -> 0 / -EINVAL */
+/* 第 11 バッチの分離アプリ (メール) 用の追加呼び出し。
+ * ネットワーク送受信 (POP3/IMAP/SMTP、TLS を含む)、
+ * アカウント設定 mail.conf の読み書きとパスワードの
+ * ラップ/復号、メッセージ実体の移動・削除・送信済み
+ * 保存はすべてシェル側に残す委譲型: ゲストはフォルダ
+ * 選択・一覧・閲覧・作成・設定フォームの編集などの
+ * UI 状態だけを持ち、副作用のある操作はフックが内蔵
+ * 版と同じ手順で実行する。パスワードはゲストへ渡さ
+ * ない (設定取得では保存済みかどうかだけを返す)。 */
+#define COMPAT_SYS_GUI_MAIL 46 /* (ptr compat_gui_mail)
+                                * -> 0 / -EINVAL */
+/* 第 12 バッチの分離アプリ (設定) 用の追加呼び出し。
+ * すべての設定状態と権限判定 (管理者判定、PIN 確認、
+ * FDE・ユーザー管理・セキュリティ設定・更新) はシェル
+ * 側に残す委譲型: ゲストはページ描画と入力の受け渡し
+ * だけを行い、状態の実体は内蔵版の静的変数をそのまま
+ * 使う。GET_VIEW は描画に必要な状態一式 (スナップ
+ * ショット) を返し、KEY / CLICK は内蔵版のキー処理・
+ * クリック変換をシェル側でそのまま実行する。PIN や
+ * パスフレーズ、Wi-Fi パスワードなどの秘密はゲストへ
+ * 渡さない (長さだけを返す)。設定ファイル群は保護
+ * 対象なので、ゲストは直接読まない。 */
+#define COMPAT_SYS_GUI_SETTINGS 47 /* (ptr compat_gui_settings)
+                                    * -> 0 / -EINVAL */
+/* 第 13 バッチの分離アプリ (ブラウザ) 用の追加呼び出し。
+ * ページ取得 (HTTP/HTTPS・TLS・証明書ピニング・Cookie
+ * の送受信判定)・HTML の解析とレイアウト・スクリプト
+ * 実行・タブ/履歴/ブックマーク/ダウンロード/データ
+ * 消去の状態はすべてシェル側に残す委譲型 (遠隔描画):
+ * ゲストは表示行のスナップショットを描き、キーと
+ * クリック (意味単位に変換済み) を渡すだけ。Cookie の
+ * 実値はゲストへ渡さない (送受信の判定もシェル側)。
+ * 永続ファイル (bookmarks.txt / browser_history.txt /
+ * cookies.txt / browser_pins.txt) はゲストから直接
+ * 触れない。画像はデコード済みをシェルが保持し、
+ * DRAW_IMAGE でサーフェスへ描く (カメラ/動画の
+ * DRAW_FRAME と同じ考え方)。 */
+#define COMPAT_SYS_GUI_BROWSER 48 /* (ptr compat_gui_browser)
+                                   * -> 0 / -EINVAL */
+/* アプリ分離の第 14 バッチ (端末)。端末はデスクトップの
+ * 既定画面で、シェル本体 (コマンド実行・履歴・パイプ・
+ * 環境変数) とコンソールグリッドはすべてシェル側に残す
+ * 委譲型 (遠隔描画): ゲストは入力の受け渡しと表示だけを
+ * 担い、グリッドは DRAW_VIEW でシェルがサーフェスへ
+ * 直接描く (ブラウザの DRAW_IMAGE と同じ考え方)。
+ * スクロールバック全量を渡すような設計にはしない。 */
+#define COMPAT_SYS_GUI_TERMINAL 49 /* (ptr compat_gui_terminal)
+                                    * -> 0 / -EINVAL */
+/* アプリ分離の第 15 バッチ (インストーラ)。ディスクへの
+ * 副作用 (パーティション作成・初期化・ファイルコピー・
+ * 検証) とステップ進行の判定はすべてシェル側に残す
+ * 委譲型 (遠隔描画): ゲストは画面遷移・対象/構成の選択・
+ * ボタンのクリック分類などの UI 状態だけを持ち、キーと
+ * クリック (キーへ変換済み) を渡すだけ。インストールの
+ * 実行そのものは同期処理で進捗の再描画を伴うため、
+ * ターンの中では行わず、キーを受けたターンが終わった
+ * 後にシェル側が実行する (進捗表示もその間はシェル側が
+ * 描く)。秘密 (初回アカウントの PIN 等) はこの画面には
+ * 無く、構造体にも載らない。 */
+#define COMPAT_SYS_GUI_INSTALLER 50 /* (ptr compat_gui_installer)
+                                     * -> 0 / -EINVAL */
 /* PE ゲストの WndProc 戻り (27H2 段階 3)。ランナーが
  * WndProc を呼ぶとき、戻り先スタブがこの番号を呼び、
  * WndProc の戻り値を r10 で渡す。振り分けは pe.c 側の
@@ -352,6 +454,569 @@ typedef struct {
     char name[64];        /* out: 現在フレームのファイル名 */
 } compat_gui_video;
 
+/* GUI_FILES の操作番号。 */
+#define COMPAT_GUI_FILES_GET_STATE 0  /* 状態 (件数・時計) */
+#define COMPAT_GUI_FILES_GET_ENTRY 1  /* 一覧 1 件 (index) */
+#define COMPAT_GUI_FILES_READ 2       /* 表示用読み取り */
+#define COMPAT_GUI_FILES_CREATE 3     /* 新規ファイル */
+#define COMPAT_GUI_FILES_MKDIR 4      /* 新規フォルダ */
+#define COMPAT_GUI_FILES_RENAME 5     /* 改名 (name -> name2) */
+#define COMPAT_GUI_FILES_COPY 6       /* 複写 (name -> name2) */
+#define COMPAT_GUI_FILES_TRASH 7      /* ゴミ箱へ移動 */
+#define COMPAT_GUI_FILES_RESTORE 8    /* ゴミ箱から復元 */
+#define COMPAT_GUI_FILES_DELETE 9     /* 完全に削除 */
+#define COMPAT_GUI_FILES_EMPTY_TRASH 10 /* ゴミ箱を空にする */
+#define COMPAT_GUI_FILES_DELETE_DIR 11  /* 空フォルダの削除 */
+#define COMPAT_GUI_FILES_RUN_APP 12     /* 互換アプリ実行予約 */
+#define COMPAT_GUI_FILES_READ_RAW 13    /* 無変換の読み取り */
+
+/* GUI_FILES の受け渡し用。一覧・選択・描画はゲスト側、
+ * 副作用のある操作の実行はシェル側 (フック) が内蔵版と
+ * 同じ手順・同じログ・同じ通知で行う。READ は表示用で、
+ * PDF のテキスト抽出と旧文字コードから UTF-8 への変換を
+ * シェル側で行った結果を返す。RUN_APP は判定だけを行い
+ * 予約を立てる (実際の実行はゲスト終了後にシェルが
+ * セッションの外で行う)。 */
+typedef struct {
+    uint32_t op;    /* in */
+    uint32_t index; /* in: GET_ENTRY の VFS 並び順 */
+    uint64_t buf;   /* in: READ のゲストバッファ */
+    uint32_t cap;   /* in: READ の容量 */
+    uint32_t result; /* out: 0 = 成功、1 = 対象なし/失敗 */
+    uint32_t count;  /* out: VFS のファイル総数 */
+    uint64_t size;   /* out: GET_ENTRY の大きさ */
+    uint32_t mtime;  /* out: GET_ENTRY の更新時刻 (epoch) */
+    uint64_t now_ticks; /* out: GET_STATE の tick_counter */
+    uint32_t ticks_per_sec; /* out: GET_STATE */
+    uint32_t dblclick_ms;   /* out: GET_STATE */
+    int32_t tz_offset;      /* out: GET_STATE (分) */
+    uint32_t len;    /* out: READ で写した長さ */
+    uint64_t total;  /* out: READ の変換後の全長 */
+    char name[64];   /* in/out: 対象の名前 (フルパス) */
+    char name2[64];  /* in: RENAME/COPY の行き先 */
+} compat_gui_files;
+
+/* GUI_IME の操作番号。 */
+#define COMPAT_GUI_IME_QUERY 0  /* 状態だけを得る */
+#define COMPAT_GUI_IME_FEED 1   /* キー 1 つを入力する */
+#define COMPAT_GUI_IME_TOGGLE 2 /* オン/オフを切り替える */
+#define COMPAT_GUI_IME_CANCEL 3 /* 変換中なら取り消す */
+#define COMPAT_GUI_IME_SELECT 4 /* 候補を番号で選ぶ */
+
+/* GUI_IME の受け渡し用。変換エンジン (ローマ字→かな→
+ * 候補) とその状態はシェル側 (内蔵アプリと共有の 1 つ)
+ * に残し、ゲストは FEED でキーを渡して確定文字列と表示
+ * 状態を受け取る。FEED の消費判定は内蔵版の共通処理
+ * (候補が出ている間の数字キーと上下キーでの選択を
+ * 含む) と同じ。候補は最大 5 件 (エンジン側の上限)。 */
+#define COMPAT_GUI_IME_CAND_MAX 5
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t c;      /* in: FEED のキーコード */
+    uint32_t index; /* in: SELECT の候補番号 */
+    uint32_t consumed; /* out: FEED を IME が消費したか */
+    uint32_t on;       /* out: IME がオンか */
+    uint32_t active;   /* out: 変換中の文字列があるか */
+    uint32_t cand_count; /* out: 候補の数 */
+    uint32_t cand_index; /* out: 現在の候補番号 */
+    char commit[192];  /* out: 確定文字列 (無ければ空) */
+    char display[176]; /* out: 表示中の文字列 */
+    char cand[COMPAT_GUI_IME_CAND_MAX][64]; /* out: 候補 */
+} compat_gui_ime;
+
+/* GUI_TEXTCLIP の操作番号。 */
+#define COMPAT_GUI_TEXTCLIP_GET 0 /* 中身を得る */
+#define COMPAT_GUI_TEXTCLIP_SET 1 /* 中身を置く */
+
+/* GUI_TEXTCLIP の受け渡し用。クリップボード本体は
+ * シェルが保持する (内蔵アプリと共有)。SET のとき
+ * note が 1 なら「行をコピーしました」、2 なら「行を
+ * 切り取りました」の通知をシェル側が内蔵版と同じに
+ * 出す。容量は内蔵版の上限 (1023 バイト) と同じ。 */
+#define COMPAT_GUI_TEXTCLIP_MAX 1023
+typedef struct {
+    uint32_t op;   /* in */
+    uint32_t note; /* in: SET のときの通知指定 */
+    uint32_t len;  /* out: GET の長さ */
+    char text[COMPAT_GUI_TEXTCLIP_MAX + 1]; /* in/out */
+} compat_gui_textclip;
+
+/* GUI_STORE の操作番号。 */
+#define COMPAT_GUI_STORE_GATE 0        /* 入口ゲート検査 */
+#define COMPAT_GUI_STORE_GET_CATALOG 1 /* カタログ状態の取得 */
+#define COMPAT_GUI_STORE_REFRESH 2     /* カタログ取得 (通信) */
+#define COMPAT_GUI_STORE_INSTALL 3     /* index を導入 */
+#define COMPAT_GUI_STORE_UNINSTALL 4   /* index を削除 */
+#define COMPAT_GUI_STORE_SERVER_GET 5  /* サーバー設定を読む */
+#define COMPAT_GUI_STORE_SERVER_SAVE 6 /* サーバー設定を保存 */
+#define COMPAT_GUI_STORE_APP_LIST 7    /* 標準アプリ 1 件 */
+#define COMPAT_GUI_STORE_APP_TOGGLE 8  /* 標準アプリの着脱 */
+
+/* GUI_STORE の受け渡し用。カタログ本体・導入状態・
+ * サーバー設定・標準アプリの着脱状態はシェルが保持
+ * し、操作のたびに最新の状態が戻る。status は内蔵版の
+ * 状態欄と同じ文 (シェル側が言語に合わせて作る)。
+ * SERVER_SAVE の host/port/base は入力、SERVER_GET
+ * では現在の設定が出力になる。APP_LIST / APP_TOGGLE
+ * の index は標準アプリの並び順で、app_state は
+ * 0 = システム (着脱不可)、1 = 導入済み、2 = 取り
+ * 外し済み。close_pending は「今表示中のアプリ自身を
+ * 取り外したのでターミナルへ戻る」合図で、実際の
+ * 画面切り替えはターンが終わってからシェルが行う。 */
+#define COMPAT_GUI_STORE_MAX 16 /* 内蔵版 STORE_UI_MAX と同じ */
+typedef struct {
+    uint32_t op;    /* in */
+    uint32_t index; /* in: INSTALL / UNINSTALL /
+                     * APP_LIST / APP_TOGGLE の対象 */
+    uint32_t refused; /* out: ゲストアカウントで拒否 */
+    uint32_t count;   /* out: カタログ件数 */
+    uint32_t configured; /* out: SERVER_GET で設定済みか */
+    uint32_t saved;   /* out: SERVER_SAVE が保存できたか */
+    uint32_t app_count;  /* out: APP_LIST の総数 */
+    uint32_t app_state;  /* out: APP_LIST / APP_TOGGLE */
+    uint32_t close_pending; /* out: APP_TOGGLE */
+    char status[96];  /* out: 状態欄の文 */
+    char host[64];    /* in/out: SERVER_GET / SAVE */
+    char port[8];     /* in/out: SERVER_GET / SAVE */
+    char base[64];    /* in/out: SERVER_GET / SAVE */
+    char app_name[32]; /* out: APP_LIST / APP_TOGGLE */
+    char names[COMPAT_GUI_STORE_MAX][32];  /* out */
+    char vers[COMPAT_GUI_STORE_MAX][16];   /* out */
+    uint8_t installed[COMPAT_GUI_STORE_MAX]; /* out */
+} compat_gui_store;
+
+/* GUI_MAIL の操作番号。 */
+#define COMPAT_GUI_MAIL_GET_STATE 0  /* 設定状態とフォルダ一覧 */
+#define COMPAT_GUI_MAIL_LIST 1       /* 一覧を再構築して件数 */
+#define COMPAT_GUI_MAIL_GET_ENTRY 2  /* 一覧 1 件の見出し */
+#define COMPAT_GUI_MAIL_GET_VIEW 3   /* 閲覧用テキスト (buf) */
+#define COMPAT_GUI_MAIL_GET_PREVIEW 4 /* プレビュー (見出し+本文) */
+#define COMPAT_GUI_MAIL_RECEIVE 5    /* 受信 (通信はシェル側) */
+#define COMPAT_GUI_MAIL_SEND 6       /* 送信 (通信はシェル側) */
+#define COMPAT_GUI_MAIL_REPLY 7      /* 返信/転送の作成データを用意 */
+#define COMPAT_GUI_MAIL_MOVE 8       /* フォルダへ移動 */
+#define COMPAT_GUI_MAIL_DELETE 9     /* ゴミ箱へ移動 / 削除 */
+#define COMPAT_GUI_MAIL_SETUP_GET 10 /* 設定フォームの値 */
+#define COMPAT_GUI_MAIL_SETUP_SAVE 11 /* 設定フォームの保存 */
+#define COMPAT_GUI_MAIL_SETUP_CANCEL 12 /* 設定フォームを閉じる */
+
+/* GUI_MAIL の受け渡し用。メッセージ実体・フォルダ
+ * 対応表・設定 (mail.conf)・ネットワーク接続はシェル
+ * が保持し、操作のたびに最新の状態が戻る。status は
+ * 内蔵版の状態欄と同じ文 (シェル側が言語に合わせて
+ * 作る)。一覧位置 (index) を取る操作は、folder と
+ * filter でシェル側の一覧を再構築してから位置を解決
+ * する (内蔵版の mail_rebuild と同じ並び)。
+ * GET_VIEW / GET_PREVIEW / REPLY は表示用テキストを
+ * buf (ゲストのバッファ) へ書き、SEND は本文を buf
+ * から読む。容量の上限は内蔵版の表示バッファと同じ。
+ * 設定フォーム: SETUP_GET ではパスワードを返さず、
+ * 保存済みかどうか (pass_stored) だけを返す。
+ * SETUP_SAVE で s_pass が空なら、保存済みパスワード
+ * を保持する (内蔵版の保存作法と同じ)。tls は
+ * bit0 = SMTP、bit1 = POP3、bit2 = IMAP。 */
+#define COMPAT_GUI_MAIL_FOLDERS 8 /* 内蔵版のフォルダ上限 */
+#define COMPAT_GUI_MAIL_TEXT_MAX (16384 + 512)
+#define COMPAT_GUI_MAIL_BODY_MAX 4095 /* 内蔵版 mail_body の上限 */
+typedef struct {
+    uint32_t op;    /* in */
+    uint32_t index; /* in: 一覧位置 (GET_ENTRY /
+                     * GET_VIEW / GET_PREVIEW / REPLY /
+                     * MOVE / DELETE) */
+    uint32_t forward; /* in: REPLY で 1 なら転送 */
+    uint32_t count;   /* out: LIST の件数、GET_STATE の
+                       * フォルダ数 */
+    uint32_t configured; /* out: GET_STATE / SETUP_SAVE */
+    uint32_t setup_mode; /* out: GET_STATE (シェル側が
+                          * 設定フォームを開いている) */
+    uint32_t sent;    /* out: SEND が成功したか */
+    uint32_t saved;   /* out: SETUP_SAVE が保存できたか */
+    uint32_t pass_stored; /* out: SETUP_GET */
+    uint32_t tls;     /* in/out: SETUP の TLS フラグ */
+    uint32_t field;   /* out: REPLY の初期フィールド */
+    uint64_t buf;     /* in: テキストの受け渡し先 */
+    uint32_t cap;     /* in: buf の容量 */
+    uint32_t len;     /* out: buf へ書いた長さ、
+                       * in: SEND の本文の長さ */
+    uint32_t total;   /* out: テキストの全長 */
+    char status[96];  /* out: 状態欄の文 */
+    char folder[24];  /* in: LIST / MOVE のフォルダ、
+                       * out: GET_STATE の現在のフォルダ */
+    char filter[48];  /* in: LIST の絞り込み */
+    char name[64];    /* out: GET_VIEW のファイル名、
+                       * in: MOVE の移動先フォルダ */
+    char from[160];   /* out: GET_ENTRY / GET_PREVIEW
+                       * (Sent フォルダでは宛先) */
+    char subject[192]; /* out: GET_ENTRY / GET_PREVIEW /
+                        * REPLY、in: SEND の件名 */
+    char date[64];    /* out: GET_ENTRY / GET_PREVIEW */
+    char to[96];      /* out: REPLY、in: SEND の宛先 */
+    char attach[32];  /* in: SEND の添付ファイル名 */
+    char folders[COMPAT_GUI_MAIL_FOLDERS][24]; /* out:
+                        * GET_STATE のフォルダ名 */
+    /* 設定フォーム (SETUP_GET は out、SETUP_SAVE は in)。 */
+    char s_from[96];
+    char s_smtp_host[64];
+    char s_smtp_port[8];
+    char s_pop3_host[64];
+    char s_pop3_port[8];
+    char s_imap_host[64];
+    char s_imap_port[8];
+    char s_user[64];
+    char s_pass[64];  /* in: SETUP_SAVE の新しいパスワード */
+} compat_gui_mail;
+
+/* GUI_SETTINGS の操作番号。 */
+#define COMPAT_GUI_SETTINGS_GET_VIEW 0 /* 描画用スナップショット */
+#define COMPAT_GUI_SETTINGS_KEY 1      /* キー 1 つ (シェル側で処理) */
+#define COMPAT_GUI_SETTINGS_CLICK_CARD 2 /* カード (id, sub) */
+#define COMPAT_GUI_SETTINGS_CLICK_SIDEBAR 3 /* id: -1=検索 0..7=ページ */
+#define COMPAT_GUI_SETTINGS_CLICK_PINBTN 4  /* id: 0=確認 1=中止 */
+#define COMPAT_GUI_SETTINGS_CLICK_ADMTAB 5  /* id: 管理の分類 0..4 */
+
+/* GUI_SETTINGS の受け渡し用。GET_VIEW では in は
+ * content_h (ゲストが前回描いた内容の高さ。スクロール
+ * の上限計算に内蔵版と同じ作法で使う) と page
+ * (content_h が属するページ) だけで、残りはすべて
+ * out (page には現在のページが戻る)。KEY では code がキーコード
+ * (0x1B は Esc の作法: モーダルが開いていれば取り消し、
+ * 無ければ exit_req を立ててゲストに終了を促す)。
+ * CLICK 系は id / sub が対象。秘密情報は長さだけを
+ * 返す (pin_len / pass1_len / pass2_len)。TOTP の秘密は
+ * 表示モード (acct_mode = 3) のときだけ返す (内蔵版も
+ * その画面でのみ表示する)。監査ログは表示行をシェル側
+ * で切り出して渡す (audit.log は保護対象ファイル)。 */
+#define COMPAT_GUI_SETTINGS_USERS 24
+#define COMPAT_GUI_SETTINGS_SCAN 16
+#define COMPAT_GUI_SETTINGS_SAVED 8
+#define COMPAT_GUI_SETTINGS_SNAPS 4
+#define COMPAT_GUI_SETTINGS_DRV 16
+#define COMPAT_GUI_SETTINGS_FW 16
+#define COMPAT_GUI_SETTINGS_AUDIT_LINES 32
+typedef struct {
+    uint32_t op;    /* in */
+    uint32_t code;  /* in: KEY のキーコード */
+    int32_t id;     /* in: CLICK の対象 id */
+    int32_t sub;    /* in: CLICK の sub (色チップ等) */
+    uint32_t content_h; /* in: GET_VIEW の前回内容高 */
+    uint32_t exit_req;  /* out: KEY(Esc) で終了を促す */
+    uint32_t page;      /* out: 現在のページ 0..7 */
+    uint32_t is_admin;  /* out */
+    uint32_t is_guest;  /* out */
+    uint32_t saved;     /* out: 設定の保存状態 */
+    uint32_t save_failed; /* out */
+    uint32_t wp_custom_ok; /* out: カスタム壁紙が読める */
+    uint32_t scroll;    /* out: ページのスクロール量 */
+    uint32_t view_h;    /* out: カード列の表示高 */
+    char user_name[24]; /* out: ログイン中の名前 */
+    char prism_version[16]; /* out */
+    /* desk_settings の写し (描画に要る分)。 */
+    uint32_t accent_rgb;
+    uint32_t taskbar_side;
+    uint32_t taskbar_top;
+    uint32_t taskbar_center;
+    uint32_t dark_mode;
+    uint32_t wallpaper_image;
+    char wallpaper_file[64];
+    uint32_t dock_show;
+    uint32_t dock_pos;
+    uint32_t dock_size;
+    uint32_t dock_autohide;
+    uint32_t language;
+    uint32_t kbd_layout;
+    uint32_t high_contrast;
+    uint32_t text_scale;
+    uint32_t osk;
+    uint32_t narrator;
+    uint32_t mouse_speed;
+    uint32_t key_repeat;
+    uint32_t dblclick_ms;
+    uint32_t ui_motion;
+    int32_t tz_offset;
+    uint32_t update_channel;
+    uint32_t auto_security;
+    char update_host[64];
+    char update_path[128];
+    uint32_t net_static;
+    /* desk_settings のセキュリティ項目 (保存済みの値。
+     * セキュリティページの仮値とは別に返す)。 */
+    uint32_t ds_usb_media;
+    uint32_t ds_pin_min_len;
+    uint32_t ds_pin_require_digit;
+    uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
+    uint32_t fb_h;
+    uint8_t binds[24]; /* out: ショートカット割り当て */
+    /* ショートカットページ。 */
+    uint32_t bind_selected;
+    uint32_t bind_capture;
+    /* アカウントページ。pin1_len / pin2_len は長さのみ。 */
+    uint32_t acct_mode; /* 0=一覧 1=追加 2=PIN変更 3=削除
+                         * 4=TOTP表示 */
+    uint32_t acct_selected;
+    uint32_t acct_field;
+    char acct_name[24];
+    uint32_t pin1_len;
+    uint32_t pin2_len;
+    uint32_t acct_role_admin;
+    char acct_target[24];
+    char acct_status[128];
+    char acct_totp_secret[32]; /* 表示モードのときだけ */
+    uint32_t acct_admin_totp;  /* admin 行の TOTP 状態 */
+    uint32_t user_count;
+    char user_names[COMPAT_GUI_SETTINGS_USERS][24];
+    uint8_t user_is_admin[COMPAT_GUI_SETTINGS_USERS];
+    uint8_t user_totp[COMPAT_GUI_SETTINGS_USERS];
+    /* セキュリティページ (仮値と状態)。 */
+    uint32_t sec_selected;
+    uint32_t sec_usb;
+    uint32_t sec_pin_min;
+    uint32_t sec_pin_digit;
+    uint32_t sec_lock_attempts;
+    uint32_t sec_lock_seconds;
+    uint32_t sec_dirty;
+    char sec_status[128];
+    uint8_t desk_allowed[24];
+    /* 更新ページ。 */
+    uint32_t upd_selected;
+    int32_t upd_check_rc;
+    char upd_status[160];
+    char upd_version[16];
+    char upd_type[16];
+    char upd_channel[16];
+    uint32_t upd_has_kernel;
+    uint32_t upd_interrupted; /* update.state が applying */
+    uint32_t upd_snap_count;
+    char upd_snaps[COMPAT_GUI_SETTINGS_SNAPS][32];
+    /* 時計ページ。 */
+    uint32_t clk_row;
+    char clk_buf[24];
+    char clk_status[96];
+    char clk_now[24]; /* "Now (RTC)" 用に整形済み (空=読めない) */
+    /* ネットワークページ。 */
+    uint32_t net_row;
+    uint32_t net_mode_static;
+    char net_fields[4][16];
+    char net_feed_fields[2][128];
+    char net_status_msg[96];
+    char net_cur[96]; /* net_status() の現在状態行 */
+    uint32_t wifi_enabled;
+    uint32_t wifi_hw;
+    char wifi_state_text[96];
+    uint32_t wifi_note; /* 0=なし 1=HWなし 2=オフ 3=空 */
+    uint32_t scan_count;
+    char scan_ssid[COMPAT_GUI_SETTINGS_SCAN][33];
+    uint8_t scan_signal[COMPAT_GUI_SETTINGS_SCAN];
+    uint8_t scan_secured[COMPAT_GUI_SETTINGS_SCAN];
+    uint8_t scan_connected[COMPAT_GUI_SETTINGS_SCAN];
+    uint8_t scan_saved[COMPAT_GUI_SETTINGS_SCAN];
+    uint32_t other_row;
+    uint32_t saved_base;
+    uint32_t saved_count;
+    char saved_ssid[COMPAT_GUI_SETTINGS_SAVED][33];
+    uint8_t saved_secured[COMPAT_GUI_SETTINGS_SAVED];
+    uint8_t saved_has_psk[COMPAT_GUI_SETTINGS_SAVED];
+    uint8_t saved_connected[COMPAT_GUI_SETTINGS_SAVED];
+    /* 管理ページ。pass1_len / pass2_len は長さのみ。 */
+    uint32_t adm_section;
+    uint32_t adm_selected;
+    uint32_t adm_form; /* 0=なし 1=FDE有効化 2=FDE無効化 */
+    uint32_t adm_field;
+    uint32_t pass1_len;
+    uint32_t pass2_len;
+    char adm_status[160];
+    char adm_recovery[32];
+    uint32_t fde_disk;
+    uint32_t fde_present;
+    uint32_t fde_unlocked;
+    uint32_t fde_migration; /* 0=なし 1=有効化途中 2=解除途中 */
+    uint32_t adm_scroll;    /* out: 本文のスクロール量 */
+    uint32_t adm_body_top;  /* out: 本文の上端 (内容相対) */
+    uint32_t adm_body_h;    /* out: 本文の高さ */
+    uint32_t adm_snap_count;
+    char adm_snap_names[COMPAT_GUI_SETTINGS_SNAPS][32];
+    char adm_snap_ts[COMPAT_GUI_SETTINGS_SNAPS][20];
+    uint32_t audit_sealed;
+    int32_t audit_rc;
+    uint32_t audit_total;
+    uint32_t audit_line_count;
+    char audit_lines[COMPAT_GUI_SETTINGS_AUDIT_LINES][104];
+    uint32_t drv_count;
+    char drv_rows[COMPAT_GUI_SETTINGS_DRV][40];
+    uint8_t drv_disabled[COMPAT_GUI_SETTINGS_DRV];
+    uint32_t fw_count;
+    uint8_t fw_rules[COMPAT_GUI_SETTINGS_FW][4];
+    char fw_ip[16]; /* 編集中の追加ルール文字列 */
+    /* PIN ダイアログ (pin_len は長さのみ)。 */
+    uint32_t pin_open;
+    uint32_t pin_len;
+    uint32_t pin_error;
+} compat_gui_settings;
+
+/* GUI_BROWSER の操作番号。 */
+#define COMPAT_GUI_BROWSER_GET_STATE 0 /* 描画用スナップショット */
+#define COMPAT_GUI_BROWSER_GET_LINES 1 /* 表示行を buf へ (詰め込み形式) */
+#define COMPAT_GUI_BROWSER_KEY 2       /* キー 1 つ (シェル側で処理) */
+#define COMPAT_GUI_BROWSER_CLICK_TAB 3 /* index: タブ (sub=1 で閉じる、-1=新規) */
+#define COMPAT_GUI_BROWSER_CLICK_TOOL 4 /* index: ツールバー 0..6 */
+#define COMPAT_GUI_BROWSER_CLICK_PANEL 5 /* index: パネル行 (絶対位置、sub=1 で外側) */
+#define COMPAT_GUI_BROWSER_CLICK_CONTENT 6 /* x, y: 本文クリック (内容相対) */
+#define COMPAT_GUI_BROWSER_DRAW_IMAGE 7 /* index の画像を (x, y) へ描く */
+#define COMPAT_GUI_BROWSER_GET_PANEL_ROW 8 /* index のパネル行 (題+URL) */
+#define COMPAT_GUI_BROWSER_GET_CTRL 9 /* index のフォーム部品 */
+
+/* GUI_BROWSER の受け渡し用。GET_STATE では in は無し、
+ * すべて out (現在のタブと画面の状態)。GET_LINES は
+ * index 行目から表示行を buf へ詰め込み形式で書き、
+ * 書けた行数を count、使ったバイト数を len に返す。
+ * 詰め込み形式 (すべてホスト順の固定長 + 可変長文字列):
+ *   行: u32 h_px, i32 xoff, u32 heading, u32 color,
+ *       u32 ncols, i32 colx[7], u32 nsegs,
+ *       文字列 text (行の連結テキスト、NUL 終端)
+ *   節: u32 color, i32 link, i32 img, i32 ctrl,
+ *       i32 x, i32 w, 文字列 text (NUL 終端)
+ * KEY では code がキーコード (0x1B は Esc の作法:
+ * パネル/検索を閉じ、どちらでもなければ exit_req を
+ * 立ててゲストに終了を促す)。CLICK_PANEL の index は
+ * パネルの絶対位置 (top + 行)。DRAW_IMAGE はシェルが
+ * 保持するデコード済み画像をサーフェスの (x, y) へ
+ * 表示寸法で描き、描けたら drawn が 1 になる。
+ * タブの題名/URL は表示用 (現在のタブは title/url と
+ * 同じ)。パネル行とフォーム部品は件数が多いので
+ * GET_PANEL_ROW / GET_CTRL で 1 件ずつ取る。 */
+#define COMPAT_GUI_BROWSER_TABS 5 /* 内蔵版 BR_MAX_TABS と同じ */
+#define COMPAT_GUI_BROWSER_IMAGES 4 /* 内蔵版 BR_MAX_IMAGES と同じ */
+#define COMPAT_GUI_BROWSER_LINES_MAX (64 * 1024)
+typedef struct {
+    uint32_t op;    /* in */
+    int32_t index;  /* in: GET_LINES の開始行 / CLICK_TAB /
+                     * CLICK_TOOL / CLICK_PANEL /
+                     * DRAW_IMAGE / GET_PANEL_ROW /
+                     * GET_CTRL の対象 */
+    int32_t sub;    /* in: CLICK_TAB で 1 = 閉じる、
+                     * CLICK_PANEL で 1 = パネルの外側 */
+    uint32_t code;  /* in: KEY のキーコード */
+    int32_t x;      /* in: CLICK_CONTENT / DRAW_IMAGE */
+    int32_t y;      /* in: CLICK_CONTENT / DRAW_IMAGE */
+    uint64_t buf;   /* in: GET_LINES の受け渡し先 */
+    uint32_t cap;   /* in: buf の容量 */
+    uint32_t len;   /* out: GET_LINES で使ったバイト数 */
+    uint32_t count; /* out: GET_LINES で書けた行数 /
+                     * GET_STATE のパネル件数 */
+    uint32_t exit_req; /* out: KEY(Esc) で終了を促す */
+    uint32_t drawn;    /* out: DRAW_IMAGE で描けたか */
+    /* GET_STATE のスナップショット (すべて out)。 */
+    int32_t state;     /* -1 = 失敗、0 = 未取得、1 = 表示中 */
+    int32_t status;    /* HTTP 状態 (参考値) */
+    uint32_t zoom;     /* 1..3 */
+    uint32_t page_bg;  /* 0 = 既定 */
+    uint32_t page_fg;  /* 0 = 既定 */
+    int32_t scroll;    /* 先頭の表示行 */
+    int32_t line_count;
+    int32_t focus;     /* 焦点のリンク (-1 = なし) */
+    int32_t ctrl_focus; /* 入力中の部品 (-1 = なし) */
+    int32_t link_count;
+    int32_t ctrl_count;
+    int32_t hist_pos;
+    int32_t hist_len;
+    uint32_t bmk_on;   /* 現在のページが登録済みか */
+    char url[256];     /* アドレス欄 */
+    char title[96];    /* 現在のページ題名 */
+    char fetch_err[64]; /* state = -1 のときの文 */
+    /* 検索 (ページ内検索)。 */
+    uint32_t find_mode;
+    int32_t find_len;
+    int32_t find_last; /* 最後に見つけた行 (-1 = なし) */
+    char find_buf[64];
+    char focus_url[168]; /* 焦点リンクの URL (フッター用) */
+    /* タブ (表示用)。 */
+    int32_t tab_count;
+    int32_t tab_cur;
+    char tab_titles[COMPAT_GUI_BROWSER_TABS][96];
+    char tab_urls[COMPAT_GUI_BROWSER_TABS][256];
+    /* 画像 (表示寸法と有無)。 */
+    int32_t img_disp_w[COMPAT_GUI_BROWSER_IMAGES];
+    int32_t img_disp_h[COMPAT_GUI_BROWSER_IMAGES];
+    uint8_t img_ok[COMPAT_GUI_BROWSER_IMAGES];
+    /* パネル (0=なし 1=ブックマーク 2=履歴 3=消去)。 */
+    int32_t panel;
+    int32_t panel_sel;
+    int32_t panel_top;
+    int32_t panel_rows; /* 見えている行数 */
+    uint32_t clear_mask; /* panel = 3 の範囲ビット */
+    /* GET_PANEL_ROW / GET_CTRL の結果 (out)。 */
+    char row_title[96];
+    char row_url[256];
+    uint32_t ctrl_button; /* GET_CTRL: 1 = ボタン */
+    char ctrl_label[48];  /* GET_CTRL: ボタンの文 */
+    char ctrl_value[96];  /* GET_CTRL: 入力欄の値 */
+} compat_gui_browser;
+
+/* 端末の委譲 (GUI_TERMINAL)。端末はデスクトップの既定画面
+ * であり、コマンド実行・履歴・パイプ・環境変数はすべて
+ * シェル側に残る。ゲストは端末エミュレータ側 (表示と入力の
+ * 受け渡し) だけを担う遠隔描画型で、シェル保持のコンソール
+ * グリッドを DRAW_VIEW でサーフェスへ描いてもらう。 */
+#define COMPAT_GUI_TERMINAL_GET_VIEW  0
+#define COMPAT_GUI_TERMINAL_KEY       1
+#define COMPAT_GUI_TERMINAL_DRAW_VIEW 2
+
+typedef struct {
+    uint32_t op;
+    /* KEY (in): デスクトップのキーコード。 */
+    uint32_t code;
+    /* KEY (out): 1 = 消費した (行入力へ渡さない)。 */
+    uint32_t consumed;
+    /* GET_VIEW (out): 表示状態のスナップショット。 */
+    int32_t cols;
+    int32_t rows;
+    int32_t cursor_col;
+    int32_t cursor_row;
+    int32_t view_offset;
+    int32_t hist_count;
+    uint32_t gen;      /* コンソール世代 (出力のたびに進む) */
+    int32_t text_scale;
+} compat_gui_terminal;
+
+/* インストーラの委譲 (GUI_INSTALLER)。ステップ・対象・
+ * 構成・ディスク情報はすべてシェル側が保持し、GET_VIEW
+ * が描画に必要なスナップショットを返す。KEY は内蔵版の
+ * キー処理 (installer_key_dispatch) をシェル側でそのまま
+ * 実行し、終了すべきときは exit_req で返す。ディスクの
+ * 実体 (モデル名・容量・パーティション表) は表示用に
+ * そのまま渡すが、書き込みは一切ゲストから行えない。 */
+#define COMPAT_GUI_INSTALLER_GET_VIEW 0
+#define COMPAT_GUI_INSTALLER_KEY      1
+
+typedef struct {
+    uint32_t op;
+    /* KEY (in): デスクトップのキーコード。 */
+    uint32_t code;
+    /* KEY (out): 1 = 終了を促す (Esc で戻り先が無い)。 */
+    uint32_t exit_req;
+    /* GET_VIEW (out): 表示状態のスナップショット。 */
+    int32_t step;       /* install_step の値 */
+    int32_t has_disk;
+    int32_t kind;       /* install_disk_kind の値 */
+    int32_t target;     /* 0 = 自動、1 = データ、2 = 全体 */
+    int32_t profile;    /* -1 = 未選択、0 = 標準、1 = 最小 */
+    char model[48];     /* ディスクのモデル名 */
+    uint32_t sectors;   /* ディスクの総セクタ数 */
+    int32_t part_count;
+    /* パーティション表 (最大数は install.h の
+     * INSTALL_PARTITION_COUNT = 4 と一致させる)。 */
+    uint32_t part_type[4];
+    int32_t part_bootable[4];
+    uint32_t part_start[4];
+    uint32_t part_sectors[4];
+    int32_t total_files;   /* 標準構成のファイル数 */
+    int32_t minimal_files; /* 最小構成のファイル数 */
+    int32_t progress;      /* 実行中 0-100 */
+    int32_t verified;      /* 完了時の検証済みファイル数 */
+    char profile_name[16]; /* 構成名 (表示用、そのまま) */
+    char phase[64];        /* 実行中の段階名 (表示用) */
+    char error[96];        /* エラー文 (表示用、そのまま) */
+} compat_gui_installer;
+
 /* GUI_THEME の結果。色は 0xRRGGBB。セル寸法と AA 本文
  * サイズはデスクトップの現在の設定に一致する。マウス位置
  * は内容相対 (ホバー判定用)。 */
@@ -518,6 +1183,9 @@ typedef struct {
                       uint32_t r, uint32_t rgb);
     int (*stroke_round)(uint32_t x, uint32_t y, uint32_t w,
                         uint32_t h, uint32_t r, uint32_t rgb);
+    /* 直線をサーフェスへ描く (座標は検証・絞り込み済み)。 */
+    int (*line)(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                uint32_t rgb);
     /* アラーム設定の読み書き (シェルが保持する)。 */
     int (*alarm)(int set, compat_gui_alarm *a);
     /* タイマー完了通知の予約 (epoch 秒、0 = 解除)。 */
@@ -550,6 +1218,28 @@ typedef struct {
      * DRAW_FRAME の呼び出し中は描画先がサーフェスへ
      * 差し替わっている。 */
     int (*video)(compat_gui_video *a);
+    /* ファイル管理 (一覧のメタデータと表示用読み取りと、
+     * 副作用のある操作の実行はシェル保持)。 */
+    int (*files)(compat_gui_files *a);
+    /* 日本語入力 (変換エンジンと状態はシェル保持)。 */
+    int (*ime)(compat_gui_ime *a);
+    /* テキストクリップボード (シェル保持)。 */
+    int (*textclip)(compat_gui_textclip *a);
+    /* ストア (カタログ・導入・設定・着脱はシェル保持)。 */
+    int (*store)(compat_gui_store *a);
+    /* メール (実体・設定・ネットワークはシェル保持)。 */
+    int (*mail)(compat_gui_mail *a);
+    /* 設定 (状態・権限判定・秘密はシェル保持)。 */
+    int (*settings)(compat_gui_settings *a);
+    /* ブラウザ (取得・解析・状態・Cookie はシェル保持)。
+     * DRAW_IMAGE の呼び出し中は描画先がサーフェスへ
+     * 差し替わっている。 */
+    int (*browser)(compat_gui_browser *a);
+    /* 端末 (グリッド・シェル状態はシェル保持)。DRAW_VIEW
+     * の呼び出し中は描画先がサーフェスへ差し替わって
+     * いる。 */
+    int (*terminal)(compat_gui_terminal *a);
+    int (*installer)(compat_gui_installer *a);
 } compat_gui_io;
 
 /* 入出力のフック。 */

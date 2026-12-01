@@ -70,6 +70,13 @@ void gui_stroke_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
     gui_call(SYS_GUI_STROKE_ROUND, x, y, w, h, r, rgb);
 }
 
+void gui_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+              uint32_t rgb) {
+    gui_call(SYS_GUI_LINE, (uint64_t)(uint32_t)x0,
+             (uint64_t)(uint32_t)y0, (uint64_t)(uint32_t)x1,
+             (uint64_t)(uint32_t)y1, rgb, 0);
+}
+
 uint32_t gui_text_aa(uint32_t x, uint32_t y, const char *s,
                      uint32_t fg, int32_t bg, uint32_t px) {
     long w = gui_call(SYS_GUI_TEXT_AA, x, y,
@@ -82,6 +89,22 @@ uint32_t gui_text_aa_w(const char *s, uint32_t px) {
     long w = gui_call(SYS_GUI_TEXT_AA_W,
                       (uint64_t)(uintptr_t)s, 0, 0, 0, 0, px);
     return w < 0 ? 0 : (uint32_t)w;
+}
+
+uint32_t gui_text_aa_b(uint32_t x, uint32_t y, const char *s,
+                       uint32_t fg, int32_t bg, uint32_t px,
+                       int bold) {
+    if (bold) {
+        px |= GUI_TEXT_AA_BOLD;
+    }
+    return gui_text_aa(x, y, s, fg, bg, px);
+}
+
+uint32_t gui_text_aa_w_b(const char *s, uint32_t px, int bold) {
+    if (bold) {
+        px |= GUI_TEXT_AA_BOLD;
+    }
+    return gui_text_aa_w(s, px);
 }
 
 uint32_t gui_text_small(uint32_t x, uint32_t y, const char *s,
@@ -192,6 +215,101 @@ int gui_camera(gui_camera_io *a) {
 int gui_video(gui_video_io *a) {
     return gui_call(SYS_GUI_VIDEO, (uint64_t)(uintptr_t)a, 0, 0, 0,
                     0, 0) == 0
+               ? 0
+               : -1;
+}
+
+/* 戻り値は呼び出しの結果そのまま (0 = 成功、負は
+ * エラー番号: -13 = 保護ファイル)。 */
+int gui_files(gui_files_io *a) {
+    return (int)gui_call(SYS_GUI_FILES, (uint64_t)(uintptr_t)a, 0,
+                         0, 0, 0, 0);
+}
+
+int gui_ime(gui_ime_io *a) {
+    return gui_call(SYS_GUI_IME, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_store(gui_store_io *a) {
+    return gui_call(SYS_GUI_STORE, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_mail(gui_mail_io *a) {
+    return gui_call(SYS_GUI_MAIL, (uint64_t)(uintptr_t)a, 0, 0, 0,
+                    0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_settings(gui_settings_io *a) {
+    return gui_call(SYS_GUI_SETTINGS, (uint64_t)(uintptr_t)a, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_browser(gui_browser_io *a) {
+    return gui_call(SYS_GUI_BROWSER, (uint64_t)(uintptr_t)a, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_terminal(gui_terminal_io *a) {
+    return gui_call(SYS_GUI_TERMINAL, (uint64_t)(uintptr_t)a, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_installer(gui_installer_io *a) {
+    return gui_call(SYS_GUI_INSTALLER, (uint64_t)(uintptr_t)a, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+long gui_textclip_get(char *buf, size_t cap) {
+    static gui_textclip_io io;
+    g_memset(&io, 0, sizeof(io));
+    io.op = GUI_TEXTCLIP_GET;
+    if (gui_call(SYS_GUI_TEXTCLIP, (uint64_t)(uintptr_t)&io, 0, 0,
+                 0, 0, 0) != 0) {
+        return -1;
+    }
+    size_t n = io.len;
+    if (n >= cap) {
+        n = cap > 0 ? cap - 1 : 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        buf[i] = io.text[i];
+    }
+    if (cap > 0) {
+        buf[n] = '\0';
+    }
+    return (long)n;
+}
+
+int gui_textclip_set(const char *text, size_t len, uint32_t note) {
+    static gui_textclip_io io;
+    g_memset(&io, 0, sizeof(io));
+    io.op = GUI_TEXTCLIP_SET;
+    io.note = note;
+    if (len > GUI_TEXTCLIP_MAX) {
+        len = GUI_TEXTCLIP_MAX;
+    }
+    for (size_t i = 0; i < len; i++) {
+        io.text[i] = text[i];
+    }
+    io.text[len] = '\0';
+    return gui_call(SYS_GUI_TEXTCLIP, (uint64_t)(uintptr_t)&io, 0, 0,
+                    0, 0, 0) == 0
                ? 0
                : -1;
 }

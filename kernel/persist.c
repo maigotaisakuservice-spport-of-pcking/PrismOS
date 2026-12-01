@@ -935,7 +935,8 @@ static int sync_filtered(int minimal) {
     }
     for (int i = 0; i < count; i++) {
         if (!vfs_exists(entries[i].name) ||
-            !install_include_file(entries[i].name, minimal)) {
+            !install_include_file(entries[i].name, minimal) ||
+            vfs_is_unmodified_app_guest(entries[i].name)) {
             if (!key_active && entries[i].encrypted) {
                 continue; /* 暗号文は鍵が無い間は消さない */
             }
@@ -951,6 +952,13 @@ static int sync_filtered(int minimal) {
             continue;
         }
         if (!install_include_file(name, minimal)) {
+            continue;
+        }
+        /* 分離アプリのゲストはカーネルイメージの一部で、
+         * 組み込みコピーが常に VFS にある。ディスクの
+         * ファイル表 (128 件) をゲストで埋めないよう、
+         * 中身が組み込みのままのゲストは書き戻さない。 */
+        if (vfs_is_unmodified_app_guest(name)) {
             continue;
         }
         size_t len = 0;
@@ -1233,6 +1241,17 @@ int persist_verify_install(int minimal) {
     for (int i = 0; i < n; i++) {
         const char *name = vfs_file_name(i);
         if (name == NULL || !install_include_file(name, minimal)) {
+            continue;
+        }
+        /* 未改変の分離ゲストは sync_filtered が書き戻さない
+         * (カーネルイメージの一部で、組み込みコピーが常に
+         * VFS にあるため)。ディスクに無いのが正常なので、
+         * 書き戻し側と同じ規則で検証対象から外す。この
+         * 規則が食い違うと、書き戻しを省略したゲストが
+         * 「ディスクに無い」と判定され、インストールが
+         * 常に検証失敗になっていた (第 12 バッチの書き戻し
+         * 省略と検証側の不整合。第 15 バッチの検証で発覚)。 */
+        if (vfs_is_unmodified_app_guest(name)) {
             continue;
         }
         int found = 0;

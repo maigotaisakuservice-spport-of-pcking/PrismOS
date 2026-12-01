@@ -423,8 +423,10 @@ static const struct {
     { COMPAT_SYS_GUI_AUDIO, "gui_audio" },
     { COMPAT_SYS_GUI_NOTIF, "gui_notif" },
     { COMPAT_SYS_GUI_RECORDER, "gui_recorder" },
+    { COMPAT_SYS_GUI_LINE, "gui_line" },
     { COMPAT_SYS_GUI_CAMERA, "gui_camera" },
     { COMPAT_SYS_GUI_VIDEO, "gui_video" },
+    { COMPAT_SYS_GUI_FILES, "gui_files" },
     { COMPAT_SYS_WNDPROC_RET, "wndproc_ret" },
     { COMPAT_SYS_THREAD_RET, "thread_ret" },
 };
@@ -1306,7 +1308,8 @@ static int64_t sys_gui_text_aa(uint64_t x, uint64_t y, uint64_t ptr,
     if (compat_copy_str(ptr, buf, sizeof(buf)) != 0) {
         return -COMPAT_EFAULT;
     }
-    if (px == 0 || px > 128) {
+    if ((px & ~COMPAT_GUI_TEXT_AA_BOLD) == 0 ||
+        (px & ~COMPAT_GUI_TEXT_AA_BOLD) > 128) {
         return -COMPAT_EINVAL;
     }
     return g->text_aa((uint32_t)x, (uint32_t)y, buf, (uint32_t)fg,
@@ -1322,7 +1325,8 @@ static int64_t sys_gui_text_aa_w(uint64_t ptr, uint64_t px) {
     if (compat_copy_str(ptr, buf, sizeof(buf)) != 0) {
         return -COMPAT_EFAULT;
     }
-    if (px == 0 || px > 128) {
+    if ((px & ~COMPAT_GUI_TEXT_AA_BOLD) == 0 ||
+        (px & ~COMPAT_GUI_TEXT_AA_BOLD) > 128) {
         return -COMPAT_EINVAL;
     }
     return (int64_t)g->text_aa_width(buf, (uint32_t)px);
@@ -1371,6 +1375,18 @@ static int64_t sys_gui_fill_round(uint64_t x, uint64_t y, uint64_t w,
     }
     return fn((uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h,
               (uint32_t)r, (uint32_t)color) == 0
+               ? 0
+               : -COMPAT_EINVAL;
+}
+
+static int64_t sys_gui_line(uint64_t x0, uint64_t y0, uint64_t x1,
+                            uint64_t y1, uint64_t color) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->line == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    return g->line((int32_t)x0, (int32_t)y0, (int32_t)x1,
+                   (int32_t)y1, (uint32_t)color) == 0
                ? 0
                : -COMPAT_EINVAL;
 }
@@ -1605,6 +1621,273 @@ static int64_t sys_gui_video(uint64_t ptr) {
     return 0;
 }
 
+static int64_t sys_gui_files(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->files == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_files))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_files a = *(const compat_gui_files *)(uintptr_t)ptr;
+    a.name[sizeof(a.name) - 1] = '\0';
+    a.name2[sizeof(a.name2) - 1] = '\0';
+    if (a.op > COMPAT_GUI_FILES_READ_RAW) {
+        return -COMPAT_EINVAL;
+    }
+    /* 保護ファイルはゲスト経由で読み書き・削除できない。
+     * 名前を取る操作はすべてここで検査する (一覧の
+     * メタデータ取得だけは内蔵版の一覧表示と同じ範囲
+     * なので対象外)。判定はシェル側に残す。 */
+    switch (a.op) {
+    case COMPAT_GUI_FILES_READ:
+    case COMPAT_GUI_FILES_READ_RAW:
+    case COMPAT_GUI_FILES_CREATE:
+    case COMPAT_GUI_FILES_MKDIR:
+    case COMPAT_GUI_FILES_TRASH:
+    case COMPAT_GUI_FILES_RESTORE:
+    case COMPAT_GUI_FILES_DELETE:
+    case COMPAT_GUI_FILES_DELETE_DIR:
+    case COMPAT_GUI_FILES_RUN_APP:
+        if (compat_path_protected(a.name)) {
+            return -COMPAT_EACCES;
+        }
+        break;
+    case COMPAT_GUI_FILES_RENAME:
+    case COMPAT_GUI_FILES_COPY:
+        if (compat_path_protected(a.name) ||
+            compat_path_protected(a.name2)) {
+            return -COMPAT_EACCES;
+        }
+        break;
+    default:
+        break;
+    }
+    if (a.op == COMPAT_GUI_FILES_READ ||
+        a.op == COMPAT_GUI_FILES_READ_RAW) {
+        if (a.cap > COMPAT_GUI_FILE_MAX) {
+            return -COMPAT_EINVAL;
+        }
+        if (a.cap > 0 && !compat_ptr_ok(a.buf, (size_t)a.cap)) {
+            return -COMPAT_EFAULT;
+        }
+    }
+    if (g->files(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_files *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_ime(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->ime == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_ime))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_ime a = *(const compat_gui_ime *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_IME_SELECT) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->ime(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_ime *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_textclip(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->textclip == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_textclip))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_textclip a =
+        *(const compat_gui_textclip *)(uintptr_t)ptr;
+    a.text[sizeof(a.text) - 1] = '\0';
+    if (a.op > COMPAT_GUI_TEXTCLIP_SET || a.note > 2) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->textclip(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_textclip *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_store(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->store == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_store))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_store a = *(const compat_gui_store *)(uintptr_t)ptr;
+    a.host[sizeof(a.host) - 1] = '\0';
+    a.port[sizeof(a.port) - 1] = '\0';
+    a.base[sizeof(a.base) - 1] = '\0';
+    if (a.op > COMPAT_GUI_STORE_APP_TOGGLE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->store(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_store *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_mail(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->mail == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_mail))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_mail a = *(const compat_gui_mail *)(uintptr_t)ptr;
+    a.folder[sizeof(a.folder) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    a.filter[sizeof(a.filter) - 1] = '\0';
+    a.subject[sizeof(a.subject) - 1] = '\0';
+    a.to[sizeof(a.to) - 1] = '\0';
+    a.attach[sizeof(a.attach) - 1] = '\0';
+    a.s_from[sizeof(a.s_from) - 1] = '\0';
+    a.s_smtp_host[sizeof(a.s_smtp_host) - 1] = '\0';
+    a.s_smtp_port[sizeof(a.s_smtp_port) - 1] = '\0';
+    a.s_pop3_host[sizeof(a.s_pop3_host) - 1] = '\0';
+    a.s_pop3_port[sizeof(a.s_pop3_port) - 1] = '\0';
+    a.s_imap_host[sizeof(a.s_imap_host) - 1] = '\0';
+    a.s_imap_port[sizeof(a.s_imap_port) - 1] = '\0';
+    a.s_user[sizeof(a.s_user) - 1] = '\0';
+    a.s_pass[sizeof(a.s_pass) - 1] = '\0';
+    if (a.op > COMPAT_GUI_MAIL_SETUP_CANCEL) {
+        return -COMPAT_EINVAL;
+    }
+    /* テキスト受け渡しバッファの検証 (FILES と同じ)。
+     * SEND の本文も同じ上限で読む。 */
+    if (a.op == COMPAT_GUI_MAIL_GET_VIEW ||
+        a.op == COMPAT_GUI_MAIL_GET_PREVIEW ||
+        a.op == COMPAT_GUI_MAIL_REPLY ||
+        a.op == COMPAT_GUI_MAIL_SEND) {
+        if (a.cap > COMPAT_GUI_MAIL_TEXT_MAX) {
+            return -COMPAT_EINVAL;
+        }
+        if (a.op == COMPAT_GUI_MAIL_SEND &&
+            a.len > COMPAT_GUI_MAIL_BODY_MAX) {
+            return -COMPAT_EINVAL;
+        }
+        if (a.cap > 0 && !compat_ptr_ok(a.buf, (size_t)a.cap)) {
+            return -COMPAT_EFAULT;
+        }
+        if (a.op == COMPAT_GUI_MAIL_SEND && a.len > 0 &&
+            !compat_ptr_ok(a.buf, (size_t)a.len)) {
+            return -COMPAT_EFAULT;
+        }
+    }
+    if (g->mail(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_mail *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_settings(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->settings == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_settings))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_settings a =
+        *(const compat_gui_settings *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SETTINGS_CLICK_ADMTAB) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->settings(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_settings *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_browser(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->browser == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_browser))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_browser a =
+        *(const compat_gui_browser *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_BROWSER_GET_CTRL) {
+        return -COMPAT_EINVAL;
+    }
+    /* 表示行の受け渡しバッファの検証 (MAIL と同じ)。 */
+    if (a.op == COMPAT_GUI_BROWSER_GET_LINES) {
+        if (a.cap > COMPAT_GUI_BROWSER_LINES_MAX) {
+            return -COMPAT_EINVAL;
+        }
+        if (a.cap > 0 && !compat_ptr_ok(a.buf, (size_t)a.cap)) {
+            return -COMPAT_EFAULT;
+        }
+    }
+    if (g->browser(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_browser *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_terminal(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->terminal == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_terminal))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_terminal a =
+        *(const compat_gui_terminal *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_TERMINAL_DRAW_VIEW) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->terminal(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_terminal *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* インストーラの委譲。ステップ・対象・構成の判定と
+ * ディスクへの副作用はすべてフック側 (シェル) にあり、
+ * ここは検証と受け渡しだけを行う。 */
+static int64_t sys_gui_installer(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->installer == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_installer))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_installer a =
+        *(const compat_gui_installer *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_INSTALLER_KEY) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->installer(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_installer *)(uintptr_t)ptr = a;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
@@ -1703,6 +1986,26 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_gui_camera(r->rdi);
     case COMPAT_SYS_GUI_VIDEO:
         return sys_gui_video(r->rdi);
+    case COMPAT_SYS_GUI_LINE:
+        return sys_gui_line(r->rdi, r->rsi, r->rdx, r->r10, r->r8);
+    case COMPAT_SYS_GUI_FILES:
+        return sys_gui_files(r->rdi);
+    case COMPAT_SYS_GUI_IME:
+        return sys_gui_ime(r->rdi);
+    case COMPAT_SYS_GUI_TEXTCLIP:
+        return sys_gui_textclip(r->rdi);
+    case COMPAT_SYS_GUI_STORE:
+        return sys_gui_store(r->rdi);
+    case COMPAT_SYS_GUI_MAIL:
+        return sys_gui_mail(r->rdi);
+    case COMPAT_SYS_GUI_SETTINGS:
+        return sys_gui_settings(r->rdi);
+    case COMPAT_SYS_GUI_BROWSER:
+        return sys_gui_browser(r->rdi);
+    case COMPAT_SYS_GUI_TERMINAL:
+        return sys_gui_terminal(r->rdi);
+    case COMPAT_SYS_GUI_INSTALLER:
+        return sys_gui_installer(r->rdi);
     case COMPAT_SYS_WNDPROC_RET:
         return pe_wndproc_returned(r);
     case COMPAT_SYS_THREAD_RET:

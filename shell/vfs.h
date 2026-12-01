@@ -87,6 +87,11 @@ int vfs_repair_builtins(void);
 /* 組み込みファイルかどうか。1 = 組み込み、0 = ユーザーのファイル。 */
 int vfs_is_builtin(const char *name);
 
+/* 分離アプリのゲスト (app-*.elf) で中身が組み込みのままの
+ * ものかどうか。ゲストはカーネルイメージの一部なので、
+ * ディスクへの書き戻しを省く判定に使う。 */
+int vfs_is_unmodified_app_guest(const char *name);
+
 /* ファイルが変わった回数。書き込み・削除・初期化のたびに
  * 増える。ディスクへの書き戻しが、変わったときだけ動く
  * ための目安。 */

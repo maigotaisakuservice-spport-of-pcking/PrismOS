@@ -387,10 +387,11 @@ void mail_format_date(char *out, size_t cap, int year,
     append_str(out, cap, &p, w);
     append_str(out, cap, &p, ", ");
     {
+        /* 日は RFC 5322 の標準形 (2 桁、ゼロ埋め) で出す。
+         * 1 桁の日だと検証側の書式と合わず、日付が一桁の
+         * 日にだけ送信メールの Date が不正扱いになった。 */
         int n = 0;
-        if (day >= 10) {
-            num[n++] = (char)('0' + day / 10);
-        }
+        num[n++] = (char)('0' + day / 10);
         num[n++] = (char)('0' + day % 10);
         num[n] = '\0';
     }

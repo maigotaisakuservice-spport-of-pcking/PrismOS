@@ -43,10 +43,18 @@ void gui_fill_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                     uint32_t r, uint32_t rgb);
 void gui_stroke_round(uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                       uint32_t r, uint32_t rgb);
+/* 直線をサーフェスへ描く (範囲外は切り捨て)。 */
+void gui_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+              uint32_t rgb);
 /* AA テキスト (y は上端)。戻り値は描画幅。bg = -1 で透明。 */
 uint32_t gui_text_aa(uint32_t x, uint32_t y, const char *s,
                      uint32_t fg, int32_t bg, uint32_t px);
 uint32_t gui_text_aa_w(const char *s, uint32_t px);
+/* 太字つき (文書の太字区間・見出し用)。px は寸法のみ。 */
+uint32_t gui_text_aa_b(uint32_t x, uint32_t y, const char *s,
+                       uint32_t fg, int32_t bg, uint32_t px,
+                       int bold);
+uint32_t gui_text_aa_w_b(const char *s, uint32_t px, int bold);
 /* デスクトップの draw_text_small と同じ (本文 AA サイズ)。 */
 uint32_t gui_text_small(uint32_t x, uint32_t y, const char *s,
                         uint32_t fg, int32_t bg);
@@ -78,6 +86,38 @@ int gui_set_wallpaper(const char *name);
 int gui_audio(gui_audio_io *a);
 /* 通知履歴の取得と消去。0 = 成功。 */
 int gui_notif(gui_notif_io *n);
+
+/* ---- ファイル管理 (操作の実行はシェル保持) ---- */
+/* ファイル管理の操作と一覧取得。0 = 成功、負はエラー
+ * 番号 (-13 = 保護ファイル)。 */
+int gui_files(gui_files_io *a);
+
+/* ---- 日本語入力・クリップボード (状態はシェル保持) ---- */
+/* IME の操作と状態取得。0 = 成功。 */
+int gui_ime(gui_ime_io *a);
+/* クリップボードの読み取り。戻り値は長さ (失敗は負)。 */
+long gui_textclip_get(char *buf, size_t cap);
+/* クリップボードへ置く。note は通知指定。0 = 成功。 */
+int gui_textclip_set(const char *text, size_t len, uint32_t note);
+
+/* ---- ストア (カタログ・導入・設定はシェル保持) ---- */
+/* ストアの操作と状態取得。0 = 成功。 */
+int gui_store(gui_store_io *a);
+
+/* ---- メール (実体・設定・ネットワークはシェル保持) ---- */
+/* メールの操作と状態取得。0 = 成功。 */
+int gui_mail(gui_mail_io *a);
+
+/* ---- 設定 (状態・権限判定・秘密はシェル保持) ---- */
+/* 設定の状態取得と操作の委譲。0 = 成功。 */
+int gui_settings(gui_settings_io *a);
+
+int gui_browser(gui_browser_io *a);
+
+/* ---- 端末 (グリッド・シェル状態はシェル保持) ---- */
+/* 端末の状態取得・キー転送・可視グリッドの描画。0 = 成功。 */
+int gui_terminal(gui_terminal_io *a);
+int gui_installer(gui_installer_io *a);
 
 /* ---- 録音・カメラ・動画 (状態はシェル保持) ---- */
 /* レコーダーの操作と状態取得。0 = 成功。 */

@@ -7976,6 +7976,14 @@ session_start:
             guisess_selftest();
             continue;
         }
+        if (line_eq(line, "appisol crash terminal")) {
+            desktop_terminal_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash installer")) {
+            desktop_installer_crash_for_test();
+            continue;
+        }
         if (line_eq(line, "uvc")) {
             if (!uvc_present()) {
                 serial_write_line(
