@@ -344,6 +344,10 @@ static uint32_t *console_hist;
 static int console_hist_count; /* 履歴に入った行の総数 */
 static int console_hist_cols;
 static int console_view_offset;
+/* コンソール世代: 出力・消去・寸法変更のたびに進む。
+ * 端末の分離ゲストへ再描画イベントを送る判断に使う
+ * (第 14 バッチ)。 */
+static uint32_t console_gen;
 
 /* 文字サイズの変更に合わせてコンソールの行列数を
  * 再計算する。グリッドの確保量を超えない範囲で広げる。 */
@@ -376,6 +380,7 @@ static void console_refit(void) {
     if (console_row >= console_rows) {
         console_row = console_rows - 1;
     }
+    console_gen++;
 }
 static int files_selected;
 static int files_viewing; /* -1 = list, else file index */
@@ -1541,14 +1546,16 @@ static const char *mode_name(desktop_mode m) {
     return L("Terminal", "ターミナル");
 }
 
-static void draw_console_text(void) {
+/* コンソールの可視グリッドを原点 (x0, y0) へ描く。
+ * 内蔵描画はウィンドウ内のテキスト原点、端末の分離
+ * ゲストはサーフェス内の内容原点 (8, 8) で呼ぶ
+ * (第 14 バッチの DRAW_VIEW)。 */
+static void console_draw_at(uint64_t x0, uint64_t y0) {
     if (!console_ok) {
         return;
     }
     uint32_t fg = col_text();
     uint32_t bg = col_window_bg();
-    uint64_t x0 = text_x();
-    uint64_t y0 = text_y();
     /* スクロールバック表示中は、履歴と現グリッドを
      * つないだ仮想行から描く。 */
     int hist_avail = console_hist_count < CONSOLE_HIST_LINES
@@ -1638,6 +1645,10 @@ static void draw_console_text(void) {
             fb_fill_rect(tx, thumb_y, 6, thumb_h, col_accent());
         }
     }
+}
+
+static void draw_console_text(void) {
+    console_draw_at(text_x(), text_y());
 }
 
 /* Files のディレクトリ移動: files_dir が現在の
@@ -3006,6 +3017,19 @@ static void net_panel_close_on_start(void);
 static void draw_clockapp(void);
 static int sess_draw(desktop_mode m);
 static int sess_redraw_event(desktop_mode m);
+/* 端末ゲストへの出力同期 (世代が進んでいたら再描画)。 */
+static void sess_term_sync(void);
+/* 設定のキー処理本体 (内蔵版と分離版フックで共用)。 */
+static int settings_key_dispatch(int c);
+/* ブラウザのキー処理本体 (内蔵版と分離版フックで共用)。 */
+static int browser_pre_key(int c);
+static int browser_key_dispatch(int c);
+/* ブラウザ本文のクリック判定 (内蔵版とフックで共用)。 */
+static void br_content_click(int x, int y);
+/* ショートカットのキー取り込み中のキー処理 (同上)。 */
+static int bind_capture_key(int c);
+/* カードクリックの変換 (内蔵版と分離版フックで共用)。 */
+static void settings_click_card(int id, int sub, int guest);
 static void draw_recorder(void);
 static void draw_camera(void);
 static uint32_t lock_now_epoch(void);
@@ -6302,6 +6326,9 @@ static void wifi_dlg_close(void) {
         net_panel_open = 1;
     }
     desktop_redraw();
+    /* ダイアログの裏で Wi-Fi 状態が変わったかもしれない
+     * ので、設定の分離ゲストにも描き直しを届ける。 */
+    (void)sess_redraw_event(DESK_SETTINGS);
 }
 
 static void wifi_dlg_submit(void) {
@@ -17633,6 +17660,7 @@ static void search_activate(void) {
             adm_refresh();
         }
         desktop_redraw();
+        (void)sess_redraw_event(DESK_SETTINGS);
     }
 }
 
@@ -18272,6 +18300,118 @@ static void installer_run_install(void) {
     }
     serial_write_line(" files verified)");
     desktop_redraw();
+}
+
+/* インストーラのキー処理。内蔵版のキー処理
+ * (desktop_handle_key_inner のインストーラ節) と、分離
+ * ゲストの KEY フックで共有する。戻り値: 1 = 消費した、
+ * 2 = 終了を促す (Esc で戻り先が無い。呼び出し側が
+ * 内蔵版なら端末へ切り替え、分離版なら exit_req で
+ * ゲストへ返す)。ステップ遷移・対象/構成の判定・
+ * インストール実行の呼び出しはすべてこのシェル側に
+ * 残る (第 15 バッチ)。 */
+static int installer_key_dispatch(int c) {
+    if (inst_step == INSTALL_STEP_INSTALLING) {
+        return 1; /* Installing: ignore keys. */
+    }
+    if (c == 0x1B) { /* Esc */
+        int back = install_step_back(inst_step);
+        if (back >= 0) {
+            inst_step = (install_step)back;
+            inst_error[0] = '\0';
+            serial_write_line("installer: step back");
+            desktop_redraw();
+        } else {
+            return 2;
+        }
+        return 1;
+    }
+    if (inst_step == INSTALL_STEP_WELCOME) {
+        if (c == '\n' || c == '\r') {
+            int next =
+                install_step_next(inst_step, inst_has_disk, 0, 0);
+            if (next >= 0) {
+                inst_step = (install_step)next;
+                serial_write_line("installer: step disk");
+                desktop_redraw();
+            }
+        }
+        return 1;
+    }
+    if (inst_step == INSTALL_STEP_DISK) {
+        if (c == 'a') {
+            inst_target = 0;
+            inst_error[0] = '\0';
+            desktop_redraw();
+        } else if (c == 'd') {
+            if (inst_kind == INSTALL_DISK_BOOTABLE) {
+                inst_target = 1;
+                inst_error[0] = '\0';
+            } else {
+                inst_copy(inst_error, sizeof(inst_error),
+                          L("No data partition on this disk.", "このディスクにデータパーティションがありません"));
+            }
+            desktop_redraw();
+        } else if (c == 'w') {
+            if (inst_kind == INSTALL_DISK_BOOTABLE) {
+                inst_copy(inst_error, sizeof(inst_error),
+                          L("Whole disk would erase the boot partition.", "ディスク全体だと起動パーティションも消えます"));
+            } else {
+                /* 起動可能なディスクは作れない: 起動ファイルは
+                 * インストール媒体にあり、OS からは読めない
+                 * (CD の読み取り手段がなく、ディスクは 1 台
+                 * しか扱えないため、写す元もない)。選んでも
+                 * データ用パーティションへのインストールに
+                 * すり替えることはしない。 */
+                inst_copy(inst_error, sizeof(inst_error),
+                          L("Whole-disk install is not available yet.", "ディスク全体へのインストールはまだ使えません"));
+                serial_write_line(
+                    "installer: whole-disk not available");
+            }
+            desktop_redraw();
+        } else if (c == '\n' || c == '\r') {
+            int next =
+                install_step_next(inst_step, inst_has_disk, 0, 0);
+            if (next >= 0) {
+                inst_step = (install_step)next;
+                serial_write_line("installer: step profile");
+                desktop_redraw();
+            }
+        }
+        return 1;
+    }
+    if (inst_step == INSTALL_STEP_PROFILE) {
+        if (c == '1') {
+            inst_profile = 0;
+            desktop_redraw();
+        } else if (c == '2') {
+            inst_profile = 1;
+            desktop_redraw();
+        } else if (c == '\n' || c == '\r') {
+            int next = install_step_next(inst_step, 1,
+                                        inst_profile >= 0, 0);
+            if (next >= 0) {
+                inst_step = (install_step)next;
+                serial_write_line("installer: step confirm");
+                desktop_redraw();
+            }
+        }
+        return 1;
+    }
+    if (inst_step == INSTALL_STEP_CONFIRM) {
+        if (c == 'y' || c == 'Y') {
+            installer_run_install();
+        }
+        return 1;
+    }
+    if (inst_step == INSTALL_STEP_DONE) {
+        if (c == 'r' || c == 'R') {
+            shell_reboot_now();
+        }
+        return 1;
+    }
+    /* FAILED: only Esc (handled above) goes back. */
+    return 1;
 }
 
 /* ---- Mail ---- */
@@ -21378,6 +21518,21 @@ static int ime_popup_rows; /* 候補行数 (0 = 非表示) */
 
 static void draw_ime_popup(void) {
     ime_popup_rows = 0;
+    /* 分離版のメモ/エディタ/文書/メールでは、候補
+     * パネルはゲストが自分のサーフェス内に描く。
+     * シェル側ポップアップはセッションの合成の上に
+     * 重なり、クリック判定もセッションの入力経路と
+     * 二重になるため出さない。 */
+    if ((desk_mode == DESK_NOTES &&
+         guisess_alive((int)DESK_NOTES)) ||
+        (desk_mode == DESK_EDITOR &&
+         guisess_alive((int)DESK_EDITOR)) ||
+        (desk_mode == DESK_DOCS &&
+         guisess_alive((int)DESK_DOCS)) ||
+        (desk_mode == DESK_MAIL &&
+         guisess_alive((int)DESK_MAIL))) {
+        return;
+    }
     if (!ime_on() || !ime_active()) {
         return;
     }
@@ -21486,13 +21641,24 @@ static void draw_window(void) {
      * クリップする (枠外・壁紙側へのはみ出し防止)。 */
     fb_set_clip(x, y + TITLE_H, w, h - TITLE_H);
     if (desk_mode == DESK_TERMINAL) {
-        draw_console_text();
+        /* 出力が進んでいたらゲストへ再描画を 1 回送って
+         * から合成する。セッションが無ければ内蔵描画。 */
+        sess_term_sync();
+        if (!sess_draw(DESK_TERMINAL)) {
+            draw_console_text();
+        }
     } else if (desk_mode == DESK_FILES) {
-        draw_files();
+        if (!sess_draw(DESK_FILES)) {
+            draw_files();
+        }
     } else if (desk_mode == DESK_BROWSER) {
-        draw_browser();
+        if (!sess_draw(DESK_BROWSER)) {
+            draw_browser();
+        }
     } else if (desk_mode == DESK_NOTES) {
-        draw_notes();
+        if (!sess_draw(DESK_NOTES)) {
+            draw_notes();
+        }
     } else if (desk_mode == DESK_CALENDAR) {
         if (!sess_draw(DESK_CALENDAR)) {
             draw_calendar();
@@ -21510,7 +21676,9 @@ static void draw_window(void) {
             draw_cards();
         }
     } else if (desk_mode == DESK_SHOOTER) {
-        draw_shooter();
+        if (!sess_draw(DESK_SHOOTER)) {
+            draw_shooter();
+        }
     } else if (desk_mode == DESK_SHEET) {
         if (!sess_draw(DESK_SHEET)) {
             draw_sheet();
@@ -21520,11 +21688,22 @@ static void draw_window(void) {
             draw_video();
         }
     } else if (desk_mode == DESK_INSTALLER) {
-        draw_installer();
+        /* 実行中 (INSTALLING) は進捗表示を内蔵版が描く
+         * (実行はゲストのターンの外で同期的に進み、
+         * その間ゲストはターンを回せない)。それ以外は
+         * 分離版が描き、セッションが無ければ内蔵版。 */
+        if (inst_step == INSTALL_STEP_INSTALLING ||
+            !sess_draw(DESK_INSTALLER)) {
+            draw_installer();
+        }
     } else if (desk_mode == DESK_MAIL) {
-        draw_mail();
+        if (!sess_draw(DESK_MAIL)) {
+            draw_mail();
+        }
     } else if (desk_mode == DESK_DOCS) {
-        draw_docs();
+        if (!sess_draw(DESK_DOCS)) {
+            draw_docs();
+        }
     } else if (desk_mode == DESK_SLIDES) {
         if (!sess_draw(DESK_SLIDES)) {
             draw_slides();
@@ -21534,13 +21713,17 @@ static void draw_window(void) {
             draw_contacts();
         }
     } else if (desk_mode == DESK_EDITOR) {
-        draw_editor();
+        if (!sess_draw(DESK_EDITOR)) {
+            draw_editor();
+        }
     } else if (desk_mode == DESK_PAINT) {
         if (!sess_draw(DESK_PAINT)) {
             draw_paint();
         }
     } else if (desk_mode == DESK_STORE) {
-        draw_store();
+        if (!sess_draw(DESK_STORE)) {
+            draw_store();
+        }
     } else if (desk_mode == DESK_NOTIF) {
         if (!sess_draw(DESK_NOTIF)) {
             draw_notiflog();
@@ -21556,6 +21739,10 @@ static void draw_window(void) {
     } else if (desk_mode == DESK_CAMERA) {
         if (!sess_draw(DESK_CAMERA)) {
             draw_camera();
+        }
+    } else if (desk_mode == DESK_SETTINGS) {
+        if (!sess_draw(DESK_SETTINGS)) {
+            draw_settings();
         }
     } else {
         draw_settings();
@@ -23014,6 +23201,7 @@ static void net_panel_act(int kind, int idx) {
         settings_page = 6;
         switch_mode(DESK_SETTINGS);
         net_refresh();
+        (void)sess_redraw_event(DESK_SETTINGS);
         break;
     default:
         break;
@@ -26669,7 +26857,8 @@ static void desk_contain_fault(const char *where) {
 /* ---- 分離アプリ (GUI セッション) の橋渡し ----
  * 時計・カレンダー・ペイント・連絡先・写真・音楽・通知
  * 履歴・レコーダー・カメラ・動画・トランプ・表計算・
- * スライドは、自分のアドレス空間
+ * スライド・ファイル管理・メモ・エディタ・文書・
+ * ストア・メールは、自分のアドレス空間
  * で動くゲスト (kernel/guisess.c、apps/) として実装
  * されている。
  * ここはシェル側の窓・入力・テーマ・アラーム・音声・
@@ -26704,6 +26893,28 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-sheet.elf";
     case DESK_SLIDES:
         return "app-slides.elf";
+    case DESK_SHOOTER:
+        return "app-shooter.elf";
+    case DESK_FILES:
+        return "app-files.elf";
+    case DESK_NOTES:
+        return "app-notes.elf";
+    case DESK_EDITOR:
+        return "app-editor.elf";
+    case DESK_DOCS:
+        return "app-docs.elf";
+    case DESK_STORE:
+        return "app-store.elf";
+    case DESK_MAIL:
+        return "app-mail.elf";
+    case DESK_SETTINGS:
+        return "app-settings.elf";
+    case DESK_BROWSER:
+        return "app-browser.elf";
+    case DESK_TERMINAL:
+        return "app-terminal.elf";
+    case DESK_INSTALLER:
+        return "app-installer.elf";
     default:
         return NULL;
     }
@@ -27132,9 +27343,2099 @@ static int sess_video_io(compat_gui_video *a) {
     return 0;
 }
 
+/* ファイル管理の委譲先 (第 7 バッチ)。一覧のメタデータと
+ * 表示用読み取りと、副作用のある操作の実行をシェル側で
+ * 行う。操作の手順・シリアルログ・通知は内蔵版
+ * (files_prompt_commit / files_trash_* / 確認処理) と
+ * 同一にする。保護ファイルの検査は振り分け側
+ * (shell/compat.c の sys_gui_files) で済んでいる。 */
+static char sess_files_run_name[32];
+static int sess_files_run_pending;
+
+/* ゲストから渡されたフルパスの末尾要素 (新規名) を、内蔵版の
+ * files_prompt_commit と同じ files_name_ok で検証する。 */
+static int sess_files_name_ok(const char *path) {
+    const char *base = path;
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/') {
+            base = p + 1;
+        }
+    }
+    return files_name_ok(base);
+}
+
+static int sess_files_io(compat_gui_files *a) {
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_FILES_GET_STATE:
+        a->count = (uint32_t)vfs_file_count();
+        a->now_ticks = tick_counter;
+        a->ticks_per_sec = (uint32_t)desk_ticks_per_sec;
+        a->dblclick_ms = (uint32_t)desk_settings.dblclick_ms;
+        a->tz_offset = desk_settings.tz_offset;
+        break;
+    case COMPAT_GUI_FILES_GET_ENTRY: {
+        int count = vfs_file_count();
+        a->count = (uint32_t)count;
+        if ((int)a->index >= count) {
+            a->result = 1;
+            break;
+        }
+        const char *n = vfs_file_name((int)a->index);
+        if (n == NULL) {
+            a->result = 1;
+            break;
+        }
+        size_t p = 0;
+        while (n[p] != '\0' && p + 1 < sizeof(a->name)) {
+            a->name[p] = n[p];
+            p++;
+        }
+        a->name[p] = '\0';
+        size_t len = 0;
+        (void)vfs_read_ptr(n, &len);
+        a->size = (uint64_t)len;
+        a->mtime = vfs_file_mtime((int)a->index);
+        break;
+    }
+    case COMPAT_GUI_FILES_READ: {
+        /* 内蔵版の表示処理と同じ変換 (PDF のテキスト
+         * 抽出、旧文字コードから UTF-8 へ) を行う。 */
+        static char conv_buf[16384];
+        a->result = 1;
+        a->len = 0;
+        a->total = 0;
+        size_t len = 0;
+        const char *content = vfs_read_ptr(a->name, &len);
+        if (content == NULL) {
+            break;
+        }
+        if (len >= 5 && a->name[0] != '\0') {
+            size_t nl = 0;
+            while (a->name[nl] != '\0') {
+                nl++;
+            }
+            if (nl >= 4 &&
+                strcmp(a->name + nl - 4, ".pdf") == 0) {
+                int n = pdf_extract_text(
+                    (const uint8_t *)content, len, conv_buf,
+                    sizeof(conv_buf));
+                if (n > 0) {
+                    content = conv_buf;
+                    len = (size_t)n;
+                }
+            } else {
+                charset_kind k = charset_detect(
+                    (const uint8_t *)content, len);
+                if (k == CHARSET_SJIS || k == CHARSET_EUCJP ||
+                    k == CHARSET_ISO2022JP) {
+                    size_t w = charset_to_utf8(
+                        k, (const uint8_t *)content, len,
+                        conv_buf, sizeof(conv_buf) - 1);
+                    conv_buf[w] = '\0';
+                    content = conv_buf;
+                    len = w;
+                }
+            }
+        }
+        a->total = (uint64_t)len;
+        size_t ncopy = len < (size_t)a->cap ? len : (size_t)a->cap;
+        if (ncopy > 0 && a->buf != 0) {
+            memcpy((uint8_t *)(uintptr_t)a->buf, content, ncopy);
+        }
+        a->len = (uint32_t)ncopy;
+        a->result = 0;
+        break;
+    }
+    case COMPAT_GUI_FILES_READ_RAW: {
+        /* エディタ用: 変換なしの生読み取り (内蔵版の
+         * 読み込みと同じ)。保護ファイルは振り分け側で
+         * 拒否済み。ファイルが無ければ長さ 0 で成功
+         * (内蔵版も無いファイルは空として開く)。 */
+        a->result = 0;
+        a->len = 0;
+        a->total = 0;
+        size_t len = 0;
+        const char *content = vfs_read_ptr(a->name, &len);
+        if (content == NULL) {
+            break;
+        }
+        a->total = (uint64_t)len;
+        size_t ncopy = len < (size_t)a->cap ? len : (size_t)a->cap;
+        if (ncopy > 0 && a->buf != 0) {
+            memcpy((uint8_t *)(uintptr_t)a->buf, content, ncopy);
+        }
+        a->len = (uint32_t)ncopy;
+        break;
+    }
+    case COMPAT_GUI_FILES_CREATE:
+        if (!sess_files_name_ok(a->name)) {
+            desktop_notify(L("Invalid name",
+                             "使えない名前です"));
+            a->result = 1;
+        } else if (vfs_exists(a->name)) {
+            desktop_notify(L("Already exists", "既にあります"));
+            a->result = 1;
+        } else if (vfs_write(a->name, "", 0) == 0) {
+            serial_write("files: created ");
+            serial_write_line(a->name);
+            desktop_notify(L("File created",
+                             "ファイルを作成しました"));
+            persist_maybe_sync();
+        } else {
+            desktop_notify(L("Could not create it",
+                             "作成できませんでした"));
+            a->result = 1;
+        }
+        break;
+    case COMPAT_GUI_FILES_MKDIR: {
+        if (!sess_files_name_ok(a->name)) {
+            desktop_notify(L("Invalid name",
+                             "使えない名前です"));
+            a->result = 1;
+            break;
+        }
+        char marker[48];
+        size_t mp = 0;
+        while (a->name[mp] != '\0' && mp + 1 < sizeof(marker)) {
+            marker[mp] = a->name[mp];
+            mp++;
+        }
+        const char *sfx = "/.dir";
+        size_t sq = 0;
+        while (sfx[sq] != '\0' && mp + 1 < sizeof(marker)) {
+            marker[mp++] = sfx[sq++];
+        }
+        marker[mp] = '\0';
+        if (vfs_exists(marker) || vfs_exists(a->name)) {
+            desktop_notify(L("Already exists", "既にあります"));
+            a->result = 1;
+        } else if (vfs_write(marker, "", 0) == 0) {
+            serial_write("files: mkdir ");
+            serial_write_line(a->name);
+            desktop_notify(L("Folder created",
+                             "フォルダを作成しました"));
+            persist_maybe_sync();
+        } else {
+            desktop_notify(L("Could not create it",
+                             "作成できませんでした"));
+            a->result = 1;
+        }
+        break;
+    }
+    case COMPAT_GUI_FILES_RENAME:
+    case COMPAT_GUI_FILES_COPY: {
+        int rename = a->op == COMPAT_GUI_FILES_RENAME;
+        if (!sess_files_name_ok(a->name2)) {
+            desktop_notify(L("Invalid name",
+                             "使えない名前です"));
+            a->result = 1;
+            break;
+        }
+        if (vfs_exists(a->name2)) {
+            desktop_notify(L("Already exists", "既にあります"));
+            a->result = 1;
+            break;
+        }
+        size_t len = 0;
+        const char *content = vfs_read_ptr(a->name, &len);
+        if (content == NULL ||
+            vfs_write(a->name2, content, len) != 0) {
+            desktop_notify(L("Failed", "失敗しました"));
+            a->result = 1;
+            break;
+        }
+        if (rename) {
+            (void)vfs_delete(a->name);
+            serial_write("files: renamed ");
+        } else {
+            serial_write("files: copied ");
+        }
+        serial_write(a->name);
+        serial_write(" -> ");
+        serial_write_line(a->name2);
+        desktop_notify(rename ? L("Renamed", "名前を変更しました")
+                              : L("Copied", "コピーしました"));
+        persist_maybe_sync();
+        break;
+    }
+    case COMPAT_GUI_FILES_TRASH:
+        if (files_trash_file(a->name) == 0) {
+            serial_write("files: trashed ");
+            serial_write_line(a->name);
+            desktop_notify(L("Moved to trash",
+                             "ゴミ箱へ移動しました"));
+        } else {
+            desktop_notify(L("Could not trash it",
+                             "ゴミ箱へ移動できませんでした"));
+            a->result = 1;
+        }
+        break;
+    case COMPAT_GUI_FILES_RESTORE:
+        if (files_trash_restore(a->name) == 0) {
+            desktop_notify(L("Restored", "元に戻しました"));
+        } else {
+            desktop_notify(L("Could not restore",
+                             "戻せませんでした (同名あり?)"));
+            a->result = 1;
+        }
+        break;
+    case COMPAT_GUI_FILES_DELETE:
+        (void)vfs_delete(a->name);
+        serial_write("files: deleted permanently ");
+        serial_write_line(a->name);
+        persist_maybe_sync();
+        desktop_notify(L("Deleted permanently",
+                         "完全に削除しました"));
+        break;
+    case COMPAT_GUI_FILES_EMPTY_TRASH:
+        files_trash_empty();
+        desktop_notify(L("Trash emptied",
+                         "ゴミ箱を空にしました"));
+        break;
+    case COMPAT_GUI_FILES_DELETE_DIR: {
+        /* 内蔵版の 'd' (フォルダ行) と同じ: 中身が
+         * マーカーだけならマーカーを消す。 */
+        size_t p = 0;
+        while (a->name[p] != '\0') {
+            p++;
+        }
+        int only_marker = 1;
+        int count = vfs_file_count();
+        for (int i = 0; i < count; i++) {
+            const char *n2 = vfs_file_name(i);
+            size_t k2 = 0;
+            while (k2 < p && n2[k2] == a->name[k2]) {
+                k2++;
+            }
+            if (k2 == p && n2[p] == '/' &&
+                strcmp(n2 + p + 1, ".dir") != 0) {
+                only_marker = 0;
+            }
+        }
+        if (only_marker) {
+            char marker[48];
+            size_t m2 = 0;
+            while (m2 < p && m2 + 1 < sizeof(marker)) {
+                marker[m2] = a->name[m2];
+                m2++;
+            }
+            const char *sf2 = "/.dir";
+            size_t s2 = 0;
+            while (sf2[s2] != '\0' && m2 + 1 < sizeof(marker)) {
+                marker[m2++] = sf2[s2++];
+            }
+            marker[m2] = '\0';
+            (void)vfs_delete(marker);
+            desktop_notify(L("Directory removed",
+                             "フォルダを削除しました"));
+        } else {
+            desktop_notify(L("Directory not empty",
+                             "フォルダが空ではありません"));
+            a->result = 1;
+        }
+        break;
+    }
+    case COMPAT_GUI_FILES_RUN_APP:
+        /* 判定だけを行い予約を立てる。実際の実行は
+         * ゲストが終わった後、sess_deliver がセッション
+         * の外で行う (ターンの入れ子を避ける)。 */
+        if (compat_is_app(a->name)) {
+            size_t p = 0;
+            while (a->name[p] != '\0' &&
+                   p + 1 < sizeof(sess_files_run_name)) {
+                sess_files_run_name[p] = a->name[p];
+                p++;
+            }
+            sess_files_run_name[p] = '\0';
+            sess_files_run_pending = 1;
+        } else {
+            a->result = 1;
+        }
+        break;
+    default:
+        break;
+    }
+    return 0;
+}
+
 /* 分離アプリが落ちたときの封じ込め: セッションは guisess
  * 側で破棄済み。アプリだけを閉じてターミナルへ戻る。 */
+/* IME ブリッジ (第 8 バッチ): 変換エンジンと状態は
+ * シェル側 (kernel/ime.c、内蔵アプリと共有の 1 つ) に
+ * 残し、ゲストはキーと操作を渡して確定文字列と表示
+ * 状態を受け取る委譲型。FEED の消費判定とログは内蔵版
+ * の共通処理 (ime_key_common) と同じにする。候補の
+ * 表示と選択はゲストのウィンドウ内で完結する。 */
+static void sess_ime_fill(compat_gui_ime *a) {
+    a->on = ime_on() ? 1 : 0;
+    a->active = ime_active() ? 1 : 0;
+    a->cand_count = (uint32_t)ime_candidate_count();
+    a->cand_index = (uint32_t)ime_candidate_index();
+    const char *d = ime_display();
+    size_t p = 0;
+    while (d[p] != '\0' && p + 1 < sizeof(a->display)) {
+        a->display[p] = d[p];
+        p++;
+    }
+    a->display[p] = '\0';
+    for (uint32_t i = 0; i < COMPAT_GUI_IME_CAND_MAX; i++) {
+        a->cand[i][0] = '\0';
+        if ((int)i >= ime_candidate_count()) {
+            continue;
+        }
+        const char *cd = ime_candidate_at((int)i);
+        if (cd == NULL) {
+            continue;
+        }
+        size_t q = 0;
+        while (cd[q] != '\0' && q + 1 < sizeof(a->cand[i])) {
+            a->cand[i][q] = cd[q];
+            q++;
+        }
+        a->cand[i][q] = '\0';
+    }
+}
+
+static int sess_ime_io(compat_gui_ime *a) {
+    a->consumed = 0;
+    a->commit[0] = '\0';
+    switch (a->op) {
+    case COMPAT_GUI_IME_QUERY:
+        break;
+    case COMPAT_GUI_IME_TOGGLE: {
+        int on = ime_toggle();
+        desktop_notify(on ? L("IME on - romaji to kana (F9: off)", "IME オン - ローマ字かな変換 (F9: オフ)")
+                          : L("IME off", "IME オフ"));
+        break;
+    }
+    case COMPAT_GUI_IME_CANCEL:
+        if (ime_active()) {
+            char dummy[8];
+            ime_feed(0x1B, dummy, sizeof(dummy));
+            a->consumed = 1;
+        }
+        break;
+    case COMPAT_GUI_IME_SELECT:
+        if (ime_select_candidate((int)a->index)) {
+            serial_write("ime: candidate ");
+            serial_write_num((long)a->index + 1);
+            serial_write_line(" (click)");
+            a->consumed = 1;
+        }
+        break;
+    case COMPAT_GUI_IME_FEED: {
+        int c = a->c;
+        if (!ime_on()) {
+            break;
+        }
+        /* 変換候補が出ている間は、数字キーと上下キーで
+         * 候補を選べる (内蔵版の共通処理と同じ)。 */
+        if (ime_candidate_count() > 0) {
+            if (c >= '1' && c <= '9') {
+                if (ime_select_candidate(c - '1')) {
+                    serial_write("ime: candidate ");
+                    serial_write_num(c - '0');
+                    serial_write_line("");
+                }
+                a->consumed = 1;
+                break;
+            }
+            if (c == DESK_KEY_UP || c == DESK_KEY_DOWN) {
+                ime_move_candidate(c == DESK_KEY_DOWN ? 1 : -1);
+                a->consumed = 1;
+                break;
+            }
+        }
+        char out[192];
+        if (c >= 'a' && c <= 'z') {
+            if (ime_feed(c, out, sizeof(out))) {
+                inst_copy(a->commit, sizeof(a->commit), out);
+                serial_write("ime: commit\n");
+            }
+            a->consumed = 1;
+            break;
+        }
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\b' ||
+            c == 0x7F) {
+            if (!ime_active()) {
+                break;
+            }
+            if (ime_feed(c, out, sizeof(out))) {
+                inst_copy(a->commit, sizeof(a->commit), out);
+                serial_write("ime: commit\n");
+            }
+            a->consumed = 1;
+            break;
+        }
+        break;
+    }
+    default:
+        return -1;
+    }
+    sess_ime_fill(a);
+    return 0;
+}
+
+/* テキストクリップボード (シェル保持、内蔵アプリと
+ * 共有)。行コピー/切り取りの通知はシェル側が内蔵版と
+ * 同じ文で出す。 */
+static int sess_textclip_io(compat_gui_textclip *a) {
+    if (a->op == COMPAT_GUI_TEXTCLIP_GET) {
+        size_t n = 0;
+        const char *clip = desktop_clipboard_get(&n);
+        if (n > COMPAT_GUI_TEXTCLIP_MAX) {
+            n = COMPAT_GUI_TEXTCLIP_MAX;
+        }
+        for (size_t i = 0; i < n; i++) {
+            a->text[i] = clip[i];
+        }
+        a->text[n] = '\0';
+        a->len = (uint32_t)n;
+        return 0;
+    }
+    if (a->op == COMPAT_GUI_TEXTCLIP_SET) {
+        size_t n = 0;
+        while (n < sizeof(a->text) && a->text[n] != '\0') {
+            n++;
+        }
+        desktop_clipboard_set(a->text, n);
+        a->len = (uint32_t)n;
+        if (a->note == 1) {
+            desktop_notify(L("Line copied", "行をコピーしました"));
+        } else if (a->note == 2) {
+            desktop_notify(L("Line cut", "行を切り取りました"));
+        }
+        return 0;
+    }
+    return -1;
+}
+
+/* メール (第 11 バッチ): メッセージ実体・フォルダ
+ * 対応表・設定 (mail.conf)・ネットワーク送受信は
+ * シェル側 (内蔵版の静的状態と mailproto の共通処理)
+ * に残し、ゲストはフォルダ選択・一覧・閲覧・作成・
+ * 設定フォームの編集などの UI 状態だけを持つ委譲型。
+ * 受信・送信・移動・削除・送信済み保存は内蔵版と
+ * 同じ関数をシェル側で実行する。パスワードはゲスト
+ * へ渡さない: 設定取得では保存済みかどうかだけを
+ * 返し、保存時に新しいパスワードが空なら読み込んだ
+ * 既存値をそのまま使う (内蔵版の保存作法と同じ)。 */
+
+/* ゲストの folder/filter をシェル側の状態へ同期し、
+ * 一覧を再構築する。フォルダと絞り込みの変更は内蔵
+ * 版と同じシリアルログを出す。 */
+static void sess_mail_sync(compat_gui_mail *a) {
+    char before[24];
+    inst_copy(before, sizeof(before), mail_folder_cur());
+    char prev_filter[48];
+    inst_copy(prev_filter, sizeof(prev_filter), mail_filter);
+    if (a->folder[0] != '\0') {
+        inst_copy(mail_folder, sizeof(mail_folder), a->folder);
+    }
+    inst_copy(mail_filter, sizeof(mail_filter), a->filter);
+    mail_rebuild();
+    if (strcmp(mail_folder_cur(), before) != 0) {
+        serial_write("mail: folder ");
+        serial_write_line(mail_folder_cur());
+    }
+    if (mail_filter[0] != '\0' &&
+        strcmp(mail_filter, prev_filter) != 0) {
+        serial_write("mail: filter ");
+        serial_write_line(mail_filter);
+    }
+}
+
+static void sess_mail_status(compat_gui_mail *a) {
+    inst_copy(a->status, sizeof(a->status), mail_status);
+}
+
+/* 一覧 1 件の見出し (内蔵版の一覧/プレビューと同じ
+ * 取り出し方)。 */
+static void sess_mail_fill_entry(compat_gui_mail *a) {
+    a->from[0] = '\0';
+    a->subject[0] = '\0';
+    a->date[0] = '\0';
+    if ((int)a->index >= mail_list_count) {
+        return;
+    }
+    const char *who =
+        strcmp(mail_folder_cur(), "Sent") == 0 ? "To" : "From";
+    if (mail_msg_field((int)a->index, who, a->from,
+                       sizeof(a->from)) != 0) {
+        a->from[0] = '\0';
+    }
+    if (mail_msg_field((int)a->index, "Subject", a->subject,
+                       sizeof(a->subject)) != 0) {
+        a->subject[0] = '\0';
+    }
+    if (mail_msg_field((int)a->index, "Date", a->date,
+                       sizeof(a->date)) != 0) {
+        a->date[0] = '\0';
+    }
+}
+
+static int sess_mail_io(compat_gui_mail *a) {
+    switch (a->op) {
+    case COMPAT_GUI_MAIL_GET_STATE: {
+        a->configured = mail_configured() ? 1u : 0u;
+        a->setup_mode = mail_setup_mode ? 1u : 0u;
+        inst_copy(a->folder, sizeof(a->folder),
+                  mail_folder_cur());
+        char names[COMPAT_GUI_MAIL_FOLDERS][24];
+        int nn = mail_folder_list(names,
+                                  COMPAT_GUI_MAIL_FOLDERS);
+        a->count = (uint32_t)nn;
+        for (int i = 0; i < nn; i++) {
+            inst_copy(a->folders[i], sizeof(a->folders[i]),
+                      names[i]);
+        }
+        sess_mail_status(a);
+        break;
+    }
+    case COMPAT_GUI_MAIL_LIST:
+        sess_mail_sync(a);
+        a->count = (uint32_t)mail_list_count;
+        sess_mail_status(a);
+        break;
+    case COMPAT_GUI_MAIL_GET_ENTRY:
+        sess_mail_sync(a);
+        a->count = (uint32_t)mail_list_count;
+        sess_mail_fill_entry(a);
+        break;
+    case COMPAT_GUI_MAIL_GET_VIEW: {
+        sess_mail_sync(a);
+        a->count = (uint32_t)mail_list_count;
+        a->len = 0;
+        a->total = 0;
+        a->name[0] = '\0';
+        if ((int)a->index >= mail_list_count || a->buf == 0) {
+            break;
+        }
+        const char *name =
+            vfs_file_name(mail_list_idx[a->index]);
+        inst_copy(a->name, sizeof(a->name), name);
+        size_t len = 0;
+        const char *raw_content = vfs_read_ptr(name, &len);
+        if (raw_content == NULL) {
+            break;
+        }
+        /* 内蔵版の閲覧表示と同じ組み立て (RFC 2047
+         * デコード済みヘッダ + MIME 本文)。 */
+        static char view_text[COMPAT_GUI_MAIL_TEXT_MAX];
+        const char *content = raw_content;
+        size_t clen = len;
+        size_t p = 0;
+        char raw[160];
+        char dec[160];
+        const char *fields[3] = {"From", "Subject", "Date"};
+        for (int fi = 0; fi < 3; fi++) {
+            if (mail_parse_header(raw_content, fields[fi],
+                                  raw, sizeof(raw)) != 0) {
+                continue;
+            }
+            if (fi < 2) {
+                mime_decode_header(raw, dec, sizeof(dec));
+            } else {
+                inst_copy(dec, sizeof(dec), raw);
+            }
+            if (dec[0] == '\0') {
+                continue;
+            }
+            const char *f = fields[fi];
+            while (*f != '\0' && p + 1 < sizeof(view_text)) {
+                view_text[p++] = *f++;
+            }
+            if (p + 2 < sizeof(view_text)) {
+                view_text[p++] = ':';
+                view_text[p++] = ' ';
+            }
+            const char *d = dec;
+            while (*d != '\0' && p + 1 < sizeof(view_text)) {
+                view_text[p++] = *d++;
+            }
+            if (p + 1 < sizeof(view_text)) {
+                view_text[p++] = '\n';
+            }
+        }
+        if (p + 4 < sizeof(view_text)) {
+            view_text[p++] = '-';
+            view_text[p++] = '-';
+            view_text[p++] = '-';
+            view_text[p++] = '\n';
+        }
+        int bn = mime_text_body(raw_content, len,
+                                view_text + p,
+                                sizeof(view_text) - p - 1);
+        if (bn >= 0) {
+            p += (size_t)bn;
+            view_text[p] = '\0';
+            content = view_text;
+            clen = p;
+        }
+        a->total = (uint32_t)clen;
+        size_t ncopy = clen < (size_t)a->cap ? clen
+                                             : (size_t)a->cap;
+        if (ncopy > 0) {
+            memcpy((uint8_t *)(uintptr_t)a->buf, content,
+                   ncopy);
+        }
+        a->len = (uint32_t)ncopy;
+        break;
+    }
+    case COMPAT_GUI_MAIL_GET_PREVIEW: {
+        sess_mail_sync(a);
+        a->count = (uint32_t)mail_list_count;
+        sess_mail_fill_entry(a);
+        a->len = 0;
+        a->total = 0;
+        if ((int)a->index < mail_list_count && a->buf != 0) {
+            static char pv_body[COMPAT_GUI_MAIL_TEXT_MAX];
+            int bn = mail_msg_body((int)a->index, pv_body,
+                                   sizeof(pv_body) - 1);
+            if (bn >= 0) {
+                pv_body[bn] = '\0';
+                a->total = (uint32_t)bn;
+                size_t ncopy = (size_t)bn < (size_t)a->cap
+                                   ? (size_t)bn
+                                   : (size_t)a->cap;
+                if (ncopy > 0) {
+                    memcpy((uint8_t *)(uintptr_t)a->buf,
+                           pv_body, ncopy);
+                }
+                a->len = (uint32_t)ncopy;
+            }
+        }
+        break;
+    }
+    case COMPAT_GUI_MAIL_RECEIVE:
+        sess_mail_sync(a);
+        mail_receive_from_app();
+        a->count = (uint32_t)mail_list_count;
+        sess_mail_status(a);
+        break;
+    case COMPAT_GUI_MAIL_SEND: {
+        inst_copy(mail_to, sizeof(mail_to), a->to);
+        inst_copy(mail_subject, sizeof(mail_subject),
+                  a->subject);
+        inst_copy(mail_attach_name, sizeof(mail_attach_name),
+                  a->attach);
+        size_t bl = a->len;
+        if (bl > sizeof(mail_body) - 1) {
+            bl = sizeof(mail_body) - 1;
+        }
+        if (a->buf != 0 && bl > 0) {
+            memcpy(mail_body, (const uint8_t *)(uintptr_t)a->buf,
+                   bl);
+        }
+        mail_body_len = bl;
+        mail_body[mail_body_len] = '\0';
+        mail_composing = 1;
+        mail_send_from_app();
+        /* 成功したときだけ内蔵版が作成状態を抜ける。 */
+        a->sent = mail_composing == 0 ? 1u : 0u;
+        sess_mail_status(a);
+        break;
+    }
+    case COMPAT_GUI_MAIL_REPLY: {
+        sess_mail_sync(a);
+        a->to[0] = '\0';
+        a->subject[0] = '\0';
+        a->len = 0;
+        a->total = 0;
+        if ((int)a->index < mail_list_count) {
+            mail_viewing = (int)a->index;
+            mail_start_reply(a->forward ? 1 : 0);
+            inst_copy(a->to, sizeof(a->to), mail_to);
+            inst_copy(a->subject, sizeof(a->subject),
+                      mail_subject);
+            a->field = (uint32_t)mail_field;
+            a->total = (uint32_t)mail_body_len;
+            size_t ncopy = mail_body_len < (size_t)a->cap
+                               ? mail_body_len
+                               : (size_t)a->cap;
+            if (a->buf != 0 && ncopy > 0) {
+                memcpy((uint8_t *)(uintptr_t)a->buf, mail_body,
+                       ncopy);
+            }
+            a->len = (uint32_t)ncopy;
+            /* 作成状態はゲストが持つ (シェル側は下げる)。 */
+            mail_composing = 0;
+        }
+        break;
+    }
+    case COMPAT_GUI_MAIL_MOVE:
+        sess_mail_sync(a);
+        if ((int)a->index < mail_list_count &&
+            a->name[0] != '\0') {
+            mail_set_folder_of(mail_num_of((int)a->index),
+                               a->name);
+            desktop_notify(L("Mail moved",
+                             "メールを移動しました"));
+            serial_write("mail: moved to ");
+            serial_write_line(a->name);
+            mail_rebuild();
+        }
+        a->count = (uint32_t)mail_list_count;
+        sess_mail_status(a);
+        break;
+    case COMPAT_GUI_MAIL_DELETE: {
+        sess_mail_sync(a);
+        if ((int)a->index < mail_list_count) {
+            const char *name =
+                vfs_file_name(mail_list_idx[a->index]);
+            char tmp[32];
+            inst_copy(tmp, sizeof(tmp), name);
+            if (strcmp(mail_folder_cur(), "Trash") == 0 ||
+                strcmp(mail_folder_cur(), "Sent") == 0) {
+                (void)vfs_delete(tmp);
+            } else {
+                mail_set_folder_of(mail_num_of((int)a->index),
+                                   "Trash");
+                desktop_notify(L("Mail moved to Trash",
+                                 "メールをゴミ箱へ移動しました"));
+            }
+            mail_rebuild();
+        }
+        a->count = (uint32_t)mail_list_count;
+        sess_mail_status(a);
+        break;
+    }
+    case COMPAT_GUI_MAIL_SETUP_GET:
+        /* 内蔵版の mail_setup_open と同じ (開くたびに
+         * 現在の設定を読み、ログを出す)。パスワードは
+         * 返さず、保存済みかどうかだけを返す。 */
+        mail_setup_open();
+        inst_copy(a->s_from, sizeof(a->s_from),
+                  mail_setup_cfg.from);
+        inst_copy(a->s_smtp_host, sizeof(a->s_smtp_host),
+                  mail_setup_cfg.smtp_host);
+        mail_setup_port_str(a->s_smtp_port,
+                            sizeof(a->s_smtp_port),
+                            mail_setup_cfg.smtp_port);
+        inst_copy(a->s_pop3_host, sizeof(a->s_pop3_host),
+                  mail_setup_cfg.pop3_host);
+        mail_setup_port_str(a->s_pop3_port,
+                            sizeof(a->s_pop3_port),
+                            mail_setup_cfg.pop3_port);
+        inst_copy(a->s_imap_host, sizeof(a->s_imap_host),
+                  mail_setup_cfg.imap_host);
+        mail_setup_port_str(a->s_imap_port,
+                            sizeof(a->s_imap_port),
+                            mail_setup_cfg.imap_port);
+        inst_copy(a->s_user, sizeof(a->s_user),
+                  mail_setup_cfg.user);
+        a->tls = (mail_setup_cfg.smtp_tls ? 1u : 0u) |
+                 (mail_setup_cfg.pop3_tls ? 2u : 0u) |
+                 (mail_setup_cfg.imap_tls ? 4u : 0u);
+        a->pass_stored =
+            (mail_setup_cfg.pass[0] != '\0' ||
+             mail_setup_cfg.pass_enc[0] != '\0')
+                ? 1u
+                : 0u;
+        a->configured = mail_configured() ? 1u : 0u;
+        inst_copy(a->status, sizeof(a->status),
+                  mail_setup_status);
+        break;
+    case COMPAT_GUI_MAIL_SETUP_SAVE: {
+        if (!mail_setup_mode) {
+            mail_setup_open();
+        }
+        inst_copy(mail_setup_cfg.from,
+                  sizeof(mail_setup_cfg.from), a->s_from);
+        inst_copy(mail_setup_cfg.smtp_host,
+                  sizeof(mail_setup_cfg.smtp_host),
+                  a->s_smtp_host);
+        inst_copy(mail_setup_smtp_port,
+                  sizeof(mail_setup_smtp_port), a->s_smtp_port);
+        inst_copy(mail_setup_cfg.pop3_host,
+                  sizeof(mail_setup_cfg.pop3_host),
+                  a->s_pop3_host);
+        inst_copy(mail_setup_pop3_port,
+                  sizeof(mail_setup_pop3_port), a->s_pop3_port);
+        inst_copy(mail_setup_cfg.imap_host,
+                  sizeof(mail_setup_cfg.imap_host),
+                  a->s_imap_host);
+        inst_copy(mail_setup_imap_port,
+                  sizeof(mail_setup_imap_port), a->s_imap_port);
+        inst_copy(mail_setup_cfg.user,
+                  sizeof(mail_setup_cfg.user), a->s_user);
+        /* 新しいパスワードが空なら、読み込み済みの既存
+         * 値を保持する (mail_setup_save の作法どおり、
+         * 保存時にラップし直される)。 */
+        if (a->s_pass[0] != '\0') {
+            inst_copy(mail_setup_cfg.pass,
+                      sizeof(mail_setup_cfg.pass), a->s_pass);
+        }
+        mail_setup_cfg.smtp_tls = (a->tls & 1u) ? 1 : 0;
+        mail_setup_cfg.pop3_tls = (a->tls & 2u) ? 1 : 0;
+        mail_setup_cfg.imap_tls = (a->tls & 4u) ? 1 : 0;
+        /* 検証・ゲストアカウント拒否・ラップ・書き込み
+         * は内蔵版の保存処理がすべてシェル側で行う。 */
+        mail_setup_save();
+        a->saved = mail_setup_mode == 0 ? 1u : 0u;
+        a->configured = mail_configured() ? 1u : 0u;
+        inst_copy(a->status, sizeof(a->status),
+                  mail_setup_status);
+        break;
+    }
+    case COMPAT_GUI_MAIL_SETUP_CANCEL:
+        mail_setup_mode = 0;
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* ストア (第 10 バッチ): カタログ・導入状態・サーバー
+ * 設定・標準アプリの着脱状態はシェル側 (内蔵版の静的
+ * 状態と store.c の共通処理) に残し、ゲストは閲覧・
+ * 選択・フォーム編集などの UI 状態だけを持つ委譲型。
+ * カタログ取得の通信、パッケージの署名検証と導入、
+ * 削除は内蔵版と同じ関数をシェル側で実行する。ゲスト
+ * アカウントの入口ゲートは内蔵版の store_handle_key
+ * と同じで、GATE だけでなく副作用のある操作すべてで
+ * シェル側が検査する (ゲストが GATE を呼ばなくても
+ * 守られる)。サーバー設定の保存は内蔵版と同じく
+ * 管理者ロール必須。 */
+/* ストア表示中アプリ自身の取り外し予約 (ターンの
+ * 入れ子を避けるため、実際の画面切り替えは
+ * sess_deliver がターン終了後に行う)。 */
+static int sess_store_close_pending;
+
+static void sess_store_fill_catalog(compat_gui_store *a) {
+    a->count = (uint32_t)store_ui_count;
+    for (int i = 0; i < store_ui_count && i < STORE_UI_MAX; i++) {
+        size_t p = 0;
+        while (store_ui_names[i][p] != '\0' &&
+               p + 1 < sizeof(a->names[i])) {
+            a->names[i][p] = store_ui_names[i][p];
+            p++;
+        }
+        a->names[i][p] = '\0';
+        p = 0;
+        while (store_ui_vers[i][p] != '\0' &&
+               p + 1 < sizeof(a->vers[i])) {
+            a->vers[i][p] = store_ui_vers[i][p];
+            p++;
+        }
+        a->vers[i][p] = '\0';
+        a->installed[i] = store_ui_installed(store_ui_names[i])
+                              ? 1
+                              : 0;
+    }
+    size_t p = 0;
+    while (store_ui_status[p] != '\0' &&
+           p + 1 < sizeof(a->status)) {
+        a->status[p] = store_ui_status[p];
+        p++;
+    }
+    a->status[p] = '\0';
+}
+
+/* ゲストアカウントなら拒否して状態欄とログを内蔵版と
+ * 同じにする。拒否したら 1。 */
+static int sess_store_gate(compat_gui_store *a) {
+    if (!shell_session_is_guest()) {
+        return 0;
+    }
+    inst_copy(store_ui_status, sizeof(store_ui_status),
+              L("Guests cannot use the store.",
+                "ゲストはストアを利用できません"));
+    serial_write_line("store-ui: guest refused");
+    a->refused = 1;
+    size_t p = 0;
+    while (store_ui_status[p] != '\0' &&
+           p + 1 < sizeof(a->status)) {
+        a->status[p] = store_ui_status[p];
+        p++;
+    }
+    a->status[p] = '\0';
+    return 1;
+}
+
+/* 設定の分離版フック (第 12 バッチ)。状態・権限判定・
+ * 秘密はすべてシェル側に残し、ゲストは GET_VIEW の
+ * スナップショットで描画し、KEY / CLICK をここへ委譲
+ * する。KEY は内蔵版のキー処理本体 (settings_key_
+ * dispatch) を、CLICK はクリック変換 (settings_click_
+ * card) をそのまま実行するので、ログも保存も内蔵版と
+ * 同一になる。PIN・パスフレーズ・Wi-Fi パスワードの
+ * 実値は渡さず、長さだけを返す。 */
+
+/* set_page_begin のスクロール計算だけを再現する
+ * (クリップはゲスト側の描画が担う)。 */
+static int sess_settings_begin(int focus_y, int focus_h,
+                               uint32_t *view_h_out) {
+    int view_h = (text_rows() - 5) * (int)CELL_H;
+    set_view_h = view_h;
+    int pg = settings_page;
+    int sc = set_scroll[pg];
+    if (focus_y >= 0) {
+        if (focus_y < sc) {
+            sc = focus_y;
+        }
+        if (focus_y + focus_h > sc + view_h) {
+            sc = focus_y + focus_h - view_h;
+        }
+    }
+    int maxsc = set_content_h[pg] - view_h;
+    if (maxsc < 0) {
+        maxsc = 0;
+    }
+    if (sc > maxsc) {
+        sc = maxsc;
+    }
+    if (sc < 0) {
+        sc = 0;
+    }
+    set_scroll[pg] = sc;
+    *view_h_out = (uint32_t)view_h;
+    return sc;
+}
+
+static void sess_settings_fill_view(compat_gui_settings *a) {
+    if (a->page < 8) {
+        set_content_h[a->page] = (int)a->content_h;
+    }
+    /* 描画時に内蔵版が行う読み直しを同じ場所で行う。 */
+    if (settings_page == 2 && acct_mode == ACCT_MODE_LIST) {
+        acct_refresh();
+        int total = acct_user_count + 2;
+        if (acct_selected > total - 1) {
+            acct_selected = total - 1;
+        }
+        if (acct_selected < 0) {
+            acct_selected = 0;
+        }
+    }
+    if (settings_page == 6) {
+        wifi_ui_ensure();
+    }
+    /* スクロール (ページ別の焦点は内蔵版の描画と同じ)。 */
+    int step = set_card_h() + UI_CARD_GAP;
+    int head = ui_title_h() + 16;
+    uint32_t view_h = 0;
+    int focus = -2; /* -2 = set_page_begin を呼ばない */
+    switch (settings_page) {
+    case 0:
+        focus = -1;
+        break;
+    case 1:
+        focus = head + bind_selected * step;
+        break;
+    case 2:
+        if (acct_mode == ACCT_MODE_LIST) {
+            focus = head + (int)CELL_H + 8 + acct_selected * step;
+        }
+        break;
+    case 3: {
+        int app_y = head + 6 * step + (int)CELL_H + 12;
+        focus = sec_selected <= 5
+                    ? head + sec_selected * step
+                    : app_y + (sec_selected - 6) * step;
+        break;
+    }
+    case 4:
+        focus = head + 3 * (int)CELL_H + 24 + UI_CARD_GAP +
+                upd_selected * step;
+        break;
+    case 5:
+        focus = head + (int)CELL_H + 8 + clk_row * step;
+        break;
+    case 6: {
+        int wifi_note = (!wifi_hw_present() ||
+                         !wifi_get_enabled() ||
+                         wifi_scan_count() == 0)
+                            ? (int)CELL_H + 8
+                            : 0;
+        focus = head + (int)CELL_H + 8 + net_row * step +
+                (net_row >= 6 ? (int)CELL_H + 12 : 0) +
+                (net_row >= 8 ? (int)CELL_H + 12 : 0) +
+                (net_row > 8 ? wifi_note : 0);
+        break;
+    }
+    default:
+        break;
+    }
+    if (focus != -2) {
+        a->scroll = (uint32_t)sess_settings_begin(
+            focus, set_card_h(), &view_h);
+    } else {
+        view_h = (uint32_t)((text_rows() - 5) * (int)CELL_H);
+        set_view_h = (int)view_h;
+        a->scroll = (uint32_t)set_scroll[settings_page];
+    }
+    a->view_h = view_h;
+    /* 共通部。 */
+    a->page = (uint32_t)settings_page;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->is_guest = shell_session_is_guest() ? 1u : 0u;
+    a->saved = settings_saved ? 1u : 0u;
+    a->save_failed = settings_save_failed ? 1u : 0u;
+    a->wp_custom_ok = wp_custom_ok ? 1u : 0u;
+    inst_copy(a->user_name, sizeof(a->user_name),
+              shell_current_user_name());
+    inst_copy(a->prism_version, sizeof(a->prism_version),
+              PRISM_VERSION);
+    a->accent_rgb = desk_settings.accent_rgb;
+    a->taskbar_side = desk_settings.taskbar_side;
+    a->taskbar_top = desk_settings.taskbar_top ? 1u : 0u;
+    a->taskbar_center = desk_settings.taskbar_center ? 1u : 0u;
+    a->dark_mode = desk_settings.dark_mode ? 1u : 0u;
+    a->wallpaper_image = (uint32_t)desk_settings.wallpaper_image;
+    inst_copy(a->wallpaper_file, sizeof(a->wallpaper_file),
+              desk_settings.wallpaper_file);
+    a->dock_show = desk_settings.dock_show ? 1u : 0u;
+    a->dock_pos = desk_settings.dock_pos ? 1u : 0u;
+    a->dock_size = desk_settings.dock_size ? 1u : 0u;
+    a->dock_autohide = desk_settings.dock_autohide ? 1u : 0u;
+    a->language = desk_settings.language ? 1u : 0u;
+    a->kbd_layout = desk_settings.kbd_layout ? 1u : 0u;
+    a->high_contrast = desk_settings.high_contrast ? 1u : 0u;
+    a->text_scale = (uint32_t)desk_settings.text_scale;
+    a->osk = desk_settings.osk ? 1u : 0u;
+    a->narrator = desk_settings.narrator ? 1u : 0u;
+    a->mouse_speed = (uint32_t)desk_settings.mouse_speed;
+    a->key_repeat = (uint32_t)desk_settings.key_repeat;
+    a->dblclick_ms = (uint32_t)desk_settings.dblclick_ms;
+    a->ui_motion = desk_settings.ui_motion ? 1u : 0u;
+    a->tz_offset = desk_settings.tz_offset;
+    a->update_channel = desk_settings.update_channel ? 1u : 0u;
+    a->auto_security = desk_settings.auto_security ? 1u : 0u;
+    inst_copy(a->update_host, sizeof(a->update_host),
+              desk_settings.update_host);
+    inst_copy(a->update_path, sizeof(a->update_path),
+              desk_settings.update_path);
+    a->net_static = desk_settings.net_static ? 1u : 0u;
+    a->ds_usb_media = desk_settings.usb_media ? 1u : 0u;
+    a->ds_pin_min_len = (uint32_t)desk_settings.pin_min_len;
+    a->ds_pin_require_digit =
+        desk_settings.pin_require_digit ? 1u : 0u;
+    a->fb_w = fb_width();
+    a->fb_h = fb_height();
+    for (int i = 0; i < PRISM_BIND_COUNT; i++) {
+        a->binds[i] = desk_settings.binds[i];
+    }
+    a->bind_selected = (uint32_t)bind_selected;
+    a->bind_capture = bind_capture ? 1u : 0u;
+    /* アカウント。 */
+    a->acct_mode = (uint32_t)acct_mode;
+    a->acct_selected = (uint32_t)acct_selected;
+    a->acct_field = (uint32_t)acct_field;
+    inst_copy(a->acct_name, sizeof(a->acct_name), acct_name);
+    a->pin1_len = (uint32_t)acct_pin1_len;
+    a->pin2_len = (uint32_t)acct_pin2_len;
+    a->acct_role_admin = acct_role_admin ? 1u : 0u;
+    inst_copy(a->acct_target, sizeof(a->acct_target), acct_target);
+    inst_copy(a->acct_status, sizeof(a->acct_status), acct_status);
+    if (acct_mode == ACCT_MODE_TOTP_SHOW) {
+        inst_copy(a->acct_totp_secret, sizeof(a->acct_totp_secret),
+                  acct_totp_secret);
+    } else {
+        a->acct_totp_secret[0] = '\0';
+    }
+    a->acct_admin_totp = acct_totp_on("admin") ? 1u : 0u;
+    a->user_count = (uint32_t)acct_user_count;
+    for (int i = 0; i < acct_user_count &&
+                    i < COMPAT_GUI_SETTINGS_USERS;
+         i++) {
+        char role[16];
+        inst_copy(a->user_names[i], sizeof(a->user_names[i]),
+                  acct_names[i]);
+        a->user_is_admin[i] =
+            (users_role(acct_text, acct_text_len, acct_names[i],
+                        role, sizeof(role)) == 0 &&
+             strcmp(role, "admin") == 0)
+                ? 1u
+                : 0u;
+        a->user_totp[i] = acct_totp_on(acct_names[i]) ? 1u : 0u;
+    }
+    /* セキュリティ。 */
+    a->sec_selected = (uint32_t)sec_selected;
+    a->sec_usb = sec_usb ? 1u : 0u;
+    a->sec_pin_min = (uint32_t)sec_pin_min;
+    a->sec_pin_digit = sec_pin_digit ? 1u : 0u;
+    a->sec_lock_attempts = (uint32_t)sec_lock_attempts;
+    a->sec_lock_seconds = (uint32_t)sec_lock_seconds;
+    a->sec_dirty = sec_dirty ? 1u : 0u;
+    inst_copy(a->sec_status, sizeof(a->sec_status), sec_status);
+    for (int i = 0; i < SEC_APP_COUNT; i++) {
+        a->desk_allowed[i] = desk_allowed[i] ? 1u : 0u;
+    }
+    /* 更新。 */
+    a->upd_selected = (uint32_t)upd_selected;
+    a->upd_check_rc = upd_check_rc;
+    inst_copy(a->upd_status, sizeof(a->upd_status), upd_status);
+    inst_copy(a->upd_version, sizeof(a->upd_version),
+              upd_info.version);
+    inst_copy(a->upd_type, sizeof(a->upd_type), upd_info.type);
+    inst_copy(a->upd_channel, sizeof(a->upd_channel),
+              upd_info.channel);
+    a->upd_has_kernel = upd_info.has_kernel ? 1u : 0u;
+    {
+        size_t slen = 0;
+        const char *st = vfs_read_ptr("update.state", &slen);
+        a->upd_interrupted =
+            (st != NULL && slen >= 8 &&
+             memcmp(st, "applying", 8) == 0)
+                ? 1u
+                : 0u;
+    }
+    a->upd_snap_count = (uint32_t)upd_snap_count;
+    for (int i = 0; i < upd_snap_count &&
+                    i < COMPAT_GUI_SETTINGS_SNAPS;
+         i++) {
+        inst_copy(a->upd_snaps[i], sizeof(a->upd_snaps[i]),
+                  upd_snaps[i]);
+    }
+    /* 時計。 */
+    a->clk_row = (uint32_t)clk_row;
+    inst_copy(a->clk_buf, sizeof(a->clk_buf), clk_buf);
+    inst_copy(a->clk_status, sizeof(a->clk_status), clk_status);
+    {
+        prism_rtc_time t;
+        if (rtc_read(&t) == 0) {
+            char *p = a->clk_now;
+            int year = 2000 + t.year;
+            *p++ = (char)('0' + (year / 1000) % 10);
+            *p++ = (char)('0' + (year / 100) % 10);
+            *p++ = (char)('0' + (year / 10) % 10);
+            *p++ = (char)('0' + year % 10);
+            *p++ = '-';
+            clk_fmt2(p, t.month);
+            p += 2;
+            *p++ = '-';
+            clk_fmt2(p, t.day);
+            p += 2;
+            *p++ = ' ';
+            clk_fmt2(p, t.hour);
+            p += 2;
+            *p++ = ':';
+            clk_fmt2(p, t.minute);
+            p += 2;
+            *p++ = ':';
+            clk_fmt2(p, t.second);
+            p += 2;
+            *p = '\0';
+        } else {
+            a->clk_now[0] = '\0';
+        }
+    }
+    /* ネットワーク。 */
+    a->net_row = (uint32_t)net_row;
+    a->net_mode_static = net_mode_static ? 1u : 0u;
+    for (int f = 0; f < 4; f++) {
+        inst_copy(a->net_fields[f], sizeof(a->net_fields[f]),
+                  net_fields[f]);
+    }
+    for (int f = 0; f < 2; f++) {
+        inst_copy(a->net_feed_fields[f],
+                  sizeof(a->net_feed_fields[f]), net_feed_fields[f]);
+    }
+    inst_copy(a->net_status_msg, sizeof(a->net_status_msg),
+              net_page_status);
+    net_status(a->net_cur, sizeof(a->net_cur));
+    a->wifi_enabled = wifi_get_enabled() ? 1u : 0u;
+    a->wifi_hw = wifi_hw_present() ? 1u : 0u;
+    inst_copy(a->wifi_state_text, sizeof(a->wifi_state_text),
+              wifi_state_text());
+    a->wifi_note = !wifi_hw_present()
+                       ? 1u
+                       : !wifi_get_enabled()
+                             ? 2u
+                             : wifi_scan_count() == 0 ? 3u : 0u;
+    a->scan_count = 0;
+    if (wifi_hw_present() && wifi_get_enabled()) {
+        int n = wifi_scan_count();
+        if (n > COMPAT_GUI_SETTINGS_SCAN) {
+            n = COMPAT_GUI_SETTINGS_SCAN;
+        }
+        a->scan_count = (uint32_t)n;
+        for (int i = 0; i < n; i++) {
+            const wifi_net *wn = wifi_scan_at(i);
+            inst_copy(a->scan_ssid[i], sizeof(a->scan_ssid[i]),
+                      wn->ssid);
+            a->scan_signal[i] = (uint8_t)wn->signal;
+            a->scan_secured[i] = wn->secured ? 1u : 0u;
+            a->scan_connected[i] =
+                (wifi_get_state() == WIFI_ST_CONNECTED &&
+                 strcmp(wifi_current_ssid(), wn->ssid) == 0)
+                    ? 1u
+                    : 0u;
+            a->scan_saved[i] =
+                wifi_saved_find(wn->ssid) >= 0 ? 1u : 0u;
+        }
+    }
+    a->other_row = (uint32_t)net_other_row();
+    a->saved_base = (uint32_t)net_saved_base();
+    {
+        int n = wifi_saved_count();
+        if (n > COMPAT_GUI_SETTINGS_SAVED) {
+            n = COMPAT_GUI_SETTINGS_SAVED;
+        }
+        a->saved_count = (uint32_t)n;
+        for (int i = 0; i < n; i++) {
+            const wifi_saved *sv = wifi_saved_at(i);
+            inst_copy(a->saved_ssid[i], sizeof(a->saved_ssid[i]),
+                      sv->ssid);
+            a->saved_secured[i] = sv->secured ? 1u : 0u;
+            a->saved_has_psk[i] =
+                wifi_saved_has_psk(sv->ssid) ? 1u : 0u;
+            a->saved_connected[i] =
+                (wifi_get_state() == WIFI_ST_CONNECTED &&
+                 strcmp(wifi_current_ssid(), sv->ssid) == 0)
+                    ? 1u
+                    : 0u;
+        }
+    }
+    /* 管理。 */
+    a->adm_section = (uint32_t)adm_section;
+    a->adm_selected = (uint32_t)adm_selected;
+    a->adm_form = (uint32_t)adm_form;
+    a->adm_field = (uint32_t)adm_field;
+    a->pass1_len = (uint32_t)adm_pass1_len;
+    a->pass2_len = (uint32_t)adm_pass2_len;
+    inst_copy(a->adm_status, sizeof(a->adm_status), adm_status);
+    inst_copy(a->adm_recovery, sizeof(a->adm_recovery),
+              adm_recovery);
+    a->fde_disk = persist_disk_present() ? 1u : 0u;
+    a->fde_present = persist_fde_present() ? 1u : 0u;
+    a->fde_unlocked = persist_fde_unlocked() ? 1u : 0u;
+    a->fde_migration = persist_fde_present()
+                           ? (uint32_t)persist_fde_migration_pending()
+                           : 0u;
+    {
+        /* adm_list_begin のスクロール計算 (焦点寄せ)。 */
+        int body_top = (int)text_y() + ui_title_h() + 56;
+        int bottom =
+            (int)text_y() + (text_rows() - 4) * (int)CELL_H;
+        int body_h = bottom > body_top ? bottom - body_top : 0;
+        int focus_slot = adm_focus_slot();
+        if (focus_slot >= 0) {
+            int pitch = set_card_h() + UI_CARD_GAP;
+            int fy = focus_slot * pitch;
+            if (fy - adm_scroll < 0) {
+                adm_scroll = fy;
+            }
+            if (fy + set_card_h() - adm_scroll > body_h) {
+                adm_scroll = fy + set_card_h() - body_h;
+            }
+            if (adm_scroll < 0) {
+                adm_scroll = 0;
+            }
+        }
+        a->adm_scroll = (uint32_t)adm_scroll;
+        a->adm_body_top = (uint32_t)(ui_title_h() + 56 + 8);
+        a->adm_body_h = (uint32_t)body_h;
+    }
+    a->adm_snap_count = (uint32_t)adm_snap_count;
+    for (int i = 0; i < adm_snap_count &&
+                    i < COMPAT_GUI_SETTINGS_SNAPS;
+         i++) {
+        inst_copy(a->adm_snap_names[i],
+                  sizeof(a->adm_snap_names[i]), adm_snaps[i].name);
+        inst_copy(a->adm_snap_ts[i], sizeof(a->adm_snap_ts[i]),
+                  adm_snaps[i].timestamp);
+    }
+    a->audit_sealed =
+        persist_name_pending_decrypt("audit.log") ? 1u : 0u;
+    a->audit_rc = -2;
+    a->audit_total = 0;
+    a->audit_line_count = 0;
+    if (!a->audit_sealed && adm_section == 2) {
+        size_t len = 0;
+        const char *log = vfs_read_ptr("audit.log", &len);
+        int count = 0;
+        int bad = 0;
+        int rc = (log != NULL)
+                     ? audit_verify(log, len, &count, &bad)
+                     : -2;
+        a->audit_rc = rc;
+        int total = log != NULL ? audit_count(log, len) : 0;
+        a->audit_total = (uint32_t)total;
+        if (adm_audit_scroll > total) {
+            adm_audit_scroll = total;
+        }
+        int visible = (int)a->adm_body_h > 20
+                          ? ((int)a->adm_body_h - 20) /
+                                    (int)CELL_H -
+                                2
+                          : 1;
+        if (visible < 1) {
+            visible = 1;
+        }
+        int start = total - visible - adm_audit_scroll;
+        if (start < 0) {
+            start = 0;
+        }
+        size_t pos = 0;
+        int idx = 0;
+        uint32_t shown = 0;
+        while (log != NULL && pos < len && shown < (uint32_t)visible &&
+               shown < COMPAT_GUI_SETTINGS_AUDIT_LINES) {
+            size_t eol = pos;
+            while (eol < len && log[eol] != '\n') {
+                eol++;
+            }
+            if (idx >= start) {
+                char *dst = a->audit_lines[shown];
+                size_t lp = 0;
+                for (size_t i = pos;
+                     i < eol && lp + 1 < 104; i++) {
+                    dst[lp++] = log[i];
+                }
+                dst[lp] = '\0';
+                shown++;
+            }
+            idx++;
+            pos = eol + 1;
+        }
+        a->audit_line_count = shown;
+    }
+    a->drv_count = (uint32_t)adm_drv_count;
+    for (int i = 0; i < adm_drv_count &&
+                    i < COMPAT_GUI_SETTINGS_DRV;
+         i++) {
+        inst_copy(a->drv_rows[i], sizeof(a->drv_rows[i]),
+                  adm_drv_rows[i]);
+        a->drv_disabled[i] =
+            shell_driver_name_disabled(adm_drv_rows[i]) ? 1u : 0u;
+    }
+    {
+        int n = net_fw_count();
+        if (n > COMPAT_GUI_SETTINGS_FW) {
+            n = COMPAT_GUI_SETTINGS_FW;
+        }
+        a->fw_count = (uint32_t)n;
+        for (int i = 0; i < n; i++) {
+            uint8_t ip[4];
+            if (net_fw_get(i, ip) == 0) {
+                for (int p = 0; p < 4; p++) {
+                    a->fw_rules[i][p] = ip[p];
+                }
+            }
+        }
+    }
+    inst_copy(a->fw_ip, sizeof(a->fw_ip), adm_fw_ip);
+    /* PIN ダイアログ (長さのみ)。 */
+    a->pin_open = pin_dialog_open ? 1u : 0u;
+    a->pin_len = (uint32_t)pin_dialog_len;
+    a->pin_error = pin_dialog_error ? 1u : 0u;
+}
+
+static int sess_settings_io(compat_gui_settings *a) {
+    switch (a->op) {
+    case COMPAT_GUI_SETTINGS_GET_VIEW:
+        sess_settings_fill_view(a);
+        break;
+    case COMPAT_GUI_SETTINGS_KEY:
+        a->exit_req = 0;
+        if (a->code == 0x1B) {
+            /* Esc の作法は内蔵版の全体 Esc 処理と同じ:
+             * モーダルが開いていれば取り消し、無ければ
+             * ゲスト終了 (= ターミナルへ戻る)。 */
+            if (pin_dialog_open ||
+                acct_mode != ACCT_MODE_LIST) {
+                settings_cancel_modal();
+            } else if (settings_page == 7 && adm_form) {
+                adm_form = 0;
+                adm_pass1_len = 0;
+                adm_pass2_len = 0;
+                adm_pass1[0] = '\0';
+                adm_pass2[0] = '\0';
+            } else {
+                a->exit_req = 1;
+            }
+        } else {
+            settings_key_dispatch((int)a->code);
+        }
+        break;
+    case COMPAT_GUI_SETTINGS_CLICK_CARD:
+        settings_click_card(a->id, a->sub, 1);
+        break;
+    case COMPAT_GUI_SETTINGS_CLICK_SIDEBAR:
+        if (a->id == -1) {
+            /* 検索ボックス: 全体検索を開く (内蔵版と同じ)。 */
+            search_active = 1;
+            search_len = 0;
+            search_query[0] = '\0';
+            search_rebuild();
+        } else if (a->id >= 0 && a->id < 8) {
+            settings_page = a->id;
+        }
+        break;
+    case COMPAT_GUI_SETTINGS_CLICK_PINBTN:
+        if (pin_dialog_open) {
+            pin_dialog_key(a->id == 0 ? '\n' : 0x1B);
+        }
+        break;
+    case COMPAT_GUI_SETTINGS_CLICK_ADMTAB:
+        if (a->id >= 0 && a->id < 5) {
+            adm_section = a->id;
+            adm_selected = 0;
+            adm_refresh();
+        }
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+static int sess_store_io(compat_gui_store *a) {
+    a->refused = 0;
+    a->saved = 0;
+    a->close_pending = 0;
+    switch (a->op) {
+    case COMPAT_GUI_STORE_GATE:
+        (void)sess_store_gate(a);
+        break;
+    case COMPAT_GUI_STORE_GET_CATALOG:
+        sess_store_fill_catalog(a);
+        break;
+    case COMPAT_GUI_STORE_REFRESH:
+        if (!sess_store_gate(a)) {
+            store_ui_refresh();
+            sess_store_fill_catalog(a);
+        }
+        break;
+    case COMPAT_GUI_STORE_INSTALL:
+        if (!sess_store_gate(a)) {
+            if ((int)a->index < store_ui_count) {
+                store_ui_sel = (int)a->index;
+                store_ui_install();
+            }
+            sess_store_fill_catalog(a);
+        }
+        break;
+    case COMPAT_GUI_STORE_UNINSTALL:
+        if (!sess_store_gate(a)) {
+            if ((int)a->index < store_ui_count) {
+                if (prism_store_uninstall(
+                        store_ui_names[a->index]) == 0) {
+                    inst_copy(store_ui_status,
+                              sizeof(store_ui_status),
+                              L("Uninstalled.",
+                                "アンインストールしました"));
+                    serial_write_line("store-ui: uninstalled");
+                } else {
+                    inst_copy(store_ui_status,
+                              sizeof(store_ui_status),
+                              L("Not installed.",
+                                "未インストールです"));
+                }
+            }
+            sess_store_fill_catalog(a);
+        }
+        break;
+    case COMPAT_GUI_STORE_SERVER_GET: {
+        /* 内蔵版の store_srv_open と同じ (フォームを
+         * 開くたびに現在の設定を読み、ログを出す)。 */
+        int port = 0;
+        a->configured = 0;
+        if (prism_store_server(a->host, sizeof(a->host), &port,
+                               a->base, sizeof(a->base)) == 0) {
+            mail_setup_port_str(a->port, sizeof(a->port),
+                                (uint16_t)port);
+            a->configured = 1;
+        } else {
+            a->host[0] = '\0';
+            a->port[0] = '\0';
+            a->base[0] = '\0';
+        }
+        serial_write_line("store-ui: server form opened");
+        break;
+    }
+    case COMPAT_GUI_STORE_SERVER_SAVE: {
+        /* 内蔵版の store_srv_save と同じ: 取得先の
+         * 付け替えになるため管理者ロール必須。 */
+        if (sess_store_gate(a)) {
+            break;
+        }
+        if (!shell_current_user_is_admin()) {
+            inst_copy(store_ui_status, sizeof(store_ui_status),
+                      L("Admin only.", "管理者のみ変更できます"));
+        } else if (a->host[0] == '\0' ||
+                   mail_setup_parse_port(a->port) < 0) {
+            inst_copy(store_ui_status, sizeof(store_ui_status),
+                      L("Host is required and port must be a "
+                        "number.",
+                        "ホスト必須、ポートは数字で入力してください"));
+        } else {
+            char conf[160];
+            size_t q = 0;
+            const char *parts[5] = {
+                a->host, " ", a->port, " ",
+                a->base[0] != '\0' ? a->base : "/"};
+            for (int k = 0; k < 5; k++) {
+                const char *s = parts[k];
+                while (*s != '\0' && q + 1 < sizeof(conf)) {
+                    conf[q++] = *s++;
+                }
+            }
+            conf[q] = '\0';
+            if (vfs_write("store.conf", conf, q) == 0) {
+                persist_maybe_sync();
+                serial_write_line("store-ui: server configured");
+                inst_copy(store_ui_status,
+                          sizeof(store_ui_status),
+                          L("Store server saved.",
+                            "ストアサーバーを保存しました"));
+                a->saved = 1;
+            } else {
+                inst_copy(store_ui_status,
+                          sizeof(store_ui_status),
+                          L("Could not save store.conf.",
+                            "保存できませんでした"));
+            }
+        }
+        size_t p = 0;
+        while (store_ui_status[p] != '\0' &&
+               p + 1 < sizeof(a->status)) {
+            a->status[p] = store_ui_status[p];
+            p++;
+        }
+        a->status[p] = '\0';
+        break;
+    }
+    case COMPAT_GUI_STORE_APP_LIST: {
+        a->app_count = DESK_APP_COUNT;
+        if ((int)a->index >= DESK_APP_COUNT) {
+            return -1;
+        }
+        desktop_mode m = desk_standard_apps[a->index];
+        const char *nm = mode_name(m);
+        size_t p = 0;
+        while (nm[p] != '\0' && p + 1 < sizeof(a->app_name)) {
+            a->app_name[p] = nm[p];
+            p++;
+        }
+        a->app_name[p] = '\0';
+        a->app_state = (int)a->index < 3
+                           ? 0
+                           : (app_is_hidden(m) ? 2 : 1);
+        break;
+    }
+    case COMPAT_GUI_STORE_APP_TOGGLE: {
+        if (sess_store_gate(a)) {
+            break;
+        }
+        if ((int)a->index >= DESK_APP_COUNT) {
+            return -1;
+        }
+        desktop_mode m = desk_standard_apps[a->index];
+        /* 内蔵版の端末内アプリビューの Enter と同じ。 */
+        if (app_is_hidden(m)) {
+            if (app_set_hidden(m, 0) == 0) {
+                inst_copy(store_ui_status,
+                          sizeof(store_ui_status),
+                          L("Installed.", "導入しました"));
+            }
+        } else if (app_set_hidden(m, 1) == 0) {
+            inst_copy(store_ui_status, sizeof(store_ui_status),
+                      L("Removed.", "取り外しました"));
+            if (desk_mode == m) {
+                sess_store_close_pending = 1;
+                a->close_pending = 1;
+            }
+        } else {
+            inst_copy(store_ui_status, sizeof(store_ui_status),
+                      L("This app cannot be removed.",
+                        "このアプリは外せません"));
+        }
+        a->app_count = DESK_APP_COUNT;
+        const char *nm = mode_name(m);
+        size_t p = 0;
+        while (nm[p] != '\0' && p + 1 < sizeof(a->app_name)) {
+            a->app_name[p] = nm[p];
+            p++;
+        }
+        a->app_name[p] = '\0';
+        a->app_state = (int)a->index < 3
+                           ? 0
+                           : (app_is_hidden(m) ? 2 : 1);
+        p = 0;
+        while (store_ui_status[p] != '\0' &&
+               p + 1 < sizeof(a->status)) {
+            a->status[p] = store_ui_status[p];
+            p++;
+        }
+        a->status[p] = '\0';
+        break;
+    }
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- ブラウザの委譲フック (第 13 バッチ) ----
+ * 取得 (HTTP/HTTPS・TLS・ピニング・Cookie)・解析・
+ * レイアウト・スクリプト・タブ/履歴/ブックマーク/
+ * ダウンロード/消去の状態はすべてシェル側に残し、
+ * 内蔵版の静的状態と処理をそのまま使う。ゲストは
+ * スナップショット (状態 + 表示行) を描き、キーと
+ * 意味単位のクリックを渡すだけ。Cookie の実値は
+ * ゲストへ渡さない。 */
+static void sess_browser_fill_state(compat_gui_browser *a) {
+    br_tabs_ensure();
+    if (browser_state == 1) {
+        /* 内蔵版の描画が毎回行うスクロール範囲の丸め。 */
+        if (browser_scroll > br_line_count - 1) {
+            browser_scroll = br_line_count - 1;
+        }
+        if (browser_scroll < 0) {
+            browser_scroll = 0;
+        }
+    }
+    a->state = browser_state;
+    a->status = browser_status;
+    a->zoom = (uint32_t)browser_zoom;
+    a->page_bg = br_page_bg;
+    a->page_fg = br_page_fg;
+    a->scroll = browser_scroll;
+    a->line_count = br_line_count;
+    a->focus = br_focus;
+    a->ctrl_focus = br_ctrl_focus;
+    a->link_count = br_link_count;
+    a->ctrl_count = br_ctrl_count;
+    a->hist_pos = br_hist_pos;
+    a->hist_len = br_hist_len;
+    a->bmk_on = (browser_state == 1 &&
+                 br_bmk_find(browser_url) >= 0)
+                    ? 1u
+                    : 0u;
+    inst_copy(a->url, sizeof(a->url), browser_url);
+    inst_copy(a->title, sizeof(a->title), br_title);
+    inst_copy(a->fetch_err, sizeof(a->fetch_err), br_fetch_err);
+    a->find_mode = br_find_mode ? 1u : 0u;
+    a->find_len = br_find_len;
+    a->find_last = br_find_last;
+    {
+        int n = br_find_len;
+        if (n > (int)sizeof(a->find_buf) - 1) {
+            n = (int)sizeof(a->find_buf) - 1;
+        }
+        if (n < 0) {
+            n = 0;
+        }
+        for (int i = 0; i < n; i++) {
+            a->find_buf[i] = br_find_buf[i];
+        }
+        a->find_buf[n] = '\0';
+    }
+    a->focus_url[0] = '\0';
+    if (br_focus >= 0 && br_focus < br_link_count) {
+        inst_copy(a->focus_url, sizeof(a->focus_url),
+                  br_links[br_focus]);
+    }
+    a->tab_count = br_tab_count;
+    a->tab_cur = br_tab_cur;
+    for (int i = 0; i < BR_MAX_TABS; i++) {
+        if (i == br_tab_cur) {
+            /* 表示中のタブの題名/URL は実況側が正。 */
+            inst_copy(a->tab_titles[i],
+                      sizeof(a->tab_titles[i]), br_title);
+            inst_copy(a->tab_urls[i], sizeof(a->tab_urls[i]),
+                      browser_url);
+        } else {
+            inst_copy(a->tab_titles[i],
+                      sizeof(a->tab_titles[i]), br_tabs[i].title);
+            inst_copy(a->tab_urls[i], sizeof(a->tab_urls[i]),
+                      br_tabs[i].url);
+        }
+    }
+    for (int i = 0; i < BR_MAX_IMAGES; i++) {
+        a->img_disp_w[i] = br_img_disp_w[i];
+        a->img_disp_h[i] = br_img_disp_h[i];
+        a->img_ok[i] = br_imgs[i].pixels != NULL ? 1 : 0;
+    }
+    /* パネルの選択/先頭の調整は内蔵版の描画と同じ
+     * (クリック幾何と食い違わないようシェル側で揃える)。 */
+    a->panel = br_panel;
+    a->count = (uint32_t)br_panel_count();
+    if (br_panel == 3) {
+        if (br_panel_sel < 0) {
+            br_panel_sel = 0;
+        }
+        if (br_panel_sel > 3) {
+            br_panel_sel = 3;
+        }
+        a->panel_rows = 4;
+    } else if (br_panel) {
+        int count = (int)a->count;
+        if (count == 0) {
+            br_panel_sel = 0;
+        } else if (br_panel_sel >= count) {
+            br_panel_sel = count - 1;
+        }
+        if (br_panel_sel < br_panel_top) {
+            br_panel_top = br_panel_sel;
+        }
+        if (br_panel_sel >= br_panel_top + 8) {
+            br_panel_top = br_panel_sel - 8 + 1;
+        }
+        int rows = count - br_panel_top;
+        if (rows > 8) {
+            rows = 8;
+        }
+        if (rows < 0) {
+            rows = 0;
+        }
+        a->panel_rows = rows;
+    } else {
+        a->panel_rows = 0;
+    }
+    a->panel_sel = br_panel_sel;
+    a->panel_top = br_panel_top;
+    a->clear_mask = (uint32_t)br_clear_mask;
+}
+
+/* 表示行 1 行分の詰め込みに必要なバイト数。 */
+static uint32_t br_line_pack_size(const br_line *ln) {
+    uint32_t n = 13 * 4 + (uint32_t)strlen(ln->text) + 1;
+    for (int si = 0; si < ln->nsegs; si++) {
+        n += 6 * 4 + (uint32_t)strlen(ln->segs[si].text) + 1;
+    }
+    return n;
+}
+
+static void br_pack_u32(uint8_t **p, uint32_t v) {
+    memcpy(*p, &v, 4);
+    *p += 4;
+}
+
+static void br_pack_str(uint8_t **p, const char *s) {
+    size_t n = strlen(s) + 1;
+    memcpy(*p, s, n);
+    *p += (uint32_t)n;
+}
+
+static int sess_browser_io(compat_gui_browser *a) {
+    switch (a->op) {
+    case COMPAT_GUI_BROWSER_GET_STATE:
+        sess_browser_fill_state(a);
+        break;
+    case COMPAT_GUI_BROWSER_GET_LINES: {
+        uint8_t *dst = (uint8_t *)(uintptr_t)a->buf;
+        uint32_t cap = a->cap;
+        uint32_t pos = 0;
+        uint32_t done = 0;
+        int start = a->index;
+        if (start < 0) {
+            start = 0;
+        }
+        for (int li = start; li < br_line_count; li++) {
+            const br_line *ln = &br_lines[li];
+            uint32_t need = br_line_pack_size(ln);
+            if (pos + need > cap) {
+                break;
+            }
+            uint8_t *p = dst + pos;
+            br_pack_u32(&p, (uint32_t)ln->h_px);
+            br_pack_u32(&p, (uint32_t)ln->xoff);
+            br_pack_u32(&p, (uint32_t)ln->heading);
+            br_pack_u32(&p, ln->color);
+            br_pack_u32(&p, (uint32_t)ln->ncols);
+            for (int ci = 0; ci < 7; ci++) {
+                br_pack_u32(&p, (uint32_t)ln->colx[ci]);
+            }
+            br_pack_u32(&p, (uint32_t)ln->nsegs);
+            br_pack_str(&p, ln->text);
+            for (int si = 0; si < ln->nsegs; si++) {
+                const br_seg *s = &ln->segs[si];
+                br_pack_u32(&p, s->color);
+                br_pack_u32(&p, (uint32_t)s->link);
+                br_pack_u32(&p, (uint32_t)s->img);
+                br_pack_u32(&p, (uint32_t)s->ctrl);
+                br_pack_u32(&p, (uint32_t)s->x);
+                br_pack_u32(&p, (uint32_t)s->w);
+                br_pack_str(&p, s->text);
+            }
+            pos += need;
+            done++;
+        }
+        a->len = pos;
+        a->count = done;
+        break;
+    }
+    case COMPAT_GUI_BROWSER_KEY: {
+        a->exit_req = 0;
+        int c = (int)a->code;
+        if (c == 0x1B) {
+            /* Esc の作法は内蔵版の全体 Esc 処理と同じ:
+             * パネル → 検索の順に閉じ、どちらでも
+             * なければゲスト終了 (= ターミナルへ)。 */
+            if (br_panel) {
+                br_panel = 0;
+                desktop_redraw();
+            } else if (br_find_mode) {
+                br_find_mode = 0;
+                desktop_refresh_console();
+            } else {
+                a->exit_req = 1;
+            }
+        } else if (!browser_pre_key(c)) {
+            browser_key_dispatch(c);
+        }
+        break;
+    }
+    case COMPAT_GUI_BROWSER_CLICK_TAB:
+        br_tabs_ensure();
+        if (a->index < 0) {
+            br_tab_new();
+        } else if (a->index < br_tab_count) {
+            if (a->sub == 1) {
+                br_tab_close(a->index);
+            } else {
+                br_tab_switch(a->index);
+            }
+        }
+        break;
+    case COMPAT_GUI_BROWSER_CLICK_TOOL:
+        br_tabs_ensure();
+        switch (a->index) {
+        case 0:
+            br_hist_go(-1);
+            break;
+        case 1:
+            br_hist_go(1);
+            break;
+        case 2:
+            if (br_is_download_url(browser_url)) {
+                br_download(browser_url);
+            } else if (browser_url_len > 0) {
+                browser_load();
+                desktop_redraw();
+            }
+            break;
+        case 3:
+            br_bmk_toggle();
+            break;
+        case 4:
+            br_panel_open(1);
+            break;
+        case 5:
+            br_panel_open(2);
+            break;
+        case 6:
+            br_clear_open();
+            break;
+        default:
+            break;
+        }
+        break;
+    case COMPAT_GUI_BROWSER_CLICK_PANEL:
+        if (a->sub == 1) {
+            br_panel = 0;
+            desktop_redraw();
+        } else if (br_panel) {
+            br_panel_sel = a->index;
+            br_panel_activate();
+        }
+        break;
+    case COMPAT_GUI_BROWSER_CLICK_CONTENT:
+        if (browser_state == 1) {
+            br_content_click(a->x + (int)win_x(),
+                             a->y + (int)win_y() + TITLE_H);
+        }
+        break;
+    case COMPAT_GUI_BROWSER_DRAW_IMAGE:
+        a->drawn = 0;
+        if (a->index >= 0 && a->index < BR_MAX_IMAGES &&
+            br_imgs[a->index].pixels != NULL) {
+            fb_draw_image_rgb24(
+                (uint64_t)a->x, (uint64_t)a->y,
+                (uint64_t)br_img_disp_w[a->index],
+                (uint64_t)br_img_disp_h[a->index],
+                br_imgs[a->index].pixels, br_imgs[a->index].width,
+                br_imgs[a->index].height, br_imgs[a->index].stride,
+                br_imgs[a->index].top_down);
+            a->drawn = 1;
+        }
+        break;
+    case COMPAT_GUI_BROWSER_GET_PANEL_ROW: {
+        a->row_title[0] = '\0';
+        a->row_url[0] = '\0';
+        const char *t = br_panel_title(a->index);
+        const char *u = br_panel_url(a->index);
+        if (t != NULL) {
+            inst_copy(a->row_title, sizeof(a->row_title), t);
+        }
+        if (u != NULL) {
+            inst_copy(a->row_url, sizeof(a->row_url), u);
+        }
+        break;
+    }
+    case COMPAT_GUI_BROWSER_GET_CTRL:
+        a->ctrl_button = 0;
+        a->ctrl_label[0] = '\0';
+        a->ctrl_value[0] = '\0';
+        if (a->index >= 0 && a->index < br_ctrl_count) {
+            const br_ctrl *ct = &br_ctrls[a->index];
+            a->ctrl_button = ct->button ? 1u : 0u;
+            inst_copy(a->ctrl_label, sizeof(a->ctrl_label),
+                      ct->label);
+            inst_copy(a->ctrl_value, sizeof(a->ctrl_value),
+                      ct->value);
+        }
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- 端末の分離 (第 14 バッチ) ----
+ * 端末はデスクトップの既定画面であり、異常時の復帰先
+ * でもある。シェル本体 (コマンド実行・履歴・パイプ・
+ * 環境変数) とコンソールグリッドはすべてシェル側に
+ * 残し、ゲストは入力の受け渡しと表示だけを担う遠隔
+ * 描画型とする。ゲストが落ちたら sess_contain_crash が
+ * 内蔵端末へ戻し、シェル操作はそのまま続く。 */
+
+/* PgUp/PgDn のスクロールバック調整。内蔵版のキー処理
+ * 末尾と、ゲストの KEY フックで共有する。1 = 処理した。 */
+static int term_scroll_key(int c) {
+    if (c != DESK_KEY_PGUP && c != DESK_KEY_PGDN) {
+        return 0;
+    }
+    int avail = console_hist_count < CONSOLE_HIST_LINES
+                    ? console_hist_count
+                    : CONSOLE_HIST_LINES;
+    int before = console_view_offset;
+    if (c == DESK_KEY_PGUP) {
+        console_view_offset += console_rows - 2;
+        if (console_view_offset > avail) {
+            console_view_offset = avail;
+        }
+        serial_write("terminal: scrollback ");
+        serial_write_num(console_view_offset);
+        serial_write_line("");
+    } else {
+        console_view_offset -= console_rows - 2;
+        if (console_view_offset < 0) {
+            console_view_offset = 0;
+        }
+    }
+    if (console_view_offset != before) {
+        console_gen++;
+    }
+    return 1;
+}
+
+/* ゲストの KEY フックが書き戻した消費判定。 */
+static int sess_term_consumed;
+
+static int sess_terminal_io(compat_gui_terminal *a) {
+    switch (a->op) {
+    case COMPAT_GUI_TERMINAL_GET_VIEW:
+        a->cols = console_cols;
+        a->rows = console_rows;
+        a->cursor_col = console_col;
+        a->cursor_row = console_row;
+        a->view_offset = console_view_offset;
+        a->hist_count = console_hist_count;
+        a->gen = console_gen;
+        a->text_scale = text_scale_now();
+        break;
+    case COMPAT_GUI_TERMINAL_KEY: {
+        int c = (int)a->code;
+        if (term_scroll_key(c)) {
+            a->consumed = 1;
+        } else if (c >= 0x80) {
+            /* 内蔵版と同じく特殊キーは飲み込む。 */
+            a->consumed = 1;
+        } else {
+            a->consumed = 0;
+        }
+        sess_term_consumed = (int)a->consumed;
+        break;
+    }
+    case COMPAT_GUI_TERMINAL_DRAW_VIEW:
+        /* 描画先はセッションのサーフェス (内容相対)。
+         * 内容原点は内蔵版の余白 (8, 8) と同じ。 */
+        console_draw_at(8, 8);
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- インストーラの分離 (第 15 バッチ、最終) ----
+ * インストーラはライブ環境のデスクトップで開く通常の
+ * アプリ (DESK_INSTALLER) であり、専用の起動環境は
+ * 無いため、セッション基盤はそのまま使える。設定と
+ * 同じ「遠隔描画」型: ステップ・ディスク情報・対象/
+ * 構成の判定と、ディスクへのすべての副作用 (初期化・
+ * ファイルコピー・検証) はシェル側に残し、ゲストは
+ * 表示と、クリックをキーへ変換して渡すことだけを担う。
+ * セッション開始に失敗すれば内蔵インストーラのまま
+ * になる (switch_mode の通常のフォールバック)。ゲスト
+ * が落ちたら sess_contain_crash が端末へ戻し、インストーラ
+ * は内蔵版で開き直せる。秘密はこの画面には無い (初回
+ * アカウント作成はログイン画面側の仕事で、インストーラ
+ * には PIN 等の入力がそもそも無い)。 */
+
+/* 確認ステップの 'y' を受けたターンが終わった後に、
+ * シェル側でインストールを実行する予約。実行は同期
+ * 処理で進捗の再描画 (desktop_redraw) を伴うため、
+ * ゲストのターンの中では行わない (第 14 バッチの
+ * 教訓: ターンの中断・再入は避ける)。 */
+static int sess_installer_run_pending;
+
+static int sess_installer_io(compat_gui_installer *a) {
+    switch (a->op) {
+    case COMPAT_GUI_INSTALLER_GET_VIEW:
+        a->step = (int)inst_step;
+        a->has_disk = inst_has_disk;
+        a->kind = (int)inst_kind;
+        a->target = inst_target;
+        a->profile = inst_profile;
+        inst_copy(a->model, sizeof(a->model), inst_model);
+        a->sectors = inst_sectors;
+        a->part_count = inst_part_count;
+        inst_copy(a->profile_name, sizeof(a->profile_name),
+                  install_profile_name(inst_profile == 1));
+        for (int i = 0; i < INSTALL_PARTITION_COUNT; i++) {
+            a->part_type[i] = inst_parts[i].type;
+            a->part_bootable[i] = inst_parts[i].bootable;
+            a->part_start[i] = inst_parts[i].start_lba;
+            a->part_sectors[i] = inst_parts[i].sectors;
+        }
+        a->total_files = vfs_file_count();
+        a->minimal_files = inst_minimal_count();
+        a->progress = inst_progress;
+        a->verified = inst_verified;
+        inst_copy(a->phase, sizeof(a->phase), inst_phase);
+        inst_copy(a->error, sizeof(a->error), inst_error);
+        break;
+    case COMPAT_GUI_INSTALLER_KEY: {
+        int c = (int)a->code;
+        a->exit_req = 0;
+        if (inst_step == INSTALL_STEP_CONFIRM &&
+            (c == 'y' || c == 'Y')) {
+            /* インストールの実行はターン終了後に予約する
+             * (上のコメント参照)。 */
+            sess_installer_run_pending = 1;
+        } else if (installer_key_dispatch(c) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    }
+    default:
+        return -1;
+    }
+    return 0;
+}
+
 static void sess_contain_crash(desktop_mode m) {
+    /* 予約済みのインストール実行が別のアプリのターンへ
+     * 漏れないよう、封じ込めの時点で破棄する。 */
+    sess_installer_run_pending = 0;
     serial_write("[appisol] isolated app '");
     serial_write(mode_name(m));
     serial_write_line("' crashed; closed it, desktop alive");
@@ -27162,8 +29463,45 @@ static int sess_deliver(desktop_mode m, const compat_gui_event *ev) {
         return 0;
     }
     if (rc == GUISESS_EXITED) {
+        if (m == DESK_FILES && sess_files_run_pending) {
+            /* ファイル管理のゲストが互換アプリの実行を
+             * 予約して終わった。内蔵版の files_activate_row
+             * と同じ手順で、セッションの外で実行する。 */
+            sess_files_run_pending = 0;
+            int code = -1;
+            if (compat_run_file(sess_files_run_name, NULL, 0,
+                                &code) == 0) {
+                serial_write("compat: ");
+                serial_write(sess_files_run_name);
+                serial_write(" exited with code ");
+                serial_write_num(code);
+                serial_write_line(".");
+            }
+        }
         switch_mode(DESK_TERMINAL);
         return 0;
+    }
+    if (sess_store_close_pending) {
+        /* ストアが表示中アプリ自身 (ストア) を取り外した。
+         * 内蔵版と同じくターミナルへ戻る (画面切り替えは
+         * ターンの外でここが行う)。 */
+        sess_store_close_pending = 0;
+        switch_mode(DESK_TERMINAL);
+        return 0;
+    }
+    if (m == DESK_INSTALLER && sess_installer_run_pending) {
+        /* 確認ステップで 'y' を受けた。インストールの
+         * 実行は同期処理で、進捗の再描画は内蔵版の描画
+         * (draw_window が INSTALLING の間は内蔵版を描く)
+         * で行われる。終わったらゲストへ再描画を届けて
+         * 完了/失敗の画面を描かせる。 */
+        sess_installer_run_pending = 0;
+        installer_run_install();
+        /* ゲストへ再描画を届けて完了/失敗の画面を
+         * 描かせる (sess_redraw_event は前方宣言済み)。 */
+        (void)sess_redraw_event(DESK_INSTALLER);
+        desktop_redraw();
+        return 1;
     }
     return rc == GUISESS_YIELDED;
 }
@@ -27206,6 +29544,81 @@ static int sess_ensure(desktop_mode m) {
     return sess_deliver(m, &ev) ? 2 : 0;
 }
 
+/* 端末のキーを分離ゲストへ届け、消費判定を返す。
+ * -1 = セッション無し (呼び出し側は内蔵経路を使う)。
+ * ゲストが途中で落ちた場合は消費扱いにする (封じ込め
+ * 側で内蔵端末へ戻っており、次のキーから内蔵経路)。 */
+static int sess_term_key(int c) {
+    if (!guisess_alive((int)DESK_TERMINAL)) {
+        return -1;
+    }
+    sess_term_consumed = -1;
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_KEY;
+    ev.code = (uint32_t)c;
+    if (!sess_deliver(DESK_TERMINAL, &ev)) {
+        return 1;
+    }
+    if (sess_term_consumed < 0) {
+        return 1;
+    }
+    return sess_term_consumed;
+}
+
+/* 端末ゲストへ届けた世代。コンソール世代とずれていたら
+ * 再描画イベントを 1 回送る (出力のたびに draw_window
+ * から呼ばれる)。 */
+static uint32_t sess_term_gen;
+
+static void sess_term_sync(void) {
+    if (!guisess_alive((int)DESK_TERMINAL)) {
+        return;
+    }
+    if (sess_term_gen == console_gen) {
+        return;
+    }
+    /* 互換アプリの実行中 (その出力コールバックから
+     * draw_window が呼ばれる) にゲストのターンを割り
+     * 込ませると、実行側の文脈 (CR3・有効フラグ・保存
+     * フレーム) を壊す。世代のずれは残るので、実行が
+     * 終わった後の通常の描画で再描画が届く。 */
+    if (compat_guest_active) {
+        return;
+    }
+    sess_term_gen = console_gen;
+    (void)sess_redraw_event(DESK_TERMINAL);
+}
+
+/* テスト用: 端末ゲストへ異常終了イベントを届ける
+ * (appisolation-test が内蔵端末への復帰を検証する)。 */
+void desktop_terminal_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TERMINAL)) {
+        serial_write_line(
+            "appisol: no terminal session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TERMINAL, &ev);
+}
+
+/* テスト用: インストーラゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、内蔵版で
+ * 開き直せることを検証する)。 */
+void desktop_installer_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_INSTALLER)) {
+        serial_write_line(
+            "appisol: no installer session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_INSTALLER, &ev);
+}
+
 /* キーを分離アプリへ。1 = セッションが処理した (生存の
  * 有無によらずキーは消費)、0 = セッション無し。 */
 static int sess_key(desktop_mode m, int c) {
@@ -27243,8 +29656,9 @@ static int sess_click(desktop_mode m, int x, int y) {
     return 1;
 }
 
-/* マウス移動 (ドラッグ描画とホバー用) を分離アプリへ。 */
-static void sess_move(desktop_mode m, int buttons) {
+/* マウス移動 (ドラッグ描画とホバー用) を分離アプリへ。
+ * x, y は内容相対座標。 */
+static void sess_move_at(desktop_mode m, int x, int y, int buttons) {
     if (!sess_isolated(m) || !guisess_alive((int)m)) {
         return;
     }
@@ -27252,11 +29666,16 @@ static void sess_move(desktop_mode m, int buttons) {
     memset(&ev, 0, sizeof(ev));
     ev.type = GUI_EV_MOVE;
     ev.code = (uint32_t)buttons;
-    ev.x = mouse_x - (int)win_x();
-    ev.y = mouse_y - ((int)win_y() + TITLE_H);
+    ev.x = x;
+    ev.y = y;
     if (sess_deliver(m, &ev) && desk_mode == m) {
         desktop_redraw();
     }
+}
+
+static void sess_move(desktop_mode m, int buttons) {
+    sess_move_at(m, mouse_x - (int)win_x(),
+                 mouse_y - ((int)win_y() + TITLE_H), buttons);
 }
 
 /* 描画: サーフェスをクライアント領域へ合成する。
@@ -27403,7 +29822,8 @@ void desktop_tick(void) {
      * Checked every 1024 idle-loop iterations (far more often
      * than once a second, so the second change is never missed). */
     if ((tick_counter & 0x3FF) == 0 && desk_mode == DESK_SHOOTER &&
-        shooter_game_state.phase == 1) {
+        shooter_game_state.phase == 1 &&
+        !guisess_alive((int)DESK_SHOOTER)) {
         prism_rtc_time st;
         if (rtc_read(&st) == 0 && st.second != shooter_last_ai_second) {
             shooter_last_ai_second = st.second;
@@ -27662,9 +30082,16 @@ void desktop_init(void) {
             sess_theme_fill, sess_alarm_io, sess_timer_watch_io,
             sess_draw_image_io, sess_wallpaper_io, sess_audio_io,
             sess_notif_io, sess_recorder_io, sess_camera_io,
-            sess_video_io};
+            sess_video_io, sess_files_io, sess_ime_io,
+            sess_textclip_io, sess_store_io, sess_mail_io,
+            sess_settings_io, sess_browser_io, sess_terminal_io,
+            sess_installer_io};
         guisess_register_hooks(&hooks);
     }
+    /* 端末は起動直後の到達点で、switch_mode を経由しない
+     * ため、ここでセッションを用意する。開始できなければ
+     * 内蔵端末のまま (sess_ensure が記録する)。 */
+    (void)sess_ensure(DESK_TERMINAL);
     /* Parse the embedded wallpaper image once. */
     wallpaper_ok =
         wallpaper_parse(prism_wallpaper_data,
@@ -27798,6 +30225,7 @@ void desktop_console_putc(int c) {
     }
     /* 新しい出力が来たら表示は最下部へ戻る。 */
     console_view_offset = 0;
+    console_gen++;
     unsigned char b = (unsigned char)c;
     if (b == '\r') {
         console_pending_len = 0;
@@ -27882,6 +30310,7 @@ void desktop_console_clear(void) {
     }
     console_col = 0;
     console_row = 0;
+    console_gen++;
     desktop_redraw();
 }
 
@@ -27976,6 +30405,160 @@ static int dock_button_at(int x, int y) {
  * (決定/切り替え)。見た目ページは項目キーそのものを
  * 実行する。他アプリと同じく、実際の処理はキー処理に
  * 集約されているので、ここは行→キーの対応だけを持つ。 */
+/* クリックで生じるキー相当操作。内蔵版は
+ * desktop_handle_key (取り込み中の判定を含む全体) を
+ * 通し、分離版はフックからキー処理本体を直接呼ぶ
+ * (セッションへ戻すと二重配送になるため)。 */
+static void settings_click_key(int c, int guest) {
+    if (guest) {
+        if (bind_capture) {
+            bind_capture_key(c);
+        } else {
+            settings_key_dispatch(c);
+        }
+    } else {
+        desktop_handle_key(c);
+    }
+}
+
+/* カードクリックの変換 (ページ別の選択/実行)。内蔵版は
+ * シェルのヒット表から、分離版はゲストのヒット表から
+ * id/sub を得てここへ来る。状態変更とキー相当操作の
+ * 実体はすべてシェル側にある。選択だけの変更では内蔵版
+ * のみ再描画する (分離版は操作の後にゲストが描き直す)。 */
+static void settings_click_card(int id, int sub, int guest) {
+    if (settings_page == 0) {
+        /* 見た目ページ: 項目キーそのものを実行する。 */
+        if (id == 100) {
+            if (sub >= 0 && sub < PRISM_ACCENT_COUNT) {
+                settings_click_key('1' + sub, guest);
+            }
+            return;
+        }
+        static const char keys[19] = {
+            'k', 't', 'm', 'w', 'p', 'z', 'h', 'g',
+            'j', 'x', 'b', 'o', 'n', 'r', 'e', 'i', 'u', 'c', 'a'
+        };
+        if (id >= 0 && id < 19) {
+            settings_click_key(keys[id], guest);
+        }
+        return;
+    }
+    if (settings_page == 1) {
+        if (id == PRISM_BIND_COUNT) {
+            settings_click_key('0', guest);
+            return;
+        }
+        if (id >= 0 && id < PRISM_BIND_COUNT) {
+            if (id == bind_selected) {
+                settings_click_key('\n', guest);
+            } else {
+                bind_selected = id;
+                if (!guest) {
+                    desktop_redraw();
+                }
+            }
+        }
+        return;
+    }
+    if (settings_page == 2) {
+        if (acct_mode != ACCT_MODE_LIST) {
+            return;
+        }
+        if (id >= 0 && id < acct_user_count + 2) {
+            if (id == acct_selected) {
+                settings_click_key('\n', guest);
+            } else {
+                acct_selected = id;
+                if (!guest) {
+                    desktop_redraw();
+                }
+            }
+        }
+        return;
+    }
+    if (settings_page == 3) {
+        if (id >= 0 && id < 6 + SEC_APP_COUNT) {
+            if (id == sec_selected) {
+                settings_click_key('\n', guest);
+            } else {
+                sec_selected = id;
+                if (!guest) {
+                    desktop_redraw();
+                }
+            }
+        }
+        return;
+    }
+    if (settings_page == 4) {
+        if (id >= 0 && id <= 4) {
+            if (id == upd_selected) {
+                settings_click_key('\n', guest);
+            } else {
+                upd_selected = id;
+                if (!guest) {
+                    desktop_redraw();
+                }
+            }
+        }
+        return;
+    }
+    if (settings_page == 5) {
+        if (id >= 0 && id <= 2) {
+            if (id == clk_row) {
+                settings_click_key('\n', guest);
+            } else {
+                clk_row = id;
+                if (!guest) {
+                    desktop_redraw();
+                }
+            }
+        }
+        return;
+    }
+    if (settings_page == 6) {
+        if (id < 0) {
+            return;
+        }
+        if (sub == 1) {
+            /* 保存済みカードの削除ゾーン。 */
+            wifi_ui_forget_idx(id - net_saved_base());
+            return;
+        }
+        if (id == 8) {
+            /* Wi-Fi トグルはクリックで即切り替え。 */
+            net_row = 8;
+            wifi_ui_toggle();
+            return;
+        }
+        if (id == net_row) {
+            settings_click_key('\n', guest);
+        } else {
+            net_row = id;
+            if (!guest) {
+                desktop_redraw();
+            }
+        }
+        return;
+    }
+    if (settings_page == 7) {
+        if (adm_form) {
+            return;
+        }
+        if (id >= 0) {
+            if (id == adm_selected) {
+                settings_click_key('\n', guest);
+            } else {
+                adm_selected = id;
+                if (!guest) {
+                    desktop_redraw();
+                }
+            }
+        }
+        return;
+    }
+}
+
 static void settings_mouse_click(int x, int y) {
     if (pin_dialog_open) {
         /* ダイアログのボタン (B9)。 */
@@ -28011,118 +30594,6 @@ static void settings_mouse_click(int x, int y) {
         }
         return;
     }
-    int row = (int)((y - (int)text_y()) / CELL_H);
-    if (settings_page == 0) {
-        /* カードのヒット表からキー操作へ変換する。 */
-        int sub = -1;
-        int id = set_hit_at(x, y, &sub);
-        if (id == 100) {
-            if (sub >= 0 && sub < PRISM_ACCENT_COUNT) {
-                desktop_handle_key('1' + sub);
-            }
-            return;
-        }
-        static const char keys[19] = {
-            'k', 't', 'm', 'w', 'p', 'z', 'h', 'g',
-            'j', 'x', 'b', 'o', 'n', 'r', 'e', 'i', 'u', 'c', 'a'
-        };
-        if (id >= 0 && id < 19) {
-            desktop_handle_key(keys[id]);
-        }
-        return;
-    }
-    if (settings_page == 1) {
-        int id = set_hit_at(x, y, NULL);
-        if (id == PRISM_BIND_COUNT) {
-            desktop_handle_key('0');
-            return;
-        }
-        if (id >= 0 && id < PRISM_BIND_COUNT) {
-            if (id == bind_selected) {
-                desktop_handle_key('\n');
-            } else {
-                bind_selected = id;
-                desktop_redraw();
-            }
-        }
-        return;
-    }
-    if (settings_page == 2) {
-        if (acct_mode != ACCT_MODE_LIST) {
-            return;
-        }
-        int id = set_hit_at(x, y, NULL);
-        if (id >= 0 && id < acct_user_count + 2) {
-            if (id == acct_selected) {
-                desktop_handle_key('\n');
-            } else {
-                acct_selected = id;
-                desktop_redraw();
-            }
-        }
-        return;
-    }
-    if (settings_page == 3) {
-        int id = set_hit_at(x, y, NULL);
-        if (id >= 0 && id < 6 + SEC_APP_COUNT) {
-            if (id == sec_selected) {
-                desktop_handle_key('\n');
-            } else {
-                sec_selected = id;
-                desktop_redraw();
-            }
-        }
-        return;
-    }
-    if (settings_page == 4) {
-        int id = set_hit_at(x, y, NULL);
-        if (id >= 0 && id <= 4) {
-            if (id == upd_selected) {
-                desktop_handle_key('\n');
-            } else {
-                upd_selected = id;
-                desktop_redraw();
-            }
-        }
-        return;
-    }
-    if (settings_page == 5) {
-        int id = set_hit_at(x, y, NULL);
-        if (id >= 0 && id <= 2) {
-            if (id == clk_row) {
-                desktop_handle_key('\n');
-            } else {
-                clk_row = id;
-                desktop_redraw();
-            }
-        }
-        return;
-    }
-    if (settings_page == 6) {
-        int sub = -1;
-        int id = set_hit_at(x, y, &sub);
-        if (id < 0) {
-            return;
-        }
-        if (sub == 1) {
-            /* 保存済みカードの削除ゾーン。 */
-            wifi_ui_forget_idx(id - net_saved_base());
-            return;
-        }
-        if (id == 8) {
-            /* Wi-Fi トグルはクリックで即切り替え。 */
-            net_row = 8;
-            wifi_ui_toggle();
-            return;
-        }
-        if (id == net_row) {
-            desktop_handle_key('\n');
-        } else {
-            net_row = id;
-            desktop_redraw();
-        }
-        return;
-    }
     if (settings_page == 7) {
         if (adm_form) {
             return;
@@ -28138,17 +30609,12 @@ static void settings_mouse_click(int x, int y) {
         }
         /* 本文のカード: クリックで選択、選択中の再クリックで
          * 実行 (他ページと同じ流儀)。 */
-        int aid = adm_hit_at(x, y);
-        if (aid >= 0) {
-            if (aid == adm_selected) {
-                desktop_handle_key('\n');
-            } else {
-                adm_selected = aid;
-                desktop_redraw();
-            }
-        }
+        settings_click_card(adm_hit_at(x, y), 0, 0);
         return;
     }
+    int sub = -1;
+    int id = set_hit_at(x, y, &sub);
+    settings_click_card(id, sub, 0);
 }
 
 static int desktop_handle_key_inner(int c);
@@ -28412,6 +30878,9 @@ static void desktop_mouse_click(int x, int y) {
         }
     }
     if (desk_mode == DESK_SETTINGS) {
+        if (sess_click(DESK_SETTINGS, x, y)) {
+            return;
+        }
         settings_mouse_click(x, y);
         return;
     }
@@ -28447,6 +30916,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_BROWSER) {
+        if (sess_click(DESK_BROWSER, x, y)) {
+            return;
+        }
         br_tabs_ensure();
         /* タブバーのクリック: 本体=切替、右端=閉じる、+=新規。 */
         int64_t taby = (int64_t)text_y();
@@ -28521,39 +30993,10 @@ static void desktop_mouse_click(int x, int y) {
         }
     }
     if (desk_mode == DESK_BROWSER && browser_state == 1) {
-        /* Clicking a link segment follows it; clicking a
-         * form control focuses or submits it. */
-        int64_t row_y = (int64_t)BR_CONTENT_TOP(text_y());
-        if (y >= row_y) {
-            int yy = (int)row_y;
-            for (int li = browser_scroll; li < br_line_count;
-                 li++) {
-                br_line *ln = &br_lines[li];
-                if (y < yy + ln->h_px) {
-                    int lx = x - (int)text_x() - ln->xoff;
-                    int done = 0;
-                    for (int si = 0; si < ln->nsegs; si++) {
-                        br_seg *s = &ln->segs[si];
-                        if (lx >= s->x && lx < s->x + s->w) {
-                            if (s->ctrl >= 0) {
-                                br_ctrl_click(s->ctrl);
-                                done = 1;
-                            } else if (s->link >= 0) {
-                                br_navigate(br_links[s->link]);
-                                done = 1;
-                            }
-                            break;
-                        }
-                    }
-                    if (!done && br_ctrl_focus >= 0) {
-                        br_ctrl_focus = -1;
-                        desktop_redraw();
-                    }
-                    break;
-                }
-                yy += ln->h_px;
-            }
-        }
+        br_content_click(x, y);
+        return;
+    }
+    if (desk_mode == DESK_FILES && sess_click(DESK_FILES, x, y)) {
         return;
     }
     if (desk_mode == DESK_FILES && files_viewing < 0) {
@@ -28670,6 +31113,9 @@ static void desktop_mouse_click(int x, int y) {
             desktop_refresh_console();
         }
     }
+    if (desk_mode == DESK_STORE && sess_click(DESK_STORE, x, y)) {
+        return;
+    }
     if (desk_mode == DESK_STORE && !store_srv_mode &&
         !store_apps_view) {
         /* ストアのボタンとタイル (C20)。 */
@@ -28712,6 +31158,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_EDITOR && editor_stage == 0) {
+        if (sess_click(DESK_EDITOR, x, y)) {
+            return;
+        }
         /* 保存ボタン (C18)。 */
         if (y >= (int)text_y() && y < (int)text_y() + (int)CELL_H &&
             x >= editor_btn_x && x < editor_btn_x + editor_btn_w) {
@@ -28997,6 +31446,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_NOTES) {
+        if (sess_click(DESK_NOTES, x, y)) {
+            return;
+        }
         /* ツールバーのクリック (C5+B4): 保存は直接、
          * 他はキーコード (Ctrl+Z/Y/F/H) と同じ経路。 */
         int64_t by = (int64_t)text_y() + CELL_H + 2;
@@ -29097,6 +31549,9 @@ static void desktop_mouse_click(int x, int y) {
         return;
     }
     if (desk_mode == DESK_DOCS) {
+        if (sess_click(DESK_DOCS, x, y)) {
+            return;
+        }
         /* ツールバーのクリック (C15)。 */
         int64_t by = (int64_t)text_y() + CELL_H + 2;
         if (y >= by && y < by + (int)CELL_H) {
@@ -29124,6 +31579,11 @@ static void desktop_mouse_click(int x, int y) {
         }
         return;
     }
+    if (desk_mode == DESK_MAIL && sess_click(DESK_MAIL, x, y)) {
+        /* 分離版: クリックはゲストが扱う (ツールバー、
+         * フォルダ/一覧ペイン、設定フォーム)。 */
+        return;
+    }
     if (desk_mode == DESK_MAIL && mail_setup_mode) {
         /* 設定フォームのクリック (C14)。 */
         if (y >= mail_save_btn_y &&
@@ -29145,6 +31605,14 @@ static void desktop_mouse_click(int x, int y) {
             }
             return;
         }
+        return;
+    }
+    if (desk_mode == DESK_INSTALLER &&
+        sess_click(DESK_INSTALLER, x, y)) {
+        /* 分離版: クリックはゲストが自分の記録した
+         * 形状で分類し、キーへ変換して渡す (内蔵版の
+         * 下の処理と判定順序は同じ)。セッションが
+         * 無ければ下の内蔵処理に落ちる。 */
         return;
     }
     if (desk_mode == DESK_INSTALLER &&
@@ -29381,7 +31849,7 @@ static void drag_drop_at(int x, int y) {
         }
     }
     if (desk_mode == DESK_FILES && files_viewing < 0 &&
-        !files_grid) {
+        !files_grid && !guisess_alive((int)DESK_FILES)) {
         files_build_rows();
         int64_t row_y = (int64_t)text_y() + 2 * CELL_H;
         int row = files_top + (int)((y - row_y) / FILES_ROW_H);
@@ -29609,11 +32077,40 @@ static void desktop_mouse_poll_inner(void) {
         if (steps < -32) {
             steps = -32;
         }
+        int left_pressed = (buttons & 1) && !(mouse_prev_buttons & 1);
+        mouse_prev_buttons = buttons;
+        if (sess_isolated(DESK_SHOOTER) &&
+            guisess_alive((int)DESK_SHOOTER)) {
+            /* 分離版: 相対移動を仮想の照準位置に積み、MOVE
+             * イベントでゲストへ届ける (ゲストが前回位置との
+             * 差から回転量を出す)。クリックは内容座標に直して
+             * ゲストへ届ける。 */
+            static int shooter_aim_x = -1;
+            if (shooter_aim_x < 0) {
+                shooter_aim_x = (int)win_w() / 2;
+            }
+            shooter_aim_x += steps;
+            if (shooter_aim_x < 0) {
+                shooter_aim_x = 0;
+            }
+            if (shooter_aim_x >= (int)win_w()) {
+                shooter_aim_x = (int)win_w() - 1;
+            }
+            if (steps != 0) {
+                sess_move_at(DESK_SHOOTER, shooter_aim_x,
+                             (int)(win_h() - TITLE_H) / 2, buttons);
+            }
+            if (left_pressed) {
+                sess_click(DESK_SHOOTER,
+                           (int)win_x() + shooter_aim_x,
+                           (int)win_y() + TITLE_H +
+                               (int)(win_h() - TITLE_H) / 2);
+            }
+            return;
+        }
         if (steps != 0 && shooter_game_state.phase == 1) {
             shooter_turn(&shooter_game_state, steps);
         }
-        int left_pressed = (buttons & 1) && !(mouse_prev_buttons & 1);
-        mouse_prev_buttons = buttons;
         if (left_pressed) {
             shooter_fire();
         }
@@ -29646,10 +32143,13 @@ static void desktop_mouse_poll_inner(void) {
             win_drag = -1;
         }
     }
-    /* ドラッグ&ドロップの開始・追跡・落下 (項目18)。 */
+    /* ドラッグ&ドロップの開始・追跡・落下 (項目18)。
+     * 分離版のファイル管理では内蔵状態と結び付くため
+     * 開始しない (セッションが生きている間は無効)。 */
     if (left_pressed && desk_mode == DESK_FILES &&
         files_viewing < 0 && !files_grid && !menu_active &&
-        !launcher_active && !widgets_open) {
+        !launcher_active && !widgets_open &&
+        !guisess_alive((int)DESK_FILES)) {
         files_build_rows();
         int64_t row_y = (int64_t)text_y() + 2 * CELL_H;
         int row = files_top +
@@ -29730,7 +32230,10 @@ static void desktop_mouse_poll_inner(void) {
                 launcher_active = 0;
                 desktop_redraw();
             }
-        } else if (desk_mode == DESK_FILES && files_viewing < 0) {
+        } else if (desk_mode == DESK_FILES && files_viewing < 0 &&
+                   !guisess_alive((int)DESK_FILES)) {
+            /* ファイル用メニューは内蔵状態と結び付くため、
+             * 分離版では通常メニューに落ちる。 */
             files_build_rows();
             int64_t row_y = (int64_t)text_y() + 2 * CELL_H;
             int row;
@@ -30148,6 +32651,727 @@ void desktop_appguard_selftest(void) {
         "[appguard] self-test: NO fault occurred (unexpected)");
 }
 
+/* ショートカットのキー取り込み中のキー処理。内蔵版は
+ * desktop_handle_key から、分離版はクリック変換の
+ * フックから呼ぶ (割り当てと保存はシェル側)。取り込みが
+ * 終わったら分離ゲストへ再描画を届ける。 */
+static int bind_capture_key(int c) {
+    if (c == 0x1B) {
+        bind_capture = 0;
+        desktop_redraw();
+        (void)sess_redraw_event(DESK_SETTINGS);
+        return 1;
+    }
+    if (c >= 0x90 && c <= 0x93) {
+        /* 矢印キーは設定画面の移動に使う予約キー。
+         * 名前で保存できない (parse が戻せない) ので
+         * 割り当てには使わない。取り込みは続ける。 */
+        return 1;
+    }
+    if (c >= 0x81) {
+        int a = bind_selected;
+        /* 既に他のアクションが使っているキーなら入れ替える
+         * (重複した割り当てを作らない)。 */
+        for (int i = 0; i < PRISM_BIND_COUNT; i++) {
+            if (i != a && desk_settings.binds[i] == (uint8_t)c) {
+                desk_settings.binds[i] = desk_settings.binds[a];
+            }
+        }
+        desk_settings.binds[a] = (uint8_t)c;
+        bind_capture = 0;
+        settings_autosave();
+        desktop_redraw();
+        (void)sess_redraw_event(DESK_SETTINGS);
+    }
+    return 1;
+}
+
+/* 設定アプリのキー処理本体。内蔵版は
+ * desktop_handle_key から、分離版は GUI_SETTINGS の
+ * KEY 操作フックから呼ぶ (状態も権限判定もすべて
+ * ここ=シェル側にある)。 */
+static int settings_key_dispatch(int c) {
+    /* 管理者 PIN ダイアログが開いている間はキーを占有する。 */
+    if (pin_dialog_open) {
+        return pin_dialog_key(c);
+    }
+    /* アカウントのフォーム表示中はキーを占有する
+     * (Tab は入力欄の移動に使う)。 */
+    if (settings_page == 2 && acct_mode != ACCT_MODE_LIST) {
+        return acct_key(c);
+    }
+    /* 管理ページの FDE フォーム表示中も同様
+     * (Tab は入力欄の移動)。 */
+    if (settings_page == 7 && adm_form) {
+        return adm_key(c);
+    }
+    /* カード列のページスクロール (全ページ共通)。
+     * 選択があるページでは描画側が選択へ寄せる。 */
+    if (c == DESK_KEY_PGUP || c == DESK_KEY_PGDN) {
+        int d = set_view_h > 0 ? set_view_h : 400;
+        set_scroll[settings_page] +=
+            (c == DESK_KEY_PGDN) ? d : -d;
+        if (set_scroll[settings_page] < 0) {
+            set_scroll[settings_page] = 0;
+        }
+        desktop_refresh_console();
+        return 1;
+    }
+    /* Tab でページ切り替え (見た目→ショートカット→
+     * アカウント→セキュリティ→更新→時計→見た目)。 */
+    if (c == '\t') {
+        settings_page = (settings_page + 1) % 8;
+        if (settings_page == 3 || settings_page == 4 ||
+            settings_page == 5 || settings_page == 6) {
+            settings_refresh_shared();
+        }
+        if (settings_page == 4) {
+            upd_refresh_snaps();
+        }
+        if (settings_page == 5) {
+            clk_refresh();
+        }
+        if (settings_page == 6) {
+            net_refresh();
+        }
+        if (settings_page == 7) {
+            adm_refresh();
+        }
+        desktop_redraw();
+        return 1;
+    }
+    if (settings_page == 1) {
+        /* ショートカットページ。 */
+        if (c == DESK_KEY_UP) {
+            if (bind_selected > 0) {
+                bind_selected--;
+            }
+            desktop_refresh_console();
+            return 1;
+        }
+        if (c == DESK_KEY_DOWN) {
+            if (bind_selected + 1 < PRISM_BIND_COUNT) {
+                bind_selected++;
+            }
+            desktop_refresh_console();
+            return 1;
+        }
+        if (c == '\n' || c == '\r') {
+            bind_capture = 1;
+            desktop_redraw();
+            return 1;
+        }
+        if (c == '0') {
+            /* 割り当てを全部既定値に戻す。 */
+            settings_binds_defaults(desk_settings.binds);
+            settings_autosave();
+            desktop_redraw();
+            return 1;
+        }
+        if (c == 's') {
+            if (save_desk_settings() == 0) {
+                settings_saved = 1;
+                desktop_notify(L("Settings saved", "設定を保存しました"));
+            }
+            desktop_refresh_console();
+            return 1;
+        }
+        return 1; /* Other keys on the shortcuts page: consumed. */
+    }
+    if (settings_page == 2) {
+        return acct_key(c);
+    }
+    if (settings_page == 3) {
+        return sec_key(c);
+    }
+    if (settings_page == 4) {
+        return upd_key(c);
+    }
+    if (settings_page == 5) {
+        return clock_key(c);
+    }
+    if (settings_page == 6) {
+        return net_key(c);
+    }
+    if (settings_page == 7) {
+        return adm_key(c);
+    }
+    if (settings_page == 0 &&
+        (c == DESK_KEY_UP || c == DESK_KEY_DOWN)) {
+        /* 見た目ページ: カード列を 1 枚分スクロール。 */
+        int step = set_card_h() + UI_CARD_GAP;
+        set_scroll[0] += (c == DESK_KEY_DOWN) ? step : -step;
+        if (set_scroll[0] < 0) {
+            set_scroll[0] = 0;
+        }
+        desktop_refresh_console();
+        return 1;
+    }
+    if (c >= '1' && c <= '7') {
+        desk_settings.accent_rgb = PRISM_ACCENTS[c - '1'];
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 't') {
+        /* タスクバー位置: 下 → 上 → 左 → 右 → 下。 */
+        if (desk_settings.taskbar_side == 1) {
+            desk_settings.taskbar_side = 2;
+        } else if (desk_settings.taskbar_side == 2) {
+            desk_settings.taskbar_side = 0;
+            desk_settings.taskbar_top = 0;
+        } else if (desk_settings.taskbar_top) {
+            desk_settings.taskbar_side = 1;
+            desk_settings.taskbar_top = 0;
+        } else {
+            desk_settings.taskbar_top = 1;
+        }
+        settings_autosave();
+        serial_write("settings: taskbar ");
+        serial_write_line(desk_settings.taskbar_side == 1
+                              ? "left"
+                              : desk_settings.taskbar_side == 2
+                              ? "right"
+                              : desk_settings.taskbar_top
+                              ? "top"
+                              : "bottom");
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'c') {
+        /* 横タスクバーのアイコン配置: 中央寄せ <-> 左寄せ。 */
+        desk_settings.taskbar_center =
+            !desk_settings.taskbar_center;
+        settings_autosave();
+        serial_write("settings: taskbar icons ");
+        serial_write_line(desk_settings.taskbar_center
+                              ? "center"
+                              : "left");
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'm') {
+        desk_settings.dark_mode = !desk_settings.dark_mode;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'w') {
+        /* 描画 -> 標準画像 -> 自分の画像 (設定済みのとき)
+         * -> 描画、の順に巡回する。 */
+        int cur = desk_settings.wallpaper_image;
+        int next;
+        if (cur == 0) {
+            next = 1;
+        } else if (cur == 1) {
+            next = desk_settings.wallpaper_file[0] != '\0' ? 2 : 0;
+        } else {
+            next = 0;
+        }
+        desk_settings.wallpaper_image = next;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'W') {
+        /* 標準の壁紙画像に戻す。 */
+        desk_settings.wallpaper_image = 1;
+        settings_autosave();
+        serial_write_line("settings: wallpaper reset to standard");
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'k') {
+        desk_settings.dock_show = !desk_settings.dock_show;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'a') {
+        desk_settings.ui_motion = !desk_settings.ui_motion;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'p') {
+        desk_settings.dock_pos = !desk_settings.dock_pos;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'z') {
+        desk_settings.dock_size = !desk_settings.dock_size;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'h') {
+        desk_settings.dock_autohide = !desk_settings.dock_autohide;
+        settings_autosave();
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'g') {
+        desk_settings.language = !desk_settings.language;
+        settings_autosave();
+        desktop_notify(desk_settings.language
+                           ? L("Language: Japanese", "言語: 日本語")
+                           : L("Language: English", "言語: 英語"));
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'x') {
+        desk_settings.high_contrast =
+            !desk_settings.high_contrast;
+        settings_autosave();
+        desktop_notify(desk_settings.high_contrast
+                           ? L("High contrast on",
+                               "ハイコントラスト オン")
+                           : L("High contrast off",
+                               "ハイコントラスト オフ"));
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'b') {
+        desk_settings.text_scale =
+            desk_settings.text_scale >= 3
+                ? 1
+                : desk_settings.text_scale + 1;
+        settings_autosave();
+        console_refit();
+        serial_write("settings: text size ");
+        serial_write_num(desk_settings.text_scale);
+        serial_write_line("");
+        desktop_notify(desk_settings.text_scale >= 3
+                           ? L("Text size: extra large",
+                               "文字サイズ: 特大")
+                           : desk_settings.text_scale >= 2
+                           ? L("Text size: large", "文字サイズ: 大")
+                           : L("Text size: standard",
+                               "文字サイズ: 標準"));
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'o') {
+        desk_settings.osk = !desk_settings.osk;
+        settings_autosave();
+        serial_write_line(desk_settings.osk
+                              ? "settings: on-screen keyboard on"
+                              : "settings: on-screen keyboard off");
+        desktop_notify(desk_settings.osk
+                           ? L("On-screen keyboard on",
+                               "画面キーボード オン")
+                           : L("On-screen keyboard off",
+                               "画面キーボード オフ"));
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'n') {
+        desk_settings.narrator = !desk_settings.narrator;
+        settings_autosave();
+        if (!desk_settings.narrator) {
+            narrator_caption[0] = '\0';
+        }
+        serial_write_line(desk_settings.narrator
+                              ? "settings: narrator on"
+                              : "settings: narrator off");
+        desktop_notify(desk_settings.narrator
+                           ? L("Narrator on", "ナレーター オン")
+                           : L("Narrator off", "ナレーター オフ"));
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'j') {
+        desk_settings.kbd_layout = !desk_settings.kbd_layout;
+        keyboard_set_layout(desk_settings.kbd_layout);
+        settings_autosave();
+        desktop_notify(desk_settings.kbd_layout
+                           ? L("Keyboard: JIS", "キーボード: JIS")
+                           : L("Keyboard: US", "キーボード: US"));
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'r') {
+        /* 解像度をプリセット順に切り替える (シェルの
+         * res と同じ処理。設定に保存して永続化する)。 */
+        static const uint16_t modes[4][2] = {
+            {1280, 800}, {1024, 768}, {800, 600}, {640, 480}};
+        uint32_t cw = fb_width();
+        uint32_t chh = fb_height();
+        int next = 0;
+        for (int i = 0; i < 4; i++) {
+            if (modes[i][0] == cw && modes[i][1] == chh) {
+                next = (i + 1) % 4;
+            }
+        }
+        if (vbe_set_mode(modes[next][0], modes[next][1]) == 0) {
+            mouse_set_bounds(modes[next][0], modes[next][1]);
+            mouse_set_position(modes[next][0] / 2,
+                               modes[next][1] / 2);
+            /* 解像度を永続化する (シェルの res と同じ)。 */
+            desk_settings.res_w = modes[next][0];
+            desk_settings.res_h = modes[next][1];
+            settings_autosave();
+            serial_write("settings: resolution ");
+            serial_write_num(modes[next][0]);
+            serial_write("x");
+            serial_write_num(modes[next][1]);
+            serial_write_line("");
+            desktop_notify(L("Resolution changed",
+                             "解像度を変更しました"));
+        } else {
+            serial_write_line("settings: resolution failed");
+            desktop_notify(L("Resolution change failed",
+                             "解像度を変更できませんでした"));
+        }
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'e') {
+        /* マウス速度をプリセット順に切り替える。 */
+        static const int speeds[5] = {50, 75, 100, 150, 200};
+        int next = 100;
+        for (int i = 0; i < 5; i++) {
+            if (desk_settings.mouse_speed == speeds[i]) {
+                next = speeds[(i + 1) % 5];
+            }
+        }
+        desk_settings.mouse_speed = next;
+        mouse_set_speed(next);
+        settings_autosave();
+        serial_write("settings: mouse speed ");
+        serial_write_num(next);
+        serial_write_line("");
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'i') {
+        desk_settings.key_repeat =
+            (desk_settings.key_repeat + 1) % 3;
+        keyboard_set_repeat(desk_settings.key_repeat);
+        settings_autosave();
+        serial_write("settings: key repeat ");
+        serial_write_num(desk_settings.key_repeat);
+        serial_write_line("");
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 'u') {
+        static const int intervals[5] = {200, 350, 500, 700,
+                                         900};
+        int next = 500;
+        for (int i = 0; i < 5; i++) {
+            if (desk_settings.dblclick_ms == intervals[i]) {
+                next = intervals[(i + 1) % 5];
+            }
+        }
+        desk_settings.dblclick_ms = next;
+        settings_autosave();
+        serial_write("settings: dblclick ");
+        serial_write_num(next);
+        serial_write_line("");
+        desktop_redraw();
+        return 1;
+    }
+    if (c == 's') {
+        if (save_desk_settings() == 0) {
+            settings_saved = 1;
+            desktop_notify(L("Settings saved", "設定を保存しました"));
+        }
+        desktop_refresh_console();
+        return 1;
+    }
+    return 1; /* Other keys in Settings: consumed, not typed. */
+}
+
+/* browser_pre_key の対象コードか。 */
+static int br_pre_code(int c) {
+    return c == PRISM_KEY_CTRL_LETTER_BASE + ('t' - 'a') ||
+           c == PRISM_KEY_CTRL_LETTER_BASE + ('w' - 'a') ||
+           c == DESK_KEY_CTRL_D ||
+           c == PRISM_KEY_CTRL_LETTER_BASE + ('b' - 'a') ||
+           c == PRISM_KEY_CTRL_LETTER_BASE + ('h' - 'a');
+}
+
+/* タブ/ブックマーク系の Ctrl キー (アプリ起動キーより
+ * 優先)。処理したら 1、対象外なら 0。 */
+static int browser_pre_key(int c) {
+    if (c == PRISM_KEY_CTRL_LETTER_BASE + ('t' - 'a')) {
+        br_tab_new();
+        return 1;
+    }
+    if (c == PRISM_KEY_CTRL_LETTER_BASE + ('w' - 'a')) {
+        br_tab_close(br_tab_cur);
+        return 1;
+    }
+    if (c == PRISM_KEY_CTRL_D) { /* ドライバは D を専用コードで返す */
+        br_bmk_toggle();
+        return 1;
+    }
+    if (c == PRISM_KEY_CTRL_LETTER_BASE + ('b' - 'a')) {
+        if (br_panel == 1) {
+            br_panel = 0;
+            desktop_redraw();
+        } else {
+            br_panel_open(1);
+        }
+        return 1;
+    }
+    if (c == PRISM_KEY_CTRL_LETTER_BASE + ('h' - 'a')) {
+        if (br_panel == 2) {
+            br_panel = 0;
+            desktop_redraw();
+        } else {
+            br_panel_open(2);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* ブラウザのキー処理本体 (内蔵版のモード別処理から
+ * 切り出し。分離版フックと共用する)。常に消費する。 */
+static int browser_key_dispatch(int c) {
+    if (br_panel) {
+        if (c == DESK_KEY_UP) {
+            if (br_panel_sel > 0) {
+                br_panel_sel--;
+            }
+        } else if (c == DESK_KEY_DOWN) {
+            if (br_panel_sel + 1 < br_panel_count()) {
+                br_panel_sel++;
+            }
+        } else if (br_panel == 3 && c == ' ' &&
+                   br_panel_sel < 3) {
+            /* 消去パネルでは Space も範囲の切り替え。 */
+            br_panel_activate();
+        } else if (c == '\n' || c == '\r') {
+            br_panel_activate();
+        }
+        desktop_redraw();
+        return 1;
+    }
+    if (br_find_mode) {
+        if (c == '\n' || c == '\r') {
+            br_find_buf[br_find_len] = '\0';
+            br_find_run();
+        } else if (c == '\b' || c == 0x7F) {
+            if (br_find_len > 0) {
+                br_find_len--;
+            }
+        } else if (c >= 32 && c <= 126 &&
+                   br_find_len + 1 < (int)sizeof(br_find_buf)) {
+            br_find_buf[br_find_len++] = (char)c;
+        }
+        desktop_refresh_console();
+        return 1;
+    }
+    if (br_ctrl_focus >= 0 && br_ctrl_focus < br_ctrl_count &&
+        browser_state == 1) {
+        /* フォーム入力欄がキーを受け取る。特殊キーは
+         * ここでは消費せず後段 (スクロール等) に回す。 */
+        br_ctrl *ct = &br_ctrls[br_ctrl_focus];
+        if (c == '\b' || c == 0x7F) {
+            size_t l = strlen(ct->value);
+            if (l > 0) {
+                l--;
+                while (l > 0 &&
+                       (ct->value[l] & 0xC0) == 0x80) {
+                    l--;
+                }
+                ct->value[l] = '\0';
+            }
+            desktop_redraw();
+            return 1;
+        }
+        if (c == '\n' || c == '\r') {
+            br_form_submit(br_ctrl_focus);
+            return 1;
+        }
+        if (c == 0x1B) {
+            br_ctrl_focus = -1;
+            desktop_redraw();
+            return 1;
+        }
+        if (c >= 32 && c <= 126) {
+            size_t l = strlen(ct->value);
+            if (l + 1 < sizeof(ct->value)) {
+                ct->value[l] = (char)c;
+                ct->value[l + 1] = '\0';
+            }
+            desktop_redraw();
+            return 1;
+        }
+    }
+    if (c == 0xB5) { /* Ctrl+F: ページ内検索 */
+        if (browser_state == 1) {
+            br_find_mode = 1;
+            br_find_len = 0;
+            br_find_buf[0] = '\0';
+            br_find_last = browser_scroll - 1;
+            serial_write_line("browser: find opened");
+        }
+        desktop_refresh_console();
+        return 1;
+    }
+    if (c == 0xC2) { /* Ctrl+S: ページを保存 */
+        if (browser_state == 1) {
+            br_save_page();
+        }
+        desktop_redraw();
+        return 1;
+    }
+    if (c == DESK_KEY_ZOOM_IN || c == DESK_KEY_ZOOM_OUT) {
+        if (browser_state == 1) {
+            browser_zoom += (c == DESK_KEY_ZOOM_IN) ? 1 : -1;
+            if (browser_zoom > 3) {
+                browser_zoom = 3;
+            }
+            if (browser_zoom < 1) {
+                browser_zoom = 1;
+            }
+            br_render_current();
+            serial_write("browser: zoom ");
+            serial_write_num(browser_zoom);
+            serial_write_line("");
+        }
+        desktop_redraw();
+        return 1;
+    }
+    if (c == '\t') {
+        /* Tab cycles links and form controls in
+         * document order. */
+        if (browser_state == 1 && br_fseq_count > 0) {
+            br_fseq_pos = (br_fseq_pos + 1) % br_fseq_count;
+            int kind = br_fseq_kind[br_fseq_pos];
+            int idx = br_fseq_idx[br_fseq_pos];
+            if (kind == 0) {
+                br_focus = idx;
+                br_ctrl_focus = -1;
+                serial_write("browser: focus ");
+                serial_write_line(br_links[idx]);
+            } else {
+                br_ctrl_focus = idx;
+                br_focus = -1;
+                serial_write("browser: input focus ");
+                serial_write_line(br_ctrls[idx].name);
+            }
+            int target = -1;
+            for (int li = 0;
+                 li < br_line_count && target < 0; li++) {
+                if (kind == 0 && br_lines[li].link == idx) {
+                    target = li;
+                    break;
+                }
+                for (int si = 0; si < br_lines[li].nsegs;
+                     si++) {
+                    br_seg *s = &br_lines[li].segs[si];
+                    if ((kind == 0 && s->link == idx) ||
+                        (kind == 1 && s->ctrl == idx)) {
+                        target = li;
+                        break;
+                    }
+                }
+            }
+            if (target >= 0 &&
+                (target < browser_scroll ||
+                 target > browser_scroll + 12)) {
+                browser_scroll = target;
+            }
+            desktop_redraw();
+        }
+        return 1;
+    }
+    if (c == '\n' || c == '\r') {
+        if (browser_state == 1 && br_focus >= 0 &&
+            br_focus < br_link_count) {
+            br_navigate(br_links[br_focus]);
+        } else if (browser_url_len > 0) {
+            if (br_is_download_url(browser_url)) {
+                br_download(browser_url);
+            } else {
+                browser_load();
+                desktop_redraw();
+            }
+        }
+        return 1;
+    }
+    if (c == DESK_KEY_UP) {
+        if (browser_scroll > 0) {
+            browser_scroll--;
+        }
+        desktop_refresh_console();
+        return 1;
+    }
+    if (c == DESK_KEY_DOWN) {
+        browser_scroll++;
+        desktop_refresh_console();
+        return 1;
+    }
+    if (c == '\b' || c == 0x7F) {
+        if (browser_url_len > 0) {
+            browser_url_len--;
+            browser_url[browser_url_len] = '\0';
+            browser_state = 0;
+            browser_scroll = 0;
+            br_focus = -1;
+            desktop_redraw();
+        }
+        return 1;
+    }
+    if (c >= 32 && c <= 126) {
+        if (browser_url_len + 1 < (int)sizeof(browser_url)) {
+            browser_url[browser_url_len++] = (char)c;
+            browser_url[browser_url_len] = '\0';
+            browser_state = 0;
+            browser_scroll = 0;
+            br_focus = -1;
+            desktop_redraw();
+        }
+        return 1;
+    }
+    return 1;
+}
+
+/* ブラウザ本文のクリック判定 (内蔵版のマウス処理から
+ * 切り出し。x, y は画面座標。分離版フックと共用)。 */
+static void br_content_click(int x, int y) {
+    /* Clicking a link segment follows it; clicking a
+     * form control focuses or submits it. */
+    int64_t row_y = (int64_t)BR_CONTENT_TOP(text_y());
+    if (y >= row_y) {
+        int yy = (int)row_y;
+        for (int li = browser_scroll; li < br_line_count;
+             li++) {
+            br_line *ln = &br_lines[li];
+            if (y < yy + ln->h_px) {
+                int lx = x - (int)text_x() - ln->xoff;
+                int done = 0;
+                for (int si = 0; si < ln->nsegs; si++) {
+                    br_seg *s = &ln->segs[si];
+                    if (lx >= s->x && lx < s->x + s->w) {
+                        if (s->ctrl >= 0) {
+                            br_ctrl_click(s->ctrl);
+                            done = 1;
+                        } else if (s->link >= 0) {
+                            br_navigate(br_links[s->link]);
+                            done = 1;
+                        }
+                        break;
+                    }
+                }
+                if (!done && br_ctrl_focus >= 0) {
+                    br_ctrl_focus = -1;
+                    desktop_redraw();
+                }
+                break;
+            }
+            yy += ln->h_px;
+        }
+    }
+    return;
+}
+
 static int desktop_handle_key_inner(int c) {
     if (!desk_ok) {
         return 0;
@@ -30166,32 +33390,7 @@ static int desktop_handle_key_inner(int c) {
      * 割り当て判定より先に処理しないと、取り込みたいキーで
      * アプリが起動してしまう。 */
     if (desk_mode == DESK_SETTINGS && bind_capture) {
-        if (c == 0x1B) {
-            bind_capture = 0;
-            desktop_redraw();
-            return 1;
-        }
-        if (c >= 0x90 && c <= 0x93) {
-            /* 矢印キーは設定画面の移動に使う予約キー。
-             * 名前で保存できない (parse が戻せない) ので
-             * 割り当てには使わない。取り込みは続ける。 */
-            return 1;
-        }
-        if (c >= 0x81) {
-            int a = bind_selected;
-            /* 既に他のアクションが使っているキーなら入れ替える
-             * (重複した割り当てを作らない)。 */
-            for (int i = 0; i < PRISM_BIND_COUNT; i++) {
-                if (i != a && desk_settings.binds[i] == (uint8_t)c) {
-                    desk_settings.binds[i] = desk_settings.binds[a];
-                }
-            }
-            desk_settings.binds[a] = (uint8_t)c;
-            bind_capture = 0;
-            settings_autosave();
-            desktop_redraw();
-        }
-        return 1;
+        return bind_capture_key(c);
     }
     /* Wi-Fi 接続ダイアログが開いている間はキーを占有する
      * (パスワード入力を他の画面へ漏らさない)。 */
@@ -30420,6 +33619,9 @@ static int desktop_handle_key_inner(int c) {
     }
     /* Notes では Ctrl+V は貼り付け (ビデオ起動より優先)。 */
     if (desk_mode == DESK_NOTES && c == 0xA2) {
+        if (sess_key(DESK_NOTES, c)) {
+            return 1;
+        }
         notes_load();
         if (notes_buf != NULL) {
             notes_undo_push(1);
@@ -30446,6 +33648,9 @@ static int desktop_handle_key_inner(int c) {
      * 行コピーと Files の名前コピー。 */
     if (desk_mode == DESK_EDITOR && c == 0xA2 &&
         editor_stage == 0) {
+        if (sess_key(DESK_EDITOR, c)) {
+            return 1;
+        }
         size_t n = 0;
         const char *clip = desktop_clipboard_get(&n);
         if (clip != NULL && n > 0) {
@@ -30462,6 +33667,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_DOCS && c == 0xA2) {
+        if (sess_key(DESK_DOCS, c)) {
+            return 1;
+        }
         docs_load();
         size_t n = 0;
         const char *clip = desktop_clipboard_get(&n);
@@ -30476,6 +33684,12 @@ static int desktop_handle_key_inner(int c) {
             serial_write_line("docs: pasted");
         }
         desktop_refresh_console();
+        return 1;
+    }
+    if (desk_mode == DESK_MAIL && c == 0xA2 &&
+        sess_key(DESK_MAIL, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
         return 1;
     }
     if (desk_mode == DESK_MAIL && mail_composing && c == 0xA2) {
@@ -30524,6 +33738,21 @@ static int desktop_handle_key_inner(int c) {
     if ((desk_mode == DESK_NOTES || desk_mode == DESK_EDITOR ||
          desk_mode == DESK_DOCS || desk_mode == DESK_MAIL) &&
         c == DESK_KEY_F9) {
+        if (desk_mode == DESK_NOTES && sess_key(DESK_NOTES, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える
+             * (通知はブリッジ側が内蔵版と同じに出す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_EDITOR &&
+            sess_key(DESK_EDITOR, c)) {
+            return 1;
+        }
+        if (desk_mode == DESK_DOCS && sess_key(DESK_DOCS, c)) {
+            return 1;
+        }
+        if (desk_mode == DESK_MAIL && sess_key(DESK_MAIL, c)) {
+            return 1;
+        }
         int on = ime_toggle();
         desktop_notify(on ? L("IME on - romaji to kana (F9: off)", "IME オン - ローマ字かな変換 (F9: オフ)")
                           : L("IME off", "IME オフ"));
@@ -30532,35 +33761,11 @@ static int desktop_handle_key_inner(int c) {
     }
     /* ブラウザ使用中はタブ/ブックマーク系の Ctrl キーを
      * アプリ起動キーより優先する (F9 の IME と同じ扱い)。 */
-    if (desk_mode == DESK_BROWSER) {
-        if (c == PRISM_KEY_CTRL_LETTER_BASE + ('t' - 'a')) {
-            br_tab_new();
+    if (desk_mode == DESK_BROWSER && br_pre_code(c)) {
+        if (sess_key(DESK_BROWSER, c)) {
             return 1;
         }
-        if (c == PRISM_KEY_CTRL_LETTER_BASE + ('w' - 'a')) {
-            br_tab_close(br_tab_cur);
-            return 1;
-        }
-        if (c == PRISM_KEY_CTRL_D) { /* ドライバは D を専用コードで返す */
-            br_bmk_toggle();
-            return 1;
-        }
-        if (c == PRISM_KEY_CTRL_LETTER_BASE + ('b' - 'a')) {
-            if (br_panel == 1) {
-                br_panel = 0;
-                desktop_redraw();
-            } else {
-                br_panel_open(1);
-            }
-            return 1;
-        }
-        if (c == PRISM_KEY_CTRL_LETTER_BASE + ('h' - 'a')) {
-            if (br_panel == 2) {
-                br_panel = 0;
-                desktop_redraw();
-            } else {
-                br_panel_open(2);
-            }
+        if (browser_pre_key(c)) {
             return 1;
         }
     }
@@ -30601,6 +33806,9 @@ static int desktop_handle_key_inner(int c) {
         if (desk_mode == DESK_SLIDES && sess_key(DESK_SLIDES, c)) {
             return 1;
         }
+        if (desk_mode == DESK_DOCS && sess_key(DESK_DOCS, c)) {
+            return 1;
+        }
         if (desk_mode == DESK_DOCS) {
             docs_export();
             desktop_refresh_console();
@@ -30614,6 +33822,9 @@ static int desktop_handle_key_inner(int c) {
         if (desk_mode == DESK_SLIDES && sess_key(DESK_SLIDES, c)) {
             return 1;
         }
+        if (desk_mode == DESK_DOCS && sess_key(DESK_DOCS, c)) {
+            return 1;
+        }
         if (desk_mode == DESK_DOCS) {
             docs_import();
             desktop_redraw();
@@ -30625,11 +33836,15 @@ static int desktop_handle_key_inner(int c) {
     }
     if (c == DESK_KEY_F6) {
         if (desk_mode == DESK_NOTES) {
-            notes_save();
+            if (!sess_key(DESK_NOTES, c)) {
+                notes_save();
+            }
             desktop_refresh_console();
         }
         if (desk_mode == DESK_DOCS) {
-            docs_save();
+            if (!sess_key(DESK_DOCS, c)) {
+                docs_save();
+            }
             desktop_refresh_console();
         }
         if (desk_mode == DESK_SLIDES) {
@@ -30639,7 +33854,9 @@ static int desktop_handle_key_inner(int c) {
             desktop_refresh_console();
         }
         if (desk_mode == DESK_EDITOR) {
-            editor_save();
+            if (!sess_key(DESK_EDITOR, c)) {
+                editor_save();
+            }
         }
         if (desk_mode == DESK_PAINT) {
             if (!sess_key(DESK_PAINT, DESK_KEY_F6)) {
@@ -30650,6 +33867,29 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (c == 0x1B) { /* Esc */
+        if (desk_mode == DESK_NOTES && sess_key(DESK_NOTES, c)) {
+            /* 分離版: Esc はゲストが扱う (検索中なら取り
+             * 消し、変換中なら変換取り消し、それ以外は
+             * ゲストが終わってターミナルへ戻る)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_EDITOR &&
+            sess_key(DESK_EDITOR, c)) {
+            return 1;
+        }
+        if (desk_mode == DESK_DOCS && sess_key(DESK_DOCS, c)) {
+            /* 分離版: Esc はゲストが扱う (変換中なら取り
+             * 消し、それ以外はゲストが終わってターミナル
+             * へ戻る)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_MAIL && sess_key(DESK_MAIL, c)) {
+            /* 分離版: Esc はゲストが扱う (設定フォーム/
+             * 作成/閲覧の取り消し、変換中なら変換取り
+             * 消し、それ以外はゲストが終わってターミナル
+             * へ戻る)。 */
+            return 1;
+        }
         if ((desk_mode == DESK_NOTES || desk_mode == DESK_EDITOR ||
              desk_mode == DESK_DOCS || desk_mode == DESK_MAIL) &&
             ime_active()) {
@@ -30685,6 +33925,12 @@ static int desktop_handle_key_inner(int c) {
             desktop_redraw();
             return 1;
         }
+        if (desk_mode == DESK_STORE && sess_key(DESK_STORE, c)) {
+            /* 分離版: Esc はゲストが扱う (フォーム入力中なら
+             * 取り消し、それ以外はゲストが終わって
+             * ターミナルへ戻る)。 */
+            return 1;
+        }
         if (desk_mode == DESK_STORE && store_srv_mode) {
             store_srv_mode = 0;
             desktop_redraw();
@@ -30707,11 +33953,24 @@ static int desktop_handle_key_inner(int c) {
             desktop_redraw();
             return 1;
         }
+        if (desk_mode == DESK_SETTINGS && sess_key(DESK_SETTINGS, c)) {
+            /* 分離版: Esc はゲストが扱う (モーダルが開いて
+             * いればフック側で取り消し、無ければゲストが
+             * 終わってターミナルへ戻る)。 */
+            return 1;
+        }
         if (desk_mode == DESK_SETTINGS &&
             (pin_dialog_open || acct_mode != ACCT_MODE_LIST)) {
             /* 設定のフォーム/ダイアログの Esc は取り消し。 */
             settings_cancel_modal();
             desktop_redraw();
+            return 1;
+        }
+        if (desk_mode == DESK_FILES && sess_key(DESK_FILES, c)) {
+            /* 分離版: Esc はゲストが扱う (表示中なら一覧へ、
+             * 入力/確認中なら取り消し、一覧ならゲストが
+             * 終わってターミナルへ戻る)。セッションが
+             * 無ければ下の内蔵処理に落ちる。 */
             return 1;
         }
         if (desk_mode == DESK_FILES && (files_prompt || files_confirm)) {
@@ -30724,6 +33983,10 @@ static int desktop_handle_key_inner(int c) {
         if (desk_mode == DESK_FILES && files_viewing >= 0) {
             files_viewing = -1;
             desktop_redraw();
+            return 1;
+        }
+        if (desk_mode == DESK_BROWSER &&
+            sess_key(DESK_BROWSER, c)) {
             return 1;
         }
         if (desk_mode == DESK_BROWSER && br_panel) {
@@ -30767,6 +34030,9 @@ static int desktop_handle_key_inner(int c) {
         return 1; /* Esc in the terminal: ignore it. */
     }
     if (desk_mode == DESK_FILES) {
+        if (sess_key(DESK_FILES, c)) {
+            return 1;
+        }
         files_build_rows();
         if (files_prompt) {
             if (c == '\n' || c == '\r') {
@@ -31054,499 +34320,18 @@ static int desktop_handle_key_inner(int c) {
         return 1; /* Other keys in Files: consumed, not typed. */
     }
     if (desk_mode == DESK_SETTINGS) {
-        /* 管理者 PIN ダイアログが開いている間はキーを占有する。 */
-        if (pin_dialog_open) {
-            return pin_dialog_key(c);
-        }
-        /* アカウントのフォーム表示中はキーを占有する
-         * (Tab は入力欄の移動に使う)。 */
-        if (settings_page == 2 && acct_mode != ACCT_MODE_LIST) {
-            return acct_key(c);
-        }
-        /* 管理ページの FDE フォーム表示中も同様
-         * (Tab は入力欄の移動)。 */
-        if (settings_page == 7 && adm_form) {
-            return adm_key(c);
-        }
-        /* カード列のページスクロール (全ページ共通)。
-         * 選択があるページでは描画側が選択へ寄せる。 */
-        if (c == DESK_KEY_PGUP || c == DESK_KEY_PGDN) {
-            int d = set_view_h > 0 ? set_view_h : 400;
-            set_scroll[settings_page] +=
-                (c == DESK_KEY_PGDN) ? d : -d;
-            if (set_scroll[settings_page] < 0) {
-                set_scroll[settings_page] = 0;
-            }
-            desktop_refresh_console();
+        if (sess_key(DESK_SETTINGS, c)) {
             return 1;
         }
-        /* Tab でページ切り替え (見た目→ショートカット→
-         * アカウント→セキュリティ→更新→時計→見た目)。 */
-        if (c == '\t') {
-            settings_page = (settings_page + 1) % 8;
-            if (settings_page == 3 || settings_page == 4 ||
-                settings_page == 5 || settings_page == 6) {
-                settings_refresh_shared();
-            }
-            if (settings_page == 4) {
-                upd_refresh_snaps();
-            }
-            if (settings_page == 5) {
-                clk_refresh();
-            }
-            if (settings_page == 6) {
-                net_refresh();
-            }
-            if (settings_page == 7) {
-                adm_refresh();
-            }
-            desktop_redraw();
-            return 1;
-        }
-        if (settings_page == 1) {
-            /* ショートカットページ。 */
-            if (c == DESK_KEY_UP) {
-                if (bind_selected > 0) {
-                    bind_selected--;
-                }
-                desktop_refresh_console();
-                return 1;
-            }
-            if (c == DESK_KEY_DOWN) {
-                if (bind_selected + 1 < PRISM_BIND_COUNT) {
-                    bind_selected++;
-                }
-                desktop_refresh_console();
-                return 1;
-            }
-            if (c == '\n' || c == '\r') {
-                bind_capture = 1;
-                desktop_redraw();
-                return 1;
-            }
-            if (c == '0') {
-                /* 割り当てを全部既定値に戻す。 */
-                settings_binds_defaults(desk_settings.binds);
-                settings_autosave();
-                desktop_redraw();
-                return 1;
-            }
-            if (c == 's') {
-                if (save_desk_settings() == 0) {
-                    settings_saved = 1;
-                    desktop_notify(L("Settings saved", "設定を保存しました"));
-                }
-                desktop_refresh_console();
-                return 1;
-            }
-            return 1; /* Other keys on the shortcuts page: consumed. */
-        }
-        if (settings_page == 2) {
-            return acct_key(c);
-        }
-        if (settings_page == 3) {
-            return sec_key(c);
-        }
-        if (settings_page == 4) {
-            return upd_key(c);
-        }
-        if (settings_page == 5) {
-            return clock_key(c);
-        }
-        if (settings_page == 6) {
-            return net_key(c);
-        }
-        if (settings_page == 7) {
-            return adm_key(c);
-        }
-        if (settings_page == 0 &&
-            (c == DESK_KEY_UP || c == DESK_KEY_DOWN)) {
-            /* 見た目ページ: カード列を 1 枚分スクロール。 */
-            int step = set_card_h() + UI_CARD_GAP;
-            set_scroll[0] += (c == DESK_KEY_DOWN) ? step : -step;
-            if (set_scroll[0] < 0) {
-                set_scroll[0] = 0;
-            }
-            desktop_refresh_console();
-            return 1;
-        }
-        if (c >= '1' && c <= '7') {
-            desk_settings.accent_rgb = PRISM_ACCENTS[c - '1'];
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 't') {
-            /* タスクバー位置: 下 → 上 → 左 → 右 → 下。 */
-            if (desk_settings.taskbar_side == 1) {
-                desk_settings.taskbar_side = 2;
-            } else if (desk_settings.taskbar_side == 2) {
-                desk_settings.taskbar_side = 0;
-                desk_settings.taskbar_top = 0;
-            } else if (desk_settings.taskbar_top) {
-                desk_settings.taskbar_side = 1;
-                desk_settings.taskbar_top = 0;
-            } else {
-                desk_settings.taskbar_top = 1;
-            }
-            settings_autosave();
-            serial_write("settings: taskbar ");
-            serial_write_line(desk_settings.taskbar_side == 1
-                                  ? "left"
-                                  : desk_settings.taskbar_side == 2
-                                  ? "right"
-                                  : desk_settings.taskbar_top
-                                  ? "top"
-                                  : "bottom");
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'c') {
-            /* 横タスクバーのアイコン配置: 中央寄せ <-> 左寄せ。 */
-            desk_settings.taskbar_center =
-                !desk_settings.taskbar_center;
-            settings_autosave();
-            serial_write("settings: taskbar icons ");
-            serial_write_line(desk_settings.taskbar_center
-                                  ? "center"
-                                  : "left");
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'm') {
-            desk_settings.dark_mode = !desk_settings.dark_mode;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'w') {
-            /* 描画 -> 標準画像 -> 自分の画像 (設定済みのとき)
-             * -> 描画、の順に巡回する。 */
-            int cur = desk_settings.wallpaper_image;
-            int next;
-            if (cur == 0) {
-                next = 1;
-            } else if (cur == 1) {
-                next = desk_settings.wallpaper_file[0] != '\0' ? 2 : 0;
-            } else {
-                next = 0;
-            }
-            desk_settings.wallpaper_image = next;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'W') {
-            /* 標準の壁紙画像に戻す。 */
-            desk_settings.wallpaper_image = 1;
-            settings_autosave();
-            serial_write_line("settings: wallpaper reset to standard");
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'k') {
-            desk_settings.dock_show = !desk_settings.dock_show;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'a') {
-            desk_settings.ui_motion = !desk_settings.ui_motion;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'p') {
-            desk_settings.dock_pos = !desk_settings.dock_pos;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'z') {
-            desk_settings.dock_size = !desk_settings.dock_size;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'h') {
-            desk_settings.dock_autohide = !desk_settings.dock_autohide;
-            settings_autosave();
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'g') {
-            desk_settings.language = !desk_settings.language;
-            settings_autosave();
-            desktop_notify(desk_settings.language
-                               ? L("Language: Japanese", "言語: 日本語")
-                               : L("Language: English", "言語: 英語"));
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'x') {
-            desk_settings.high_contrast =
-                !desk_settings.high_contrast;
-            settings_autosave();
-            desktop_notify(desk_settings.high_contrast
-                               ? L("High contrast on",
-                                   "ハイコントラスト オン")
-                               : L("High contrast off",
-                                   "ハイコントラスト オフ"));
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'b') {
-            desk_settings.text_scale =
-                desk_settings.text_scale >= 3
-                    ? 1
-                    : desk_settings.text_scale + 1;
-            settings_autosave();
-            console_refit();
-            serial_write("settings: text size ");
-            serial_write_num(desk_settings.text_scale);
-            serial_write_line("");
-            desktop_notify(desk_settings.text_scale >= 3
-                               ? L("Text size: extra large",
-                                   "文字サイズ: 特大")
-                               : desk_settings.text_scale >= 2
-                               ? L("Text size: large", "文字サイズ: 大")
-                               : L("Text size: standard",
-                                   "文字サイズ: 標準"));
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'o') {
-            desk_settings.osk = !desk_settings.osk;
-            settings_autosave();
-            serial_write_line(desk_settings.osk
-                                  ? "settings: on-screen keyboard on"
-                                  : "settings: on-screen keyboard off");
-            desktop_notify(desk_settings.osk
-                               ? L("On-screen keyboard on",
-                                   "画面キーボード オン")
-                               : L("On-screen keyboard off",
-                                   "画面キーボード オフ"));
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'n') {
-            desk_settings.narrator = !desk_settings.narrator;
-            settings_autosave();
-            if (!desk_settings.narrator) {
-                narrator_caption[0] = '\0';
-            }
-            serial_write_line(desk_settings.narrator
-                                  ? "settings: narrator on"
-                                  : "settings: narrator off");
-            desktop_notify(desk_settings.narrator
-                               ? L("Narrator on", "ナレーター オン")
-                               : L("Narrator off", "ナレーター オフ"));
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'j') {
-            desk_settings.kbd_layout = !desk_settings.kbd_layout;
-            keyboard_set_layout(desk_settings.kbd_layout);
-            settings_autosave();
-            desktop_notify(desk_settings.kbd_layout
-                               ? L("Keyboard: JIS", "キーボード: JIS")
-                               : L("Keyboard: US", "キーボード: US"));
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'r') {
-            /* 解像度をプリセット順に切り替える (シェルの
-             * res と同じ処理。設定に保存して永続化する)。 */
-            static const uint16_t modes[4][2] = {
-                {1280, 800}, {1024, 768}, {800, 600}, {640, 480}};
-            uint32_t cw = fb_width();
-            uint32_t chh = fb_height();
-            int next = 0;
-            for (int i = 0; i < 4; i++) {
-                if (modes[i][0] == cw && modes[i][1] == chh) {
-                    next = (i + 1) % 4;
-                }
-            }
-            if (vbe_set_mode(modes[next][0], modes[next][1]) == 0) {
-                mouse_set_bounds(modes[next][0], modes[next][1]);
-                mouse_set_position(modes[next][0] / 2,
-                                   modes[next][1] / 2);
-                /* 解像度を永続化する (シェルの res と同じ)。 */
-                desk_settings.res_w = modes[next][0];
-                desk_settings.res_h = modes[next][1];
-                settings_autosave();
-                serial_write("settings: resolution ");
-                serial_write_num(modes[next][0]);
-                serial_write("x");
-                serial_write_num(modes[next][1]);
-                serial_write_line("");
-                desktop_notify(L("Resolution changed",
-                                 "解像度を変更しました"));
-            } else {
-                serial_write_line("settings: resolution failed");
-                desktop_notify(L("Resolution change failed",
-                                 "解像度を変更できませんでした"));
-            }
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'e') {
-            /* マウス速度をプリセット順に切り替える。 */
-            static const int speeds[5] = {50, 75, 100, 150, 200};
-            int next = 100;
-            for (int i = 0; i < 5; i++) {
-                if (desk_settings.mouse_speed == speeds[i]) {
-                    next = speeds[(i + 1) % 5];
-                }
-            }
-            desk_settings.mouse_speed = next;
-            mouse_set_speed(next);
-            settings_autosave();
-            serial_write("settings: mouse speed ");
-            serial_write_num(next);
-            serial_write_line("");
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'i') {
-            desk_settings.key_repeat =
-                (desk_settings.key_repeat + 1) % 3;
-            keyboard_set_repeat(desk_settings.key_repeat);
-            settings_autosave();
-            serial_write("settings: key repeat ");
-            serial_write_num(desk_settings.key_repeat);
-            serial_write_line("");
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 'u') {
-            static const int intervals[5] = {200, 350, 500, 700,
-                                             900};
-            int next = 500;
-            for (int i = 0; i < 5; i++) {
-                if (desk_settings.dblclick_ms == intervals[i]) {
-                    next = intervals[(i + 1) % 5];
-                }
-            }
-            desk_settings.dblclick_ms = next;
-            settings_autosave();
-            serial_write("settings: dblclick ");
-            serial_write_num(next);
-            serial_write_line("");
-            desktop_redraw();
-            return 1;
-        }
-        if (c == 's') {
-            if (save_desk_settings() == 0) {
-                settings_saved = 1;
-                desktop_notify(L("Settings saved", "設定を保存しました"));
-            }
-            desktop_refresh_console();
-            return 1;
-        }
-        return 1; /* Other keys in Settings: consumed, not typed. */
+        return settings_key_dispatch(c);
     }
     if (desk_mode == DESK_INSTALLER) {
-        if (inst_step == INSTALL_STEP_INSTALLING) {
-            return 1; /* Installing: ignore keys. */
-        }
-        if (c == 0x1B) { /* Esc */
-            int back = install_step_back(inst_step);
-            if (back >= 0) {
-                inst_step = (install_step)back;
-                inst_error[0] = '\0';
-                serial_write_line("installer: step back");
-                desktop_redraw();
-            } else {
-                switch_mode(DESK_TERMINAL);
-            }
+        if (sess_key(DESK_INSTALLER, c)) {
             return 1;
         }
-        if (inst_step == INSTALL_STEP_WELCOME) {
-            if (c == '\n' || c == '\r') {
-                int next =
-                    install_step_next(inst_step, inst_has_disk, 0, 0);
-                if (next >= 0) {
-                    inst_step = (install_step)next;
-                    serial_write_line("installer: step disk");
-                    desktop_redraw();
-                }
-            }
-            return 1;
+        if (installer_key_dispatch(c) == 2) {
+            switch_mode(DESK_TERMINAL);
         }
-        if (inst_step == INSTALL_STEP_DISK) {
-            if (c == 'a') {
-                inst_target = 0;
-                inst_error[0] = '\0';
-                desktop_redraw();
-            } else if (c == 'd') {
-                if (inst_kind == INSTALL_DISK_BOOTABLE) {
-                    inst_target = 1;
-                    inst_error[0] = '\0';
-                } else {
-                    inst_copy(inst_error, sizeof(inst_error),
-                              L("No data partition on this disk.", "このディスクにデータパーティションがありません"));
-                }
-                desktop_redraw();
-            } else if (c == 'w') {
-                if (inst_kind == INSTALL_DISK_BOOTABLE) {
-                    inst_copy(inst_error, sizeof(inst_error),
-                              L("Whole disk would erase the boot partition.", "ディスク全体だと起動パーティションも消えます"));
-                } else {
-                    /* 起動可能なディスクは作れない: 起動ファイルは
-                     * インストール媒体にあり、OS からは読めない
-                     * (CD の読み取り手段がなく、ディスクは 1 台
-                     * しか扱えないため、写す元もない)。選んでも
-                     * データ用パーティションへのインストールに
-                     * すり替えることはしない。 */
-                    inst_copy(inst_error, sizeof(inst_error),
-                              L("Whole-disk install is not available yet.", "ディスク全体へのインストールはまだ使えません"));
-                    serial_write_line(
-                        "installer: whole-disk not available");
-                }
-                desktop_redraw();
-            } else if (c == '\n' || c == '\r') {
-                int next =
-                    install_step_next(inst_step, inst_has_disk, 0, 0);
-                if (next >= 0) {
-                    inst_step = (install_step)next;
-                    serial_write_line("installer: step profile");
-                    desktop_redraw();
-                }
-            }
-            return 1;
-        }
-        if (inst_step == INSTALL_STEP_PROFILE) {
-            if (c == '1') {
-                inst_profile = 0;
-                desktop_redraw();
-            } else if (c == '2') {
-                inst_profile = 1;
-                desktop_redraw();
-            } else if (c == '\n' || c == '\r') {
-                int next = install_step_next(inst_step, 1,
-                                            inst_profile >= 0, 0);
-                if (next >= 0) {
-                    inst_step = (install_step)next;
-                    serial_write_line("installer: step confirm");
-                    desktop_redraw();
-                }
-            }
-            return 1;
-        }
-        if (inst_step == INSTALL_STEP_CONFIRM) {
-            if (c == 'y' || c == 'Y') {
-                installer_run_install();
-            }
-            return 1;
-        }
-        if (inst_step == INSTALL_STEP_DONE) {
-            if (c == 'r' || c == 'R') {
-                shell_reboot_now();
-            }
-            return 1;
-        }
-        /* FAILED: only Esc (handled above) goes back. */
         return 1;
     }
     if (desk_mode == DESK_CONTACTS) {
@@ -31556,6 +34341,9 @@ static int desktop_handle_key_inner(int c) {
         return contacts_handle_key(c);
     }
     if (desk_mode == DESK_EDITOR) {
+        if (sess_key(DESK_EDITOR, c)) {
+            return 1;
+        }
         return editor_handle_key(c);
     }
     if (desk_mode == DESK_PAINT) {
@@ -31565,6 +34353,9 @@ static int desktop_handle_key_inner(int c) {
         return paint_handle_key(c);
     }
     if (desk_mode == DESK_STORE) {
+        if (sess_key(DESK_STORE, c)) {
+            return 1;
+        }
         return store_handle_key(c);
     }
     if (desk_mode == DESK_NOTIF) {
@@ -31629,6 +34420,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_MAIL) {
+        if (sess_key(DESK_MAIL, c)) {
+            return 1;
+        }
         if (mail_setup_mode) {
             return mail_setup_key(c);
         }
@@ -31956,207 +34750,15 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_BROWSER) {
-        if (br_panel) {
-            if (c == DESK_KEY_UP) {
-                if (br_panel_sel > 0) {
-                    br_panel_sel--;
-                }
-            } else if (c == DESK_KEY_DOWN) {
-                if (br_panel_sel + 1 < br_panel_count()) {
-                    br_panel_sel++;
-                }
-            } else if (br_panel == 3 && c == ' ' &&
-                       br_panel_sel < 3) {
-                /* 消去パネルでは Space も範囲の切り替え。 */
-                br_panel_activate();
-            } else if (c == '\n' || c == '\r') {
-                br_panel_activate();
-            }
-            desktop_redraw();
+        if (sess_key(DESK_BROWSER, c)) {
             return 1;
         }
-        if (br_find_mode) {
-            if (c == '\n' || c == '\r') {
-                br_find_buf[br_find_len] = '\0';
-                br_find_run();
-            } else if (c == '\b' || c == 0x7F) {
-                if (br_find_len > 0) {
-                    br_find_len--;
-                }
-            } else if (c >= 32 && c <= 126 &&
-                       br_find_len + 1 < (int)sizeof(br_find_buf)) {
-                br_find_buf[br_find_len++] = (char)c;
-            }
-            desktop_refresh_console();
-            return 1;
-        }
-        if (br_ctrl_focus >= 0 && br_ctrl_focus < br_ctrl_count &&
-            browser_state == 1) {
-            /* フォーム入力欄がキーを受け取る。特殊キーは
-             * ここでは消費せず後段 (スクロール等) に回す。 */
-            br_ctrl *ct = &br_ctrls[br_ctrl_focus];
-            if (c == '\b' || c == 0x7F) {
-                size_t l = strlen(ct->value);
-                if (l > 0) {
-                    l--;
-                    while (l > 0 &&
-                           (ct->value[l] & 0xC0) == 0x80) {
-                        l--;
-                    }
-                    ct->value[l] = '\0';
-                }
-                desktop_redraw();
-                return 1;
-            }
-            if (c == '\n' || c == '\r') {
-                br_form_submit(br_ctrl_focus);
-                return 1;
-            }
-            if (c == 0x1B) {
-                br_ctrl_focus = -1;
-                desktop_redraw();
-                return 1;
-            }
-            if (c >= 32 && c <= 126) {
-                size_t l = strlen(ct->value);
-                if (l + 1 < sizeof(ct->value)) {
-                    ct->value[l] = (char)c;
-                    ct->value[l + 1] = '\0';
-                }
-                desktop_redraw();
-                return 1;
-            }
-        }
-        if (c == 0xB5) { /* Ctrl+F: ページ内検索 */
-            if (browser_state == 1) {
-                br_find_mode = 1;
-                br_find_len = 0;
-                br_find_buf[0] = '\0';
-                br_find_last = browser_scroll - 1;
-                serial_write_line("browser: find opened");
-            }
-            desktop_refresh_console();
-            return 1;
-        }
-        if (c == 0xC2) { /* Ctrl+S: ページを保存 */
-            if (browser_state == 1) {
-                br_save_page();
-            }
-            desktop_redraw();
-            return 1;
-        }
-        if (c == DESK_KEY_ZOOM_IN || c == DESK_KEY_ZOOM_OUT) {
-            if (browser_state == 1) {
-                browser_zoom += (c == DESK_KEY_ZOOM_IN) ? 1 : -1;
-                if (browser_zoom > 3) {
-                    browser_zoom = 3;
-                }
-                if (browser_zoom < 1) {
-                    browser_zoom = 1;
-                }
-                br_render_current();
-                serial_write("browser: zoom ");
-                serial_write_num(browser_zoom);
-                serial_write_line("");
-            }
-            desktop_redraw();
-            return 1;
-        }
-        if (c == '\t') {
-            /* Tab cycles links and form controls in
-             * document order. */
-            if (browser_state == 1 && br_fseq_count > 0) {
-                br_fseq_pos = (br_fseq_pos + 1) % br_fseq_count;
-                int kind = br_fseq_kind[br_fseq_pos];
-                int idx = br_fseq_idx[br_fseq_pos];
-                if (kind == 0) {
-                    br_focus = idx;
-                    br_ctrl_focus = -1;
-                    serial_write("browser: focus ");
-                    serial_write_line(br_links[idx]);
-                } else {
-                    br_ctrl_focus = idx;
-                    br_focus = -1;
-                    serial_write("browser: input focus ");
-                    serial_write_line(br_ctrls[idx].name);
-                }
-                int target = -1;
-                for (int li = 0;
-                     li < br_line_count && target < 0; li++) {
-                    if (kind == 0 && br_lines[li].link == idx) {
-                        target = li;
-                        break;
-                    }
-                    for (int si = 0; si < br_lines[li].nsegs;
-                         si++) {
-                        br_seg *s = &br_lines[li].segs[si];
-                        if ((kind == 0 && s->link == idx) ||
-                            (kind == 1 && s->ctrl == idx)) {
-                            target = li;
-                            break;
-                        }
-                    }
-                }
-                if (target >= 0 &&
-                    (target < browser_scroll ||
-                     target > browser_scroll + 12)) {
-                    browser_scroll = target;
-                }
-                desktop_redraw();
-            }
-            return 1;
-        }
-        if (c == '\n' || c == '\r') {
-            if (browser_state == 1 && br_focus >= 0 &&
-                br_focus < br_link_count) {
-                br_navigate(br_links[br_focus]);
-            } else if (browser_url_len > 0) {
-                if (br_is_download_url(browser_url)) {
-                    br_download(browser_url);
-                } else {
-                    browser_load();
-                    desktop_redraw();
-                }
-            }
-            return 1;
-        }
-        if (c == DESK_KEY_UP) {
-            if (browser_scroll > 0) {
-                browser_scroll--;
-            }
-            desktop_refresh_console();
-            return 1;
-        }
-        if (c == DESK_KEY_DOWN) {
-            browser_scroll++;
-            desktop_refresh_console();
-            return 1;
-        }
-        if (c == '\b' || c == 0x7F) {
-            if (browser_url_len > 0) {
-                browser_url_len--;
-                browser_url[browser_url_len] = '\0';
-                browser_state = 0;
-                browser_scroll = 0;
-                br_focus = -1;
-                desktop_redraw();
-            }
-            return 1;
-        }
-        if (c >= 32 && c <= 126) {
-            if (browser_url_len + 1 < (int)sizeof(browser_url)) {
-                browser_url[browser_url_len++] = (char)c;
-                browser_url[browser_url_len] = '\0';
-                browser_state = 0;
-                browser_scroll = 0;
-                br_focus = -1;
-                desktop_redraw();
-            }
-            return 1;
-        }
-        return 1;
+        return browser_key_dispatch(c);
     }
     if (desk_mode == DESK_NOTES) {
+        if (sess_key(DESK_NOTES, c)) {
+            return 1;
+        }
         notes_load();
         if (notes_buf == NULL) {
             return 1;
@@ -32376,6 +34978,9 @@ static int desktop_handle_key_inner(int c) {
         return 1;
     }
     if (desk_mode == DESK_DOCS) {
+        if (sess_key(DESK_DOCS, c)) {
+            return 1;
+        }
         docs_load();
         if (docs_fr_stage > 0) {
             return docs_fr_key(c);
@@ -32790,6 +35395,9 @@ static int desktop_handle_key_inner(int c) {
         return cards_handle_key(c);
     }
     if (desk_mode == DESK_SHOOTER) {
+        if (sess_key(DESK_SHOOTER, c)) {
+            return 1;
+        }
         if (c == 'n' || c == 'N') {
             shooter_new_game(&shooter_game_state);
             shooter_hitmark = 0;
@@ -33016,28 +35624,19 @@ static int desktop_handle_key_inner(int c) {
         }
         return 1;
     }
-    /* Terminal のスクロールバック (項目16)。 */
-    if (desk_mode == DESK_TERMINAL &&
-        (c == DESK_KEY_PGUP || c == DESK_KEY_PGDN)) {
-        int avail = console_hist_count < CONSOLE_HIST_LINES
-                        ? console_hist_count
-                        : CONSOLE_HIST_LINES;
-        if (c == DESK_KEY_PGUP) {
-            console_view_offset += console_rows - 2;
-            if (console_view_offset > avail) {
-                console_view_offset = avail;
-            }
-            serial_write("terminal: scrollback ");
-            serial_write_num(console_view_offset);
-            serial_write_line("");
-        } else {
-            console_view_offset -= console_rows - 2;
-            if (console_view_offset < 0) {
-                console_view_offset = 0;
-            }
+    /* Terminal のスクロールバック (項目16)。端末の
+     * セッションが生きていればゲスト経由で届け、KEY
+     * フックが同じ調整 (term_scroll_key) と消費判定を
+     * 行う。セッションが無ければ従来どおり内蔵で処理。 */
+    if (desk_mode == DESK_TERMINAL) {
+        int tc = sess_term_key(c);
+        if (tc >= 0) {
+            return tc;
         }
-        desktop_refresh_console();
-        return 1;
+        if (term_scroll_key(c)) {
+            desktop_refresh_console();
+            return 1;
+        }
     }
     /* Terminal mode: arrows and other special keys are ignored. */
     if (c >= 0x80) {
