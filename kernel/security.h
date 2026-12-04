@@ -80,7 +80,7 @@ void audit_log_event(const char *event, const char *detail);
 /* ---- アプリ許可リスト ---- */
 
 /* デスクトップのアプリ 16 個 (desktop.c の並びと同じ)。 */
-#define SEC_APP_COUNT 24
+#define SEC_APP_COUNT 25
 
 /* アプリ名から番号 (0〜15)、無ければ -1。 */
 int sec_app_id(const char *name);

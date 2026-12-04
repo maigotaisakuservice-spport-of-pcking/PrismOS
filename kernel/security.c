@@ -531,6 +531,7 @@ static const char *SEC_APP_NAMES[SEC_APP_COUNT] = {
     "installer", "mail", "docs", "slides",
     "contacts", "editor", "paint", "store",
     "notifications", "clock", "recorder", "camera",
+    "policy",
 };
 
 int sec_app_id(const char *name) {

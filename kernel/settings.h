@@ -43,6 +43,7 @@ enum {
     PRISM_ACT_CLOCK,
     PRISM_ACT_RECORDER,
     PRISM_ACT_CAMERA,
+    PRISM_ACT_POLICY,
     PRISM_BIND_COUNT
 };
 
@@ -135,6 +136,14 @@ typedef struct {
     int pin_require_digit;
     int lockout_attempts;
     int lockout_seconds;
+    /* ポリシーエディターが管理する項目 (110 本プログラム
+     * 第 1 弾)。guest_login: 1 = ゲストログインを許可
+     * (既定)、0 = 禁止。store_admin_only: 1 = ストアの
+     * 導入・削除は管理者のみ、0 = 一般ユーザーも可
+     * (既定)。どちらも管理者のみが変更でき、変更は
+     * 監査ログに残る。 */
+    int guest_login;
+    int store_admin_only;
     /* 入力デバイス。mouse_speed: カーソル速度 (%、
      * 25-400、既定 100)。key_repeat: 0 = 遅い、1 = 標準、
      * 2 = 速い (PS/2 のタイプラマチック設定)。

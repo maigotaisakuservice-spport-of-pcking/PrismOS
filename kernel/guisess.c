@@ -571,6 +571,13 @@ static int sess_installer(compat_gui_installer *a) {
     return g_hooks.installer(a);
 }
 
+static int sess_policy(compat_gui_policy *a) {
+    if (g_hooks.policy == NULL) {
+        return -1;
+    }
+    return g_hooks.policy(a);
+}
+
 static int sess_terminal(compat_gui_terminal *a) {
     if (g_hooks.terminal == NULL) {
         return -1;
@@ -620,6 +627,7 @@ static const compat_gui_io g_sess_gui_io = {
     .browser = sess_browser,
     .terminal = sess_terminal,
     .installer = sess_installer,
+    .policy = sess_policy,
 };
 
 /* ---- ターン実行 ---- */

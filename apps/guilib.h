@@ -118,6 +118,7 @@ int gui_browser(gui_browser_io *a);
 /* 端末の状態取得・キー転送・可視グリッドの描画。0 = 成功。 */
 int gui_terminal(gui_terminal_io *a);
 int gui_installer(gui_installer_io *a);
+int gui_policy(gui_policy_io *a);
 
 /* ---- 録音・カメラ・動画 (状態はシェル保持) ---- */
 /* レコーダーの操作と状態取得。0 = 成功。 */

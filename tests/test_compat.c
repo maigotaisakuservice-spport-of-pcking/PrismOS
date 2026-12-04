@@ -496,6 +496,28 @@ static int fake_gui_installer(compat_gui_installer *a) {
     return 0;
 }
 
+static compat_gui_policy fake_gui_policy_last;
+
+static int fake_gui_policy(compat_gui_policy *a) {
+    fake_gui_policy_last = *a;
+    a->pin_min_len = 6;
+    a->pin_require_digit = 1;
+    a->lockout_attempts = 5;
+    a->lockout_seconds = 300;
+    a->guest_login = 1;
+    a->store_admin_only = 0;
+    a->auto_security = 1;
+    a->usb_media = 0;
+    a->sel = 0;
+    a->dirty = 0;
+    a->is_admin = 1;
+    if (a->op == COMPAT_GUI_POLICY_SAVE) {
+        a->saved = 1;
+    }
+    memcpy(a->status, "Saved.", 7);
+    return 0;
+}
+
 static const compat_gui_io g_test_gui = {
     .wait_event = fake_gui_wait,
     .time = fake_gui_time,
@@ -521,6 +543,7 @@ static const compat_gui_io g_test_gui = {
     .browser = fake_gui_browser,
     .terminal = fake_gui_terminal,
     .installer = fake_gui_installer,
+    .policy = fake_gui_policy,
 };
 
 static const compat_ext_io g_test_ext_sess = {
@@ -758,7 +781,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 128, "128 built-in files");
+    check(vfs_file_count() == 129, "129 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -1827,6 +1850,65 @@ int main(void) {
         r = make_regs(COMPAT_SYS_GUI_INSTALLER, 0x1000, 0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
               "gui_installer with a bad pointer is EFAULT");
+
+        /* gui_policy: 表示状態のスナップショットが
+         * 書き戻る。SAVE の合図も書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。 */
+        {
+            compat_gui_policy *a =
+                (compat_gui_policy *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_POLICY_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_POLICY,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_policy returns 0");
+        {
+            compat_gui_policy *a =
+                (compat_gui_policy *)(stack + 512);
+            check(a->pin_min_len == 6 &&
+                      a->pin_require_digit == 1 &&
+                      a->lockout_attempts == 5 &&
+                      a->lockout_seconds == 300 &&
+                      a->guest_login == 1 &&
+                      a->store_admin_only == 0 &&
+                      a->auto_security == 1 &&
+                      a->usb_media == 0 && a->is_admin == 1 &&
+                      fake_gui_policy_last.op ==
+                          COMPAT_GUI_POLICY_GET_VIEW,
+                  "gui_policy round-trips the view snapshot");
+        }
+        {
+            compat_gui_policy *a =
+                (compat_gui_policy *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_POLICY_SAVE;
+        }
+        r = make_regs(COMPAT_SYS_GUI_POLICY,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_policy save returns 0");
+        {
+            compat_gui_policy *a =
+                (compat_gui_policy *)(stack + 512);
+            check(a->saved == 1 &&
+                      fake_gui_policy_last.op ==
+                          COMPAT_GUI_POLICY_SAVE,
+                  "gui_policy save copies back the saved flag");
+        }
+        {
+            compat_gui_policy *a =
+                (compat_gui_policy *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_POLICY,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_policy with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_POLICY, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_policy with a bad pointer is EFAULT");
 
         compat_set_context(&g_test_io, &img, malloc, free);
 

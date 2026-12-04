@@ -8,7 +8,7 @@ const char *const PRISM_ACTION_KEYS[PRISM_BIND_COUNT] = {
     "calendar", "search", "photos", "music", "cards",
     "shooter", "sheet", "video", "installer", "mail",
     "docs", "slides", "contacts", "editor", "paint", "store", "clock",
-    "recorder", "camera",
+    "recorder", "camera", "policy",
 };
 
 const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
@@ -16,7 +16,7 @@ const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
     "Calendar", "Search", "Photos", "Music", "Cards",
     "Shooter", "Sheet", "Video", "Installer", "Mail",
     "Docs", "Slides", "Contacts", "Editor", "Paint", "Store", "Clock",
-    "Recorder", "Camera",
+    "Recorder", "Camera", "Policy Editor",
 };
 
 void settings_binds_defaults(uint8_t *binds) {
@@ -54,6 +54,9 @@ void settings_binds_defaults(uint8_t *binds) {
     /* Ctrl+G はエディタの「ファイルを開く」と重なるため
      * カメラは Ctrl+J。 */
     binds[PRISM_ACT_CAMERA] = PRISM_KEY_CTRL_LETTER_BASE + ('j' - 'a');
+    /* Ctrl+Y は全体ショートカットでは未使用のため
+     * ポリシーエディターに割り当てる。 */
+    binds[PRISM_ACT_POLICY] = PRISM_KEY_CTRL_LETTER_BASE + ('y' - 'a');
 }
 
 /* レガシー Ctrl コードと英字の対応 (keyboard.c と同じ)。 */
@@ -178,6 +181,8 @@ void settings_overlay_security(prism_settings *dst,
     dst->pin_require_digit = src->pin_require_digit;
     dst->lockout_attempts = src->lockout_attempts;
     dst->lockout_seconds = src->lockout_seconds;
+    dst->guest_login = src->guest_login;
+    dst->store_admin_only = src->store_admin_only;
 }
 
 void settings_overlay_desktop(prism_settings *dst,
@@ -307,6 +312,8 @@ void settings_defaults(prism_settings *s) {
     s->pin_require_digit = 0;
     s->lockout_attempts = 3;
     s->lockout_seconds = 300;
+    s->guest_login = 1;
+    s->store_admin_only = 0;
     settings_binds_defaults(s->binds);
     s->update_host[0] = '\0';
     s->update_path[0] = '\0';
@@ -703,6 +710,12 @@ size_t settings_serialize(const prism_settings *s, char *buf, size_t cap) {
         num[q] = '\0';
         pos = append_str(buf, cap, pos, num);
     }
+    pos = append_str(buf, cap, pos, "\n");
+    pos = append_str(buf, cap, pos, "guest_login=");
+    pos = append_str(buf, cap, pos, s->guest_login ? "on" : "off");
+    pos = append_str(buf, cap, pos, "\n");
+    pos = append_str(buf, cap, pos, "store_admin_only=");
+    pos = append_str(buf, cap, pos, s->store_admin_only ? "on" : "off");
     pos = append_str(buf, cap, pos, "\n");
     /* ショートカットの割り当て (bind_<アクション>=<キー名>)。 */
     for (int a = 0; a < PRISM_BIND_COUNT; a++) {
@@ -1177,6 +1190,22 @@ int settings_parse(prism_settings *s, const char *text, size_t len) {
             int v = parse_int_value(line + 16);
             if (v >= 0 && v <= 3600) {
                 s->lockout_seconds = v;
+                found = 1;
+            }
+        } else if (starts_with(line, "guest_login=")) {
+            if (strcmp(line + 12, "on") == 0) {
+                s->guest_login = 1;
+                found = 1;
+            } else if (strcmp(line + 12, "off") == 0) {
+                s->guest_login = 0;
+                found = 1;
+            }
+        } else if (starts_with(line, "store_admin_only=")) {
+            if (strcmp(line + 17, "on") == 0) {
+                s->store_admin_only = 1;
+                found = 1;
+            } else if (strcmp(line + 17, "off") == 0) {
+                s->store_admin_only = 0;
                 found = 1;
             }
         } else if (starts_with(line, "update_path=")) {

@@ -3,6 +3,7 @@
 #include "acpi.h"
 
 #include "fb.h"
+#include "gdt.h"
 #include "io.h"
 #include "keyboard.h"
 #include "mouse.h"
@@ -346,6 +347,11 @@ int acpi_enter_s3(void) {
     if (rc == 1) {
         /* Resumed: the wake stub came back with interrupts
          * off; the pre-sleep context had them on. */
+        /* S3 復帰で CPU リセットにより TR が失われる。
+         * ゲストが動く前に読み直さないと、最初の
+         * int $0x80 で TSS.RSP0 の読みが #PF になり
+         * 三重フォルトで死ぬ (第 16 バッチで発覚)。 */
+        gdt_reload_tss();
         /* S3 復帰でファームウェアは 8259 PIC を既定状態
          * (ベクタ基点 0x08/0x70、マスク全閉じ側) に戻す
          * ため、起動時と同じリマップとマスクをやり直す。

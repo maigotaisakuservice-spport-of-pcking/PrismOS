@@ -447,6 +447,7 @@ static const struct {
       app_guest_terminal_len },
     { "app-installer.elf", app_guest_installer,
       app_guest_installer_len },
+    { "app-policy.elf", app_guest_policy, app_guest_policy_len },
     { "app-crash.elf", app_guest_crash, app_guest_crash_len },
 };
 
@@ -575,6 +576,56 @@ int vfs_repair_builtins(void) {
     for (size_t i = 0;
          i < sizeof(builtin_bins) / sizeof(builtin_bins[0]); i++) {
         const char *name = builtin_bins[i].name;
+        const uint8_t *want = (const uint8_t *)builtin_bins[i].data;
+        size_t want_len = builtin_bins[i].len;
+        size_t have_len = 0;
+        const char *have = vfs_read_ptr(name, &have_len);
+        int ok = 0;
+        if (have != NULL && have_len == want_len) {
+            ok = 1;
+            for (size_t j = 0; j < want_len; j++) {
+                if ((uint8_t)have[j] != want[j]) {
+                    ok = 0;
+                    break;
+                }
+            }
+        }
+        if (!ok) {
+            if (vfs_write(name, (const char *)want, want_len) == 0) {
+                fixed++;
+            }
+        }
+    }
+    return fixed;
+}
+
+/* 分離アプリのゲスト (app-*.elf) だけを修復する。
+ * ゲストはカーネルイメージの一部で、利用者が編集・削除
+ * する対象ではない (ストアの取り外しは記録の削除で、
+ * ELF 自体は消さない)。persist_load がディスクの内容
+ * で VFS を置き換えるとゲストが消えてしまい、分離版が
+ * 動かなくなるため、ディスク読み込みの直後に呼ぶ。
+ * 対象は app-*.elf のみ: サンプル (prism.bmp や
+ * hello.elf など) やテキストの組み込みは含めない。
+ * 最小構成のインストールではそれらが無いのが正しい
+ * ため、戻してはいけない。 */
+int vfs_repair_app_guests(void) {
+    if (vfs_alloc == NULL) {
+        return -1;
+    }
+    int fixed = 0;
+    for (size_t i = 0;
+         i < sizeof(builtin_bins) / sizeof(builtin_bins[0]); i++) {
+        const char *name = builtin_bins[i].name;
+        /* app-*.elf のみ (vfs_is_unmodified_app_guest
+         * と同じ名前規則)。 */
+        size_t nl = vfs_len(name);
+        if (nl < 9 || name[0] != 'a' || name[1] != 'p' ||
+            name[2] != 'p' || name[3] != '-' ||
+            name[nl - 4] != '.' || name[nl - 3] != 'e' ||
+            name[nl - 2] != 'l' || name[nl - 1] != 'f') {
+            continue;
+        }
         const uint8_t *want = (const uint8_t *)builtin_bins[i].data;
         size_t want_len = builtin_bins[i].len;
         size_t have_len = 0;

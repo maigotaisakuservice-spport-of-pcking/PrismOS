@@ -55,6 +55,7 @@ GUESTS = [
     ("app-browser.elf", "app-browser.c", "app_guest_browser"),
     ("app-terminal.elf", "app-terminal.c", "app_guest_terminal"),
     ("app-installer.elf", "app-installer.c", "app_guest_installer"),
+    ("app-policy.elf", "app-policy.c", "app_guest_policy"),
     ("app-crash.elf", "app-crash.c", "app_guest_crash"),
 ]
 

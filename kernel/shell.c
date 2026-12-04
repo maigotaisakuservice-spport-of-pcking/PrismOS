@@ -1474,6 +1474,12 @@ static int login_flow_multi(char *pin_out, size_t pin_cap,
     char utext[PRISM_USERS_TEXT_MAX];
     size_t ulen = 0;
     users_load(utext, sizeof(utext), &ulen);
+    /* ポリシー: ゲストログインの可否。値は設定ファイル
+     * からその場で読む (ポリシーエディターでの変更直後
+     * でも効くよう、保持中のコピーには頼らない)。 */
+    prism_settings pol;
+    load_settings(&pol);
+    int guest_ok = pol.guest_login;
     serial_write_line("");
     serial_write_line("PrismOS login");
     /* グラフィカルなログイン画面 (A3): ユーザーチップ +
@@ -1508,9 +1514,12 @@ static int login_flow_multi(char *pin_out, size_t pin_cap,
             }
             off++;
         }
-        memcpy(bootui_login_namebuf[n], "guest", 6);
-        bootui_login_names[n] = bootui_login_namebuf[n];
-        n++;
+        /* ゲストはポリシーで禁止されていれば候補に出さない。 */
+        if (guest_ok) {
+            memcpy(bootui_login_namebuf[n], "guest", 6);
+            bootui_login_names[n] = bootui_login_namebuf[n];
+            n++;
+        }
         bootui_login_nnames = n;
         bootui_prompt("Sign in", "ログイン",
                       "Choose your account, or type its name.",
@@ -1519,7 +1528,11 @@ static int login_flow_multi(char *pin_out, size_t pin_cap,
         bootui_mirror = 2;
         bootui_login_users(bootui_login_names, n, 0);
     }
-    serial_write("User (blank = admin, or guest): ");
+    if (guest_ok) {
+        serial_write("User (blank = admin, or guest): ");
+    } else {
+        serial_write("User (blank = admin): ");
+    }
     char name[PRISM_USER_NAME_MAX + 1];
     read_line_merged(name, sizeof(name));
     bootui_login_nnames = 0;
@@ -1527,6 +1540,18 @@ static int login_flow_multi(char *pin_out, size_t pin_cap,
         memcpy(name, "admin", 6);
     }
     if (strcmp(name, "guest") == 0) {
+        if (!guest_ok) {
+            serial_write_line(
+                "Guest login is disabled by policy.");
+            audit_log_event("policy-deny",
+                            "guest login refused");
+            if (gui) {
+                bootui_message("Guest login is disabled.",
+                               "ゲストログインは無効です", 1);
+            }
+            bootui_mirror = 0;
+            return 0;
+        }
         bootui_mirror = 0;
         guest_session = 1;
         login_kind = 2;
@@ -6751,6 +6776,26 @@ static void store_print_fingerprint(const uint8_t *pk) {
     serial_write_line(hex);
 }
 
+/* ポリシー: ストアの導入・削除を管理者のみに制限して
+ * いる場合、一般ユーザーは拒否する。値は設定ファイル
+ * からその場で読む (ポリシーエディターでの変更直後
+ * でも効くよう、保持中のコピーには頼らない)。 */
+static int store_policy_admin_only(void) {
+    if (current_is_admin()) {
+        return 0;
+    }
+    prism_settings s;
+    load_settings(&s);
+    if (!s.store_admin_only) {
+        return 0;
+    }
+    serial_write_line(
+        "Store installs are restricted to administrators "
+        "by policy.");
+    audit_log_event("policy-deny", "store install by non-admin");
+    return 1;
+}
+
 static void store_flow(char *line) {
     if (guest_session) {
         serial_write_line("Guests cannot use the store.");
@@ -6991,6 +7036,9 @@ static void store_flow(char *line) {
         return;
     }
     if (starts_with_word(arg, "install")) {
+        if (store_policy_admin_only()) {
+            return;
+        }
         const char *p = skip_spaces(arg + 7);
         char target[40];
         size_t q = 0;
@@ -7126,6 +7174,9 @@ static void store_flow(char *line) {
         return;
     }
     if (starts_with_word(arg, "uninstall")) {
+        if (store_policy_admin_only()) {
+            return;
+        }
         const char *p = skip_spaces(arg + 9);
         char name[STOREPKG_NAME_MAX + 1];
         size_t q = 0;
@@ -7982,6 +8033,10 @@ session_start:
         }
         if (line_eq(line, "appisol crash installer")) {
             desktop_installer_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash policy")) {
+            desktop_policy_crash_for_test();
             continue;
         }
         if (line_eq(line, "uvc")) {

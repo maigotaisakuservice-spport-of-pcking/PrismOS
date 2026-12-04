@@ -275,6 +275,13 @@ int gui_installer(gui_installer_io *a) {
                : -1;
 }
 
+int gui_policy(gui_policy_io *a) {
+    return gui_call(SYS_GUI_POLICY, (uint64_t)(uintptr_t)a, 0,
+                    0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
 long gui_textclip_get(char *buf, size_t cap) {
     static gui_textclip_io io;
     g_memset(&io, 0, sizeof(io));

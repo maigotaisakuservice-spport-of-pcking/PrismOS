@@ -98,6 +98,10 @@ typedef int (*guisess_terminal_fn)(compat_gui_terminal *a);
  * すべての副作用はシェル側が保持)。 */
 typedef int (*guisess_installer_fn)(compat_gui_installer *a);
 
+/* ポリシーエディターの委譲操作 (値・保存・権限判定は
+ * シェル側が保持)。 */
+typedef int (*guisess_policy_fn)(compat_gui_policy *a);
+
 typedef struct {
     guisess_theme_fn theme;
     guisess_alarm_fn alarm;
@@ -118,6 +122,7 @@ typedef struct {
     guisess_browser_fn browser;
     guisess_terminal_fn terminal;
     guisess_installer_fn installer;
+    guisess_policy_fn policy;
 } guisess_hooks;
 
 void guisess_register_hooks(const guisess_hooks *hooks);

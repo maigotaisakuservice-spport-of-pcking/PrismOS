@@ -34,5 +34,8 @@
  * 1 回だけ呼ぶ。 */
 void gdt_init(void);
 void gdt_load_existing(void);
+/* S3 復帰用: リセットで失われた TR を読み直す (busy を
+ * 落としてから LTR)。復帰直後、ゲストが動く前に呼ぶ。 */
+void gdt_reload_tss(void);
 
 #endif /* PRISM_GDT_H */

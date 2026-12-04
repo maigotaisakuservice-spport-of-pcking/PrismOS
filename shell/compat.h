@@ -230,6 +230,19 @@
  * 無く、構造体にも載らない。 */
 #define COMPAT_SYS_GUI_INSTALLER 50 /* (ptr compat_gui_installer)
                                      * -> 0 / -EINVAL */
+/* 110 本プログラム第 1 弾 (ポリシーエディター)。機械全体に
+ * 適用する管理ポリシーを管理者だけが編集する委譲型
+ * (遠隔描画): ポリシーの値・保存・権限判定はすべて
+ * シェル側に残し、ゲストはスナップショットの描画と
+ * キー/クリックの受け渡しだけを担う。値は settings.txt
+ * のセキュリティ項目 (pin_min_len / pin_require_digit /
+ * lockout_attempts / lockout_seconds / guest_login /
+ * store_admin_only / auto_security / usb_media) で、
+ * 保存は設定アプリと同じ合流保存
+ * (save_shared_settings) を使う。秘密は構造体に載ら
+ * ない。 */
+#define COMPAT_SYS_GUI_POLICY 51 /* (ptr compat_gui_policy)
+                                  * -> 0 / -EINVAL */
 /* PE ゲストの WndProc 戻り (27H2 段階 3)。ランナーが
  * WndProc を呼ぶとき、戻り先スタブがこの番号を呼び、
  * WndProc の戻り値を r10 で渡す。振り分けは pe.c 側の
@@ -745,7 +758,7 @@ typedef struct {
     uint32_t ds_pin_require_digit;
     uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
     uint32_t fb_h;
-    uint8_t binds[24]; /* out: ショートカット割り当て */
+    uint8_t binds[25]; /* out: ショートカット割り当て */
     /* ショートカットページ。 */
     uint32_t bind_selected;
     uint32_t bind_capture;
@@ -775,7 +788,7 @@ typedef struct {
     uint32_t sec_lock_seconds;
     uint32_t sec_dirty;
     char sec_status[128];
-    uint8_t desk_allowed[24];
+    uint8_t desk_allowed[25];
     /* 更新ページ。 */
     uint32_t upd_selected;
     int32_t upd_check_rc;
@@ -1017,6 +1030,43 @@ typedef struct {
     char error[96];        /* エラー文 (表示用、そのまま) */
 } compat_gui_installer;
 
+/* ポリシーエディターの委譲 (GUI_POLICY)。値はすべて
+ * シェル側の下書きで保持し、SAVE で設定ファイルへ
+ * 書き込む。行の順序は固定: 0 pin_min_len、1
+ * pin_require_digit、2 lockout_attempts、3
+ * lockout_seconds、4 guest_login、5 store_admin_only、
+ * 6 auto_security、7 usb_media。 */
+#define COMPAT_GUI_POLICY_GET_VIEW 0
+#define COMPAT_GUI_POLICY_KEY      1
+#define COMPAT_GUI_POLICY_SAVE     2
+#define COMPAT_GUI_POLICY_ROWS     8
+
+typedef struct {
+    uint32_t op;
+    /* KEY (in): デスクトップのキーコード。 */
+    uint32_t code;
+    /* KEY (out): 1 = 終了を促す (Esc で戻り先が無い)。 */
+    uint32_t exit_req;
+    /* GET_VIEW (out): 1 = 管理者 (0 = 拒否表示)。 */
+    uint32_t is_admin;
+    /* GET_VIEW (out): 選択中の行 (0..7) と下書きの値。 */
+    int32_t sel;
+    int32_t pin_min_len;     /* 4..16 */
+    int32_t pin_require_digit;
+    int32_t lockout_attempts; /* 1..10 */
+    int32_t lockout_seconds;  /* 0/60/300/900/3600 */
+    int32_t guest_login;
+    int32_t store_admin_only;
+    int32_t auto_security;
+    int32_t usb_media; /* 0 = 許可、1 = 禁止 */
+    /* GET_VIEW (out): 未保存の変更がある。 */
+    uint32_t dirty;
+    /* SAVE (out): 1 = 保存した。 */
+    uint32_t saved;
+    /* GET_VIEW (out): 状態文 (表示用、そのまま)。 */
+    char status[128];
+} compat_gui_policy;
+
 /* GUI_THEME の結果。色は 0xRRGGBB。セル寸法と AA 本文
  * サイズはデスクトップの現在の設定に一致する。マウス位置
  * は内容相対 (ホバー判定用)。 */
@@ -1240,6 +1290,8 @@ typedef struct {
      * いる。 */
     int (*terminal)(compat_gui_terminal *a);
     int (*installer)(compat_gui_installer *a);
+    /* ポリシーエディター (値・保存・権限判定はシェル保持)。 */
+    int (*policy)(compat_gui_policy *a);
 } compat_gui_io;
 
 /* 入出力のフック。 */

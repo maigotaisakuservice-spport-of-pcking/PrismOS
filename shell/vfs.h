@@ -83,6 +83,7 @@ int vfs_delete(const char *name);
  * 一切触らない。直したファイルの数を返す。アロケータ未設定の
  * 場合は -1。 */
 int vfs_repair_builtins(void);
+int vfs_repair_app_guests(void);
 
 /* 組み込みファイルかどうか。1 = 組み込み、0 = ユーザーのファイル。 */
 int vfs_is_builtin(const char *name);

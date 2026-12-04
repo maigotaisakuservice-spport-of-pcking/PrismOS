@@ -116,12 +116,17 @@ def main():
         check("feed_news=10.0.2.2:%d/news.txt" % PORT in out,
               "settings.txt has the news feed URL")
 
-        # ランチャーからウィジェットを開く。
-        # 項目位置: アプリ21 + 窓3 の次 (index 24) =
-        # 6 列タイルの col 0, row 4。
+        # ランチャーからウィジェットを開く。ウィジェットは
+        # 最後の項目 (index 28 = 表示アプリ 25 + 窓 3 の次)。
+        # 以前のマウス座標 (370, 687) は 6 列タイルのどの
+        # 項目にも当たらない古い値だったため、キー操作で
+        # 移動する (下 4 回で row 4、右 4 回で col 4)。
         b.open_launcher()
-        b.mouse_to(370, 687)
-        b.mouse_click()
+        for _ in range(4):
+            b.key("down", 0.3)
+        for _ in range(4):
+            b.key("right", 0.3)
+        b.key("ret", 0.8)
         b.wait_for("widgets: weather ok", 30, "weather fetch")
         check(True, "weather feed fetched")
         b.wait_for("widgets: news ok", 20, "news fetch")

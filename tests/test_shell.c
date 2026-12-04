@@ -191,6 +191,35 @@ int main(void) {
     run(&st, "rm", out, sizeof(out));
     CHECK_CONTAINS(out, "usage:");
 
+    /* 分離アプリのゲスト修復: ゲスト ELF を消しても組み込み
+     * コピーから戻り、利用者ファイルは触らない
+     * (persist_load が組み込みを全部消すため、ディスク読み込み
+     * 後の分離版の復旧に使う)。 */
+    {
+        size_t glen = 0;
+        const char *g = vfs_read_ptr("app-crash.elf", &glen);
+        CHECK(g != NULL && glen > 0);
+        char *copy = malloc(glen);
+        CHECK(copy != NULL);
+        memcpy(copy, g, glen);
+        CHECK(vfs_delete("app-crash.elf") == 0);
+        CHECK(vfs_read_ptr("app-crash.elf", &glen) == NULL);
+        CHECK(vfs_write("keep.txt", "mine", 4) == 0);
+        int fixed = vfs_repair_app_guests();
+        CHECK(fixed == 1);
+        size_t glen2 = 0;
+        const char *g2 = vfs_read_ptr("app-crash.elf", &glen2);
+        CHECK(g2 != NULL && glen2 == glen &&
+              memcmp(g2, copy, glen) == 0);
+        free(copy);
+        /* 利用者ファイルはそのまま。2 回目は直すものが無い。 */
+        size_t klen = 0;
+        CHECK(vfs_read_ptr("keep.txt", &klen) != NULL &&
+              klen == 4);
+        CHECK(vfs_repair_app_guests() == 0);
+        CHECK(vfs_delete("keep.txt") == 0);
+    }
+
     /* VFS の上限 (PRISM_VFS_MAX_FILES) まで。組み込み
      * ファイルの件数は増えることがあるため、空きを
      * 数えてから満杯にする。 */

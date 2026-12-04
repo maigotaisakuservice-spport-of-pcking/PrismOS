@@ -1888,6 +1888,29 @@ static int64_t sys_gui_installer(uint64_t ptr) {
     return 0;
 }
 
+/* ポリシーエディターの委譲。値・保存・権限判定はすべて
+ * フック側 (シェル) にあり、ここは検証と受け渡しだけを
+ * 行う。 */
+static int64_t sys_gui_policy(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->policy == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_policy))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_policy a =
+        *(const compat_gui_policy *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_POLICY_SAVE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->policy(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_policy *)(uintptr_t)ptr = a;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
@@ -2006,6 +2029,8 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_gui_terminal(r->rdi);
     case COMPAT_SYS_GUI_INSTALLER:
         return sys_gui_installer(r->rdi);
+    case COMPAT_SYS_GUI_POLICY:
+        return sys_gui_policy(r->rdi);
     case COMPAT_SYS_WNDPROC_RET:
         return pe_wndproc_returned(r);
     case COMPAT_SYS_THREAD_RET:

@@ -1145,6 +1145,23 @@ int persist_load(void) {
             loaded++;
         }
     }
+    /* 分離アプリのゲストはディスクに書き戻さない設計
+     * (第 12 バッチ: カーネルイメージの一部で、ディスクの
+     * ファイル表をゲストで埋めないため) だが、この読み込み
+     * が VFS の組み込みを全部消すため、そのままでは分離版
+     * が一切動かなくなる (内蔵版への退避だけが残る)。
+     * ポリシーエディターのように内蔵版が無いアプリは
+     * 開けなくなる。ゲストは利用者が編集・削除する対象
+     * ではないので、ここで組み込みコピーから戻す。
+     * 利用者ファイルとテキストの組み込みは触らない。 */
+    {
+        int restored = vfs_repair_app_guests();
+        if (restored > 0) {
+            serial_write("[boot] disk: restored ");
+            print_u64_serial((uint64_t)restored);
+            serial_write_line(" app guest(s)");
+        }
+    }
     last_sync_seq = vfs_change_seq();
     serial_write("[boot] disk: loaded ");
     print_u64_serial((uint64_t)loaded);

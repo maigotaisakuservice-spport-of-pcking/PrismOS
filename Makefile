@@ -726,6 +726,9 @@ ime-apps-test: $(ISO)
 mail-setup-test: $(ISO)
 > python3 scripts/mail-setup-test.py
 
+policy-test: $(ISO)
+> python3 scripts/policy-test.py
+
 clock-gui-test: $(ISO)
 > python3 scripts/clock-gui-test.py
 

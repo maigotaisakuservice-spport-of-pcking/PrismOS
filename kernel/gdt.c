@@ -101,6 +101,20 @@ void gdt_init(void) {
 /* AP 用: 既存の GDT を読み直すだけ (LTR はしない。
  * TSS は BSP のものを指したままだが、AP はタスク切替を
  * しないので問題ない)。 */
+/* S3 復帰用: CPU リセットで TR が失われる。GDT の TSS
+ * 記述子は起動時の LTR で busy (type 0xB) のままなので、
+ * そのまま LTR すると #GP になる。busy を落として
+ * (type 0xB -> 0x9) から読み直す。リング 3 のゲストが
+ * 1 回でも int $0x80 を実行する前に呼ぶこと。TR が無い
+ * と最初のリング遷移で TSS.RSP0 (番地 4) の読みが
+ * #PF になり、二重フォルトを経て三重フォルトで機械が
+ * 死ぬ (第 16 バッチの power-menu-test で発覚: 設置済み
+ * 起動で端末ゲストが動き始めた途端に復帰直後に死んだ)。 */
+void gdt_reload_tss(void) {
+    gdt[9].access = (uint8_t)(gdt[9].access & (uint8_t)~0x02u);
+    __asm__ volatile("ltr %0" : : "r"((uint16_t)GDT_TSS));
+}
+
 void gdt_load_existing(void) {
     gdt_ptr ptr;
     ptr.limit = (uint16_t)(sizeof(gdt) - 1);

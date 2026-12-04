@@ -1811,11 +1811,11 @@ def main():
                 % (purple, yellow))
         print("ok: per-app icons drawn (music purple %d, "
               "folder yellow %d)" % (purple, yellow))
-        # Calculator は窓項目の index 25 (アプリ24 の次、
-        # kind 1)。タイル配置では col 1, row 4、中心は
-        # (397, 588) (UI 作り直し後のジオメトリ + この
+        # Calculator は窓項目の index 26 (アプリ25 の次、
+        # kind 1)。タイル配置では col 2, row 4、中心は
+        # (559, 588) (UI 作り直し後のジオメトリ + この
         # 時点では Dock が下に表示されパネルがその分上がる)。
-        mouse_move(397 - 550, 588 - 776)
+        mouse_move(559 - 550, 588 - 776)
         mouse_click()
         wait_for("window: opened Calculator", 20,
                  "calculator window opens")

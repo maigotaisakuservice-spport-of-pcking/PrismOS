@@ -277,6 +277,20 @@ int main(void) {
     CHECK(s2.text_scale == 2);
     CHECK(s2.osk == 1);
     CHECK(s2.narrator == 1);
+    /* ポリシー2項目の往復 (guest_login / store_admin_only)。
+     * 既定値は guest_login=1、store_admin_only=0。 */
+    settings_defaults(&s2);
+    CHECK(s2.guest_login == 1);
+    CHECK(s2.store_admin_only == 0);
+    s.guest_login = 0;
+    s.store_admin_only = 1;
+    n = settings_serialize(&s, buf, sizeof(buf));
+    CHECK(contains(buf, "guest_login=off"));
+    CHECK(contains(buf, "store_admin_only=on"));
+    settings_defaults(&s2);
+    CHECK(settings_parse(&s2, buf, n) == 1);
+    CHECK(s2.guest_login == 0);
+    CHECK(s2.store_admin_only == 1);
     /* デスクトップ側オーバーレイが3項目を運ぶ。 */
     {
         prism_settings dst, src;

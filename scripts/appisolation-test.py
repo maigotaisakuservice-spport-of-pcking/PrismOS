@@ -158,7 +158,19 @@ Verifies the GUI-session isolation (kernel/guisess.c):
      pre-batch tree and mirrored unchanged), crashing
      the suspended installer guest is contained, and
      reopening restarts the guest.
- 26. With all twenty-four app sessions alive (suspended),
+ 26. The Policy Editor app (Ctrl+Y) runs isolated: the
+     guest renders the shell-side snapshot (values,
+     saves and permission checks stay shell-side;
+     opening is admin-only), arrow keys move the
+     selection and change values through the shell-side
+     key dispatch, S saves to settings.txt (verified
+     from the shell, then restored), Esc leaves to the
+     terminal (the desktop's global Esc handling
+     preempts the editor's own exit — the same
+     pre-existing behavior as the installer), crashing
+     the suspended policy guest is contained, and
+     reopening restarts the guest.
+ 27. With all twenty-five app sessions alive (suspended),
      the crash test runs again and still passes — one
      app's death does not disturb the others or the
      shell.
@@ -2174,7 +2186,79 @@ def main():
         b.key("esc", 1.0)
         time.sleep(1.0)
 
-        # 26. Back to the terminal; the twenty-four sessions
+        # 26. Policy Editor (isolated): the guest renders
+        #    the shell-side snapshot; values, saves and
+        #    permission checks stay shell-side. Opening is
+        #    admin-only (this boot logs in as admin).
+        b.key("ctrl-y", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-policy.elf", 20)
+        b.wait_for("policy: isolated app started", 20)
+        check(True, "policy session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("58-policy.ppm")
+        pol_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                               cx0 + 900, cy0 + 400)
+        check(pol_n > 200,
+              "policy editor renders in the guest "
+              "(%d px)" % pol_n)
+        # Move to the guest_login row (row 4) and toggle
+        # it off, then save with S.
+        for _ in range(4):
+            b.key("down", 0.3)
+        b.key("right", 0.5)
+        b.key("s", 0.5)
+        b.wait_for("policy: saved", 20)
+        check(True, "policy save reported")
+        # Esc leaves to the terminal (global Esc handling
+        # preempts the editor's own exit, as with the
+        # installer). Verify the value in settings.txt
+        # from the shell, then restore it.
+        b.key("esc", 1.0)
+        out = b.cmd_output("cat settings.txt")
+        check("guest_login=off" in out,
+              "guest_login=off saved to settings.txt: "
+              "%r" % out[:200])
+        # Reopening resumes the suspended session (no
+        # fresh start log), so prove it is back by its
+        # rendering, then toggle the value back on.
+        b.key("ctrl-y", 1.0)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("59-policy-reopen.ppm")
+        pol_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                               cx0 + 900, cy0 + 400)
+        check(pol_n > 200,
+              "policy editor renders again on reopen "
+              "(%d px)" % pol_n)
+        for _ in range(4):
+            b.key("down", 0.3)
+        b.key("right", 0.5)
+        b.key("s", 0.5)
+        b.wait_for("policy: saved", 20)
+        b.key("esc", 1.0)
+        out = b.cmd_output("cat settings.txt")
+        check("guest_login=on" in out,
+              "guest_login restored to on: %r" % out[:200])
+        # Crash the suspended policy guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash policy")
+        b.wait_for("policy: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Policy Editor' crashed", 20)
+        check(True, "policy guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the policy crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        b.key("ctrl-y", 1.0)
+        b.wait_for("policy: isolated app started", 20)
+        check(True, "policy guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 27. Back to the terminal; the twenty-five sessions
         #    stay alive (suspended). The crash test must
         #    still pass.
         #    (Switching modes prints no new prompt — the shell

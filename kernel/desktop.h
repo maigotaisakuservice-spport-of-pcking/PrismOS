@@ -111,6 +111,7 @@ void desktop_appguard_selftest(void);
  * 内蔵端末への復帰を検証する)。 */
 void desktop_terminal_crash_for_test(void);
 void desktop_installer_crash_for_test(void);
+void desktop_policy_crash_for_test(void);
 
 /* Shared text clipboard (Notes line copy/cut/paste, Files
  * name copy). */

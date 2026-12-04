@@ -72,6 +72,10 @@
  * インストールの実行はターン終了後にシェル側が行う。 */
 #define SYS_GUI_INSTALLER 50   /* (ptr gui_installer_io)
                                 * -> 0/-22 */
+/* 110 本プログラム第 1 弾 (ポリシーエディター、遠隔描画)。
+ * 値・保存・権限判定はすべてシェル側。 */
+#define SYS_GUI_POLICY 51      /* (ptr gui_policy_io)
+                                * -> 0/-22 */
 
 #define GUI_MAILBOX_VA 0x0000600000000000ULL
 #define GUI_SURFACE_VA 0x0000600000100000ULL
@@ -538,7 +542,7 @@ typedef struct {
     uint32_t ds_pin_require_digit;
     uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
     uint32_t fb_h;
-    uint8_t binds[24]; /* out: ショートカット割り当て */
+    uint8_t binds[25]; /* out: ショートカット割り当て */
     /* ショートカットページ。 */
     uint32_t bind_selected;
     uint32_t bind_capture;
@@ -767,6 +771,32 @@ typedef struct {
     char phase[64];
     char error[96];
 } gui_installer_io;
+
+/* ポリシーエディターの委譲 (GUI_POLICY)。レイアウトは
+ * compat_gui_policy (shell/compat.h) と一致させる。 */
+#define GUI_POLICY_GET_VIEW 0
+#define GUI_POLICY_KEY      1
+#define GUI_POLICY_SAVE     2
+#define GUI_POLICY_ROWS     8
+
+typedef struct {
+    uint32_t op;
+    uint32_t code;     /* KEY (in) */
+    uint32_t exit_req; /* KEY (out) */
+    uint32_t is_admin; /* GET_VIEW (out) */
+    int32_t sel;
+    int32_t pin_min_len;
+    int32_t pin_require_digit;
+    int32_t lockout_attempts;
+    int32_t lockout_seconds;
+    int32_t guest_login;
+    int32_t store_admin_only;
+    int32_t auto_security;
+    int32_t usb_media;
+    uint32_t dirty;
+    uint32_t saved;    /* SAVE (out) */
+    char status[128];
+} gui_policy_io;
 
 #define KEY_F1 0x81
 #define KEY_F2 0x82
