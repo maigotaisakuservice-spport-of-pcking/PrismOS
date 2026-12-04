@@ -27377,7 +27377,11 @@ static int sess_files_io(compat_gui_files *a) {
     case COMPAT_GUI_FILES_GET_ENTRY: {
         int count = vfs_file_count();
         a->count = (uint32_t)count;
-        if ((int)a->index >= count) {
+        /* index はゲスト供給の uint32_t。符号付きへ
+         * キャストして比べると 0x80000000 以上が負に
+         * 見えて検査をすり抜けるため、符号無しで比べる
+         * (メール/ストアと同じ対策)。 */
+        if (a->index >= (uint32_t)count) {
             a->result = 1;
             break;
         }
@@ -27856,7 +27860,7 @@ static void sess_mail_fill_entry(compat_gui_mail *a) {
     a->from[0] = '\0';
     a->subject[0] = '\0';
     a->date[0] = '\0';
-    if ((int)a->index >= mail_list_count) {
+    if (a->index >= (uint32_t)mail_list_count) {
         return;
     }
     const char *who =
@@ -27876,6 +27880,10 @@ static void sess_mail_fill_entry(compat_gui_mail *a) {
 }
 
 static int sess_mail_io(compat_gui_mail *a) {
+    /* index はゲスト供給の uint32_t。符号付きへ
+     * キャストして比べると 0x80000000 以上が負に見えて
+     * 検査をすり抜け、後続の配列参照が範囲外になる。
+     * 以下の全検査は符号無しのまま行う。 */
     switch (a->op) {
     case COMPAT_GUI_MAIL_GET_STATE: {
         a->configured = mail_configured() ? 1u : 0u;
@@ -27909,7 +27917,7 @@ static int sess_mail_io(compat_gui_mail *a) {
         a->len = 0;
         a->total = 0;
         a->name[0] = '\0';
-        if ((int)a->index >= mail_list_count || a->buf == 0) {
+        if (a->index >= (uint32_t)mail_list_count || a->buf == 0) {
             break;
         }
         const char *name =
@@ -27989,7 +27997,7 @@ static int sess_mail_io(compat_gui_mail *a) {
         sess_mail_fill_entry(a);
         a->len = 0;
         a->total = 0;
-        if ((int)a->index < mail_list_count && a->buf != 0) {
+        if (a->index < (uint32_t)mail_list_count && a->buf != 0) {
             static char pv_body[COMPAT_GUI_MAIL_TEXT_MAX];
             int bn = mail_msg_body((int)a->index, pv_body,
                                    sizeof(pv_body) - 1);
@@ -28043,7 +28051,7 @@ static int sess_mail_io(compat_gui_mail *a) {
         a->subject[0] = '\0';
         a->len = 0;
         a->total = 0;
-        if ((int)a->index < mail_list_count) {
+        if (a->index < (uint32_t)mail_list_count) {
             mail_viewing = (int)a->index;
             mail_start_reply(a->forward ? 1 : 0);
             inst_copy(a->to, sizeof(a->to), mail_to);
@@ -28066,7 +28074,7 @@ static int sess_mail_io(compat_gui_mail *a) {
     }
     case COMPAT_GUI_MAIL_MOVE:
         sess_mail_sync(a);
-        if ((int)a->index < mail_list_count &&
+        if (a->index < (uint32_t)mail_list_count &&
             a->name[0] != '\0') {
             mail_set_folder_of(mail_num_of((int)a->index),
                                a->name);
@@ -28081,7 +28089,7 @@ static int sess_mail_io(compat_gui_mail *a) {
         break;
     case COMPAT_GUI_MAIL_DELETE: {
         sess_mail_sync(a);
-        if ((int)a->index < mail_list_count) {
+        if (a->index < (uint32_t)mail_list_count) {
             const char *name =
                 vfs_file_name(mail_list_idx[a->index]);
             char tmp[32];
@@ -28785,6 +28793,10 @@ static int sess_settings_io(compat_gui_settings *a) {
 }
 
 static int sess_store_io(compat_gui_store *a) {
+    /* index はゲスト供給の uint32_t。符号付きへ
+     * キャストして比べると 0x80000000 以上が負に見えて
+     * 検査をすり抜け、後続の配列参照が範囲外になる。
+     * 以下の全検査は符号無しのまま行う。 */
     a->refused = 0;
     a->saved = 0;
     a->close_pending = 0;
@@ -28803,7 +28815,7 @@ static int sess_store_io(compat_gui_store *a) {
         break;
     case COMPAT_GUI_STORE_INSTALL:
         if (!sess_store_gate(a)) {
-            if ((int)a->index < store_ui_count) {
+            if (a->index < (uint32_t)store_ui_count) {
                 store_ui_sel = (int)a->index;
                 store_ui_install();
             }
@@ -28812,7 +28824,7 @@ static int sess_store_io(compat_gui_store *a) {
         break;
     case COMPAT_GUI_STORE_UNINSTALL:
         if (!sess_store_gate(a)) {
-            if ((int)a->index < store_ui_count) {
+            if (a->index < (uint32_t)store_ui_count) {
                 if (prism_store_uninstall(
                         store_ui_names[a->index]) == 0) {
                     inst_copy(store_ui_status,
@@ -28902,7 +28914,7 @@ static int sess_store_io(compat_gui_store *a) {
     }
     case COMPAT_GUI_STORE_APP_LIST: {
         a->app_count = DESK_APP_COUNT;
-        if ((int)a->index >= DESK_APP_COUNT) {
+        if (a->index >= (uint32_t)DESK_APP_COUNT) {
             return -1;
         }
         desktop_mode m = desk_standard_apps[a->index];
@@ -28922,7 +28934,7 @@ static int sess_store_io(compat_gui_store *a) {
         if (sess_store_gate(a)) {
             break;
         }
-        if ((int)a->index >= DESK_APP_COUNT) {
+        if (a->index >= (uint32_t)DESK_APP_COUNT) {
             return -1;
         }
         desktop_mode m = desk_standard_apps[a->index];
