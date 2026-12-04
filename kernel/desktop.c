@@ -116,10 +116,12 @@ typedef enum {
     DESK_NOTIF = 20,
     DESK_CLOCK = 21,
     DESK_RECORDER = 22,
-    DESK_CAMERA = 23
+    DESK_CAMERA = 23,
+    /* 110 本プログラム第 1 弾: ポリシーエディター。 */
+    DESK_POLICY = 24
 } desktop_mode;
 
-#define DESK_APP_COUNT 24
+#define DESK_APP_COUNT 25
 
 /* Which apps the Dock shows. A minimal install (settings
  * install_profile=minimal) shows only the terminal, the file
@@ -132,6 +134,7 @@ static const desktop_mode desk_standard_apps[DESK_APP_COUNT] = {
     DESK_INSTALLER, DESK_MAIL, DESK_DOCS, DESK_SLIDES,
     DESK_CONTACTS, DESK_EDITOR, DESK_PAINT, DESK_STORE,
     DESK_NOTIF, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
+    DESK_POLICY,
 };
 static const desktop_mode desk_minimal_apps[4] = {
     DESK_TERMINAL, DESK_FILES, DESK_SETTINGS, DESK_BROWSER,
@@ -1542,6 +1545,9 @@ static const char *mode_name(desktop_mode m) {
     }
     if (m == DESK_CAMERA) {
         return L("Camera", "カメラ");
+    }
+    if (m == DESK_POLICY) {
+        return L("Policy Editor", "ポリシーエディター");
     }
     return L("Terminal", "ターミナル");
 }
@@ -3017,6 +3023,9 @@ static void net_panel_close_on_start(void);
 static void draw_clockapp(void);
 static int sess_draw(desktop_mode m);
 static int sess_redraw_event(desktop_mode m);
+static int sess_deliver(desktop_mode m,
+                        const compat_gui_event *ev);
+static void draw_policy_unavailable(void);
 /* 端末ゲストへの出力同期 (世代が進んでいたら再描画)。 */
 static void sess_term_sync(void);
 /* 設定のキー処理本体 (内蔵版と分離版フックで共用)。 */
@@ -3738,7 +3747,8 @@ static const char *bind_action_name(int i) {
         DESK_MUSIC, DESK_CARDS, DESK_SHOOTER, DESK_SHEET,
         DESK_VIDEO, DESK_INSTALLER, DESK_MAIL, DESK_DOCS,
         DESK_SLIDES, DESK_CONTACTS, DESK_EDITOR, DESK_PAINT,
-        DESK_STORE, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA};
+        DESK_STORE, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
+        DESK_POLICY};
     if (i == PRISM_ACT_SEARCH) {
         return L("Search", "検索");
     }
@@ -21740,6 +21750,12 @@ static void draw_window(void) {
         if (!sess_draw(DESK_CAMERA)) {
             draw_camera();
         }
+    } else if (desk_mode == DESK_POLICY) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_POLICY)) {
+            draw_policy_unavailable();
+        }
     } else if (desk_mode == DESK_SETTINGS) {
         if (!sess_draw(DESK_SETTINGS)) {
             draw_settings();
@@ -22235,6 +22251,25 @@ static const char *const APP_ICONS[DESK_APP_COUNT + 10][16] = {
         "................",
         "................",
         "................",
+        "................",
+        "................",
+    },
+    /* DESK_POLICY: 青い盾 + 白いチェック (管理ポリシー)。 */
+    {
+        "................",
+        ".....KKKKKK.....",
+        "....KBBBBBBK....",
+        "...KBBBBBBBBK...",
+        "...KBBBBBBBBK...",
+        "...KBBWBBBBBK...",
+        "...KBBBWBBBBK...",
+        "...KBBBBWBBBK...",
+        "...KBBBBBWBBK...",
+        "...KBBBBBBBBK...",
+        "....KBBBBBBK....",
+        ".....KBBBBK.....",
+        "......KBBK......",
+        ".......KK.......",
         "................",
         "................",
     },
@@ -26915,6 +26950,8 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-terminal.elf";
     case DESK_INSTALLER:
         return "app-installer.elf";
+    case DESK_POLICY:
+        return "app-policy.elf";
     default:
         return NULL;
     }
@@ -28792,6 +28829,32 @@ static int sess_settings_io(compat_gui_settings *a) {
     return 0;
 }
 
+/* ポリシー: ストアの導入・削除を管理者のみに制限して
+ * いる場合、一般ユーザーは拒否する (閲覧・更新は可)。
+ * 値は desk_settings から読む (ポリシーエディターの
+ * 保存で更新される)。 */
+static int sess_store_policy_deny(compat_gui_store *a) {
+    if (shell_current_user_is_admin() ||
+        !desk_settings.store_admin_only) {
+        return 0;
+    }
+    inst_copy(store_ui_status, sizeof(store_ui_status),
+              L("Store installs are restricted to "
+                "administrators.",
+                "ストアの導入は管理者のみに制限されています"));
+    serial_write_line("store-ui: non-admin refused by policy");
+    audit_log_event("policy-deny", "store install by non-admin");
+    a->refused = 1;
+    size_t p = 0;
+    while (store_ui_status[p] != '\0' &&
+           p + 1 < sizeof(a->status)) {
+        a->status[p] = store_ui_status[p];
+        p++;
+    }
+    a->status[p] = '\0';
+    return 1;
+}
+
 static int sess_store_io(compat_gui_store *a) {
     /* index はゲスト供給の uint32_t。符号付きへ
      * キャストして比べると 0x80000000 以上が負に見えて
@@ -28814,7 +28877,7 @@ static int sess_store_io(compat_gui_store *a) {
         }
         break;
     case COMPAT_GUI_STORE_INSTALL:
-        if (!sess_store_gate(a)) {
+        if (!sess_store_gate(a) && !sess_store_policy_deny(a)) {
             if (a->index < (uint32_t)store_ui_count) {
                 store_ui_sel = (int)a->index;
                 store_ui_install();
@@ -28823,7 +28886,7 @@ static int sess_store_io(compat_gui_store *a) {
         }
         break;
     case COMPAT_GUI_STORE_UNINSTALL:
-        if (!sess_store_gate(a)) {
+        if (!sess_store_gate(a) && !sess_store_policy_deny(a)) {
             if (a->index < (uint32_t)store_ui_count) {
                 if (prism_store_uninstall(
                         store_ui_names[a->index]) == 0) {
@@ -29442,6 +29505,243 @@ static int sess_installer_io(compat_gui_installer *a) {
         return -1;
     }
     return 0;
+}
+
+/* ---- ポリシーエディター (110 本プログラム第 1 弾) ----
+ * 機械全体に適用する管理ポリシーを管理者だけが編集する
+ * 分離アプリ。設定アプリと同じ「遠隔描画」型: 値・保存・
+ * 権限判定はすべてシェル側に残し、ゲストは GET_VIEW の
+ * スナップショットで描画し、KEY / SAVE をここへ委譲する。
+ * 値は settings.txt のセキュリティ項目で、保存は設定
+ * アプリと同じ合流保存 (save_shared_settings) を使う。
+ * 開くこと自体が管理者限定 (switch_mode で拒否する) で、
+ * 保存時にも管理者判定を繰り返す (多重防御)。下書きは
+ * 開くたびに desk_settings から写し、保存するまで
+ * settings.txt には触れない。 */
+
+/* 下書きと状態。 */
+static int32_t pol_sel;
+static int32_t pol_pin_min_len;
+static int32_t pol_pin_require_digit;
+static int32_t pol_lockout_attempts;
+static int32_t pol_lockout_seconds;
+static int32_t pol_guest_login;
+static int32_t pol_store_admin_only;
+static int32_t pol_auto_security;
+static int32_t pol_usb_media;
+static int pol_dirty;
+static char pol_status[128];
+
+/* lockout_seconds の切替候補 (設定の許容範囲 0..3600 内)。 */
+static const int32_t pol_lock_presets[] = {0, 60, 300, 900, 3600};
+#define POL_LOCK_PRESETS \
+    ((int)(sizeof(pol_lock_presets) / sizeof(pol_lock_presets[0])))
+
+static void pol_set_status(const char *s) {
+    inst_copy(pol_status, sizeof(pol_status), s);
+}
+
+/* 開くたびに下書きを保存済みの値から写す。 */
+static void policy_enter(void) {
+    pol_sel = 0;
+    pol_pin_min_len = desk_settings.pin_min_len;
+    pol_pin_require_digit = desk_settings.pin_require_digit;
+    pol_lockout_attempts = desk_settings.lockout_attempts;
+    pol_lockout_seconds = desk_settings.lockout_seconds;
+    pol_guest_login = desk_settings.guest_login;
+    pol_store_admin_only = desk_settings.store_admin_only;
+    pol_auto_security = desk_settings.auto_security;
+    pol_usb_media = desk_settings.usb_media;
+    pol_dirty = 0;
+    pol_set_status(L("Policies are saved to settings.txt.",
+                     "ポリシーは settings.txt に保存されます"));
+}
+
+/* 選択中の行の値を左右キーで変える (dir: -1 / +1)。 */
+static void policy_change_row(int dir) {
+    switch (pol_sel) {
+    case 0:
+        pol_pin_min_len += dir;
+        if (pol_pin_min_len < 4) {
+            pol_pin_min_len = 4;
+        }
+        if (pol_pin_min_len > 16) {
+            pol_pin_min_len = 16;
+        }
+        break;
+    case 1:
+        pol_pin_require_digit = !pol_pin_require_digit;
+        break;
+    case 2:
+        pol_lockout_attempts += dir;
+        if (pol_lockout_attempts < 1) {
+            pol_lockout_attempts = 1;
+        }
+        if (pol_lockout_attempts > 10) {
+            pol_lockout_attempts = 10;
+        }
+        break;
+    case 3: {
+        int idx = 0;
+        while (idx + 1 < POL_LOCK_PRESETS &&
+               pol_lock_presets[idx] < pol_lockout_seconds) {
+            idx++;
+        }
+        idx += dir;
+        if (idx < 0) {
+            idx = 0;
+        }
+        if (idx >= POL_LOCK_PRESETS) {
+            idx = POL_LOCK_PRESETS - 1;
+        }
+        pol_lockout_seconds = pol_lock_presets[idx];
+        break;
+    }
+    case 4:
+        pol_guest_login = !pol_guest_login;
+        break;
+    case 5:
+        pol_store_admin_only = !pol_store_admin_only;
+        break;
+    case 6:
+        pol_auto_security = !pol_auto_security;
+        break;
+    default:
+        pol_usb_media = !pol_usb_media;
+        break;
+    }
+    pol_dirty = 1;
+    pol_set_status(L("Unsaved changes. Press S to save.",
+                     "未保存の変更があります。S で保存します"));
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す (インストーラと
+ * 同じ規律)。Esc はデスクトップの全域 Esc 処理が先に
+ * 端末へ戻すため、キー経路からは通常届かない (内蔵版
+ * インストーラと同じ既存挙動)。 */
+static int policy_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    if (c == DESK_KEY_UP) {
+        pol_sel--;
+        if (pol_sel < 0) {
+            pol_sel = COMPAT_GUI_POLICY_ROWS - 1;
+        }
+        return 0;
+    }
+    if (c == DESK_KEY_DOWN) {
+        pol_sel++;
+        if (pol_sel >= COMPAT_GUI_POLICY_ROWS) {
+            pol_sel = 0;
+        }
+        return 0;
+    }
+    if (c == DESK_KEY_LEFT) {
+        policy_change_row(-1);
+        return 0;
+    }
+    if (c == DESK_KEY_RIGHT || c == '\n' || c == ' ') {
+        policy_change_row(1);
+        return 0;
+    }
+    if (c == 'r' || c == 'R') {
+        /* 下書きを破棄して保存済みの値に戻す。 */
+        policy_enter();
+        pol_set_status(L("Changes discarded.",
+                         "変更を破棄しました"));
+        return 0;
+    }
+    return 0;
+}
+
+static int sess_policy_io(compat_gui_policy *a) {
+    switch (a->op) {
+    case COMPAT_GUI_POLICY_GET_VIEW:
+        a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+        a->sel = pol_sel;
+        a->pin_min_len = pol_pin_min_len;
+        a->pin_require_digit = pol_pin_require_digit;
+        a->lockout_attempts = pol_lockout_attempts;
+        a->lockout_seconds = pol_lockout_seconds;
+        a->guest_login = pol_guest_login;
+        a->store_admin_only = pol_store_admin_only;
+        a->auto_security = pol_auto_security;
+        a->usb_media = pol_usb_media;
+        a->dirty = pol_dirty ? 1u : 0u;
+        inst_copy(a->status, sizeof(a->status), pol_status);
+        break;
+    case COMPAT_GUI_POLICY_KEY: {
+        a->exit_req = 0;
+        if (!shell_current_user_is_admin()) {
+            /* 開く時点で管理者限定だが、念のため変更は
+             * 受け付けない (多重防御)。 */
+            break;
+        }
+        if (policy_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    }
+    case COMPAT_GUI_POLICY_SAVE: {
+        if (!shell_current_user_is_admin()) {
+            serial_write_line("policy: save refused (not admin)");
+            audit_log_event("policy-deny", "save by non-admin");
+            pol_set_status(L("Admin only.",
+                             "管理者のみ変更できます"));
+            break;
+        }
+        desk_settings.pin_min_len = pol_pin_min_len;
+        desk_settings.pin_require_digit = pol_pin_require_digit;
+        desk_settings.lockout_attempts = pol_lockout_attempts;
+        desk_settings.lockout_seconds = pol_lockout_seconds;
+        desk_settings.guest_login = pol_guest_login;
+        desk_settings.store_admin_only = pol_store_admin_only;
+        desk_settings.auto_security = pol_auto_security;
+        desk_settings.usb_media = pol_usb_media;
+        if (save_shared_settings() != 0) {
+            serial_write_line("policy: save failed");
+            pol_set_status(L("Could not save.",
+                             "保存できませんでした"));
+            break;
+        }
+        pol_dirty = 0;
+        serial_write_line("policy: saved");
+        audit_log_event("policy", "policies saved");
+        pol_set_status(L("Saved.", "保存しました"));
+        break;
+    }
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_policy_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Policy Editor could not start.",
+                      "ポリシーエディターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: ポリシーエディターゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_policy_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_POLICY)) {
+        serial_write_line("appisol: no policy session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_POLICY, &ev);
 }
 
 static void sess_contain_crash(desktop_mode m) {
@@ -30097,7 +30397,7 @@ void desktop_init(void) {
             sess_video_io, sess_files_io, sess_ime_io,
             sess_textclip_io, sess_store_io, sess_mail_io,
             sess_settings_io, sess_browser_io, sess_terminal_io,
-            sess_installer_io};
+            sess_installer_io, sess_policy_io};
         guisess_register_hooks(&hooks);
     }
     /* 端末は起動直後の到達点で、switch_mode を経由しない
@@ -30349,6 +30649,21 @@ static void switch_mode(desktop_mode m) {
         desktop_redraw();
         return;
     }
+    if (m == DESK_POLICY && !shell_current_user_is_admin()) {
+        /* ポリシーエディターは管理者限定。 */
+        serial_write_line(
+            "desktop: Policy Editor is admin only.");
+        audit_log_event("policy-deny",
+                        "Policy Editor opened by non-admin");
+        size_t p = 0;
+        const char *a = L("Admin only.", "管理者のみ開けます");
+        while (*a != '\0' && p + 1 < sizeof(desk_notice)) {
+            desk_notice[p++] = *a++;
+        }
+        desk_notice[p] = '\0';
+        desktop_redraw();
+        return;
+    }
     desk_notice[0] = '\0';
     desk_win_max = 0;
     desk_win_min = 0;
@@ -30359,6 +30674,9 @@ static void switch_mode(desktop_mode m) {
     settings_saved = 0;
     if (m == DESK_INSTALLER) {
         installer_refresh();
+    }
+    if (m == DESK_POLICY) {
+        policy_enter();
     }
     if (m == DESK_MAIL) {
         mail_rebuild();
@@ -31627,6 +31945,12 @@ static void desktop_mouse_click(int x, int y) {
          * 無ければ下の内蔵処理に落ちる。 */
         return;
     }
+    if (desk_mode == DESK_POLICY &&
+        sess_click(DESK_POLICY, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
     if (desk_mode == DESK_INSTALLER &&
         inst_step != INSTALL_STEP_CONFIRM &&
         inst_step != INSTALL_STEP_INSTALLING) {
@@ -32375,6 +32699,12 @@ static void launch_action(int a) {
             break;
         }
         switch_mode(DESK_INSTALLER);
+        break;
+    case PRISM_ACT_POLICY:
+        if (!desk_mode_visible(DESK_POLICY)) {
+            break;
+        }
+        switch_mode(DESK_POLICY);
         break;
     case PRISM_ACT_MAIL:
         if (!desk_mode_visible(DESK_MAIL)) {
@@ -34342,6 +34672,17 @@ static int desktop_handle_key_inner(int c) {
             return 1;
         }
         if (installer_key_dispatch(c) == 2) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_POLICY) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_POLICY, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
             switch_mode(DESK_TERMINAL);
         }
         return 1;
