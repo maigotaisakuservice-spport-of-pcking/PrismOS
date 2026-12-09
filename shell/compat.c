@@ -1911,6 +1911,29 @@ static int64_t sys_gui_policy(uint64_t ptr) {
     return 0;
 }
 
+/* タスクマネージャーの委譲。セッション台帳・実測値・
+ * 終了の実行はすべてフック側 (シェル) にあり、ここは
+ * 検証と受け渡しだけを行う。 */
+static int64_t sys_gui_taskmgr(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->taskmgr == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_taskmgr))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_taskmgr a =
+        *(const compat_gui_taskmgr *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_TASKMGR_KILL) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->taskmgr(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_taskmgr *)(uintptr_t)ptr = a;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
@@ -2031,6 +2054,8 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_gui_installer(r->rdi);
     case COMPAT_SYS_GUI_POLICY:
         return sys_gui_policy(r->rdi);
+    case COMPAT_SYS_GUI_TASKMGR:
+        return sys_gui_taskmgr(r->rdi);
     case COMPAT_SYS_WNDPROC_RET:
         return pe_wndproc_returned(r);
     case COMPAT_SYS_THREAD_RET:

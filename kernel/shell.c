@@ -8039,6 +8039,10 @@ session_start:
             desktop_policy_crash_for_test();
             continue;
         }
+        if (line_eq(line, "appisol crash taskmgr")) {
+            desktop_taskmgr_crash_for_test();
+            continue;
+        }
         if (line_eq(line, "uvc")) {
             if (!uvc_present()) {
                 serial_write_line(

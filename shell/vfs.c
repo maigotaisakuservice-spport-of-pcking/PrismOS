@@ -448,6 +448,7 @@ static const struct {
     { "app-installer.elf", app_guest_installer,
       app_guest_installer_len },
     { "app-policy.elf", app_guest_policy, app_guest_policy_len },
+    { "app-taskmgr.elf", app_guest_taskmgr, app_guest_taskmgr_len },
     { "app-crash.elf", app_guest_crash, app_guest_crash_len },
 };
 

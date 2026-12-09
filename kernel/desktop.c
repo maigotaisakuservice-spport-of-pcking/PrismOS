@@ -12,6 +12,7 @@
 #include "../shell/pptx.h"
 #include "../shell/slides.h"
 #include "heap.h"
+#include "pmm.h"
 #include "io.h"
 #include "ime.h"
 #include "keyboard.h"
@@ -118,10 +119,12 @@ typedef enum {
     DESK_RECORDER = 22,
     DESK_CAMERA = 23,
     /* 110 本プログラム第 1 弾: ポリシーエディター。 */
-    DESK_POLICY = 24
+    DESK_POLICY = 24,
+    /* 110 本プログラム第 2 弾: タスクマネージャー。 */
+    DESK_TASKMGR = 25
 } desktop_mode;
 
-#define DESK_APP_COUNT 25
+#define DESK_APP_COUNT 26
 
 /* Which apps the Dock shows. A minimal install (settings
  * install_profile=minimal) shows only the terminal, the file
@@ -134,7 +137,7 @@ static const desktop_mode desk_standard_apps[DESK_APP_COUNT] = {
     DESK_INSTALLER, DESK_MAIL, DESK_DOCS, DESK_SLIDES,
     DESK_CONTACTS, DESK_EDITOR, DESK_PAINT, DESK_STORE,
     DESK_NOTIF, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
-    DESK_POLICY,
+    DESK_POLICY, DESK_TASKMGR,
 };
 static const desktop_mode desk_minimal_apps[4] = {
     DESK_TERMINAL, DESK_FILES, DESK_SETTINGS, DESK_BROWSER,
@@ -1548,6 +1551,9 @@ static const char *mode_name(desktop_mode m) {
     }
     if (m == DESK_POLICY) {
         return L("Policy Editor", "ポリシーエディター");
+    }
+    if (m == DESK_TASKMGR) {
+        return L("Task Manager", "タスクマネージャー");
     }
     return L("Terminal", "ターミナル");
 }
@@ -3026,6 +3032,7 @@ static int sess_redraw_event(desktop_mode m);
 static int sess_deliver(desktop_mode m,
                         const compat_gui_event *ev);
 static void draw_policy_unavailable(void);
+static void draw_taskmgr_unavailable(void);
 /* 端末ゲストへの出力同期 (世代が進んでいたら再描画)。 */
 static void sess_term_sync(void);
 /* 設定のキー処理本体 (内蔵版と分離版フックで共用)。 */
@@ -3748,7 +3755,7 @@ static const char *bind_action_name(int i) {
         DESK_VIDEO, DESK_INSTALLER, DESK_MAIL, DESK_DOCS,
         DESK_SLIDES, DESK_CONTACTS, DESK_EDITOR, DESK_PAINT,
         DESK_STORE, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
-        DESK_POLICY};
+        DESK_POLICY, DESK_TASKMGR};
     if (i == PRISM_ACT_SEARCH) {
         return L("Search", "検索");
     }
@@ -21756,6 +21763,12 @@ static void draw_window(void) {
         if (!sess_draw(DESK_POLICY)) {
             draw_policy_unavailable();
         }
+    } else if (desk_mode == DESK_TASKMGR) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_TASKMGR)) {
+            draw_taskmgr_unavailable();
+        }
     } else if (desk_mode == DESK_SETTINGS) {
         if (!sess_draw(DESK_SETTINGS)) {
             draw_settings();
@@ -22270,6 +22283,25 @@ static const char *const APP_ICONS[DESK_APP_COUNT + 10][16] = {
         ".....KBBBBK.....",
         "......KBBK......",
         ".......KK.......",
+        "................",
+        "................",
+    },
+    /* DESK_TASKMGR: 窓の中の使用量バー (タスク一覧)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KBBBBBBBBBBBBK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KGGGGGGWWWWWWK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KYYYYYYYYWWWWK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KRRRRWWWWWWWWK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
         "................",
         "................",
     },
@@ -26952,6 +26984,8 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-installer.elf";
     case DESK_POLICY:
         return "app-policy.elf";
+    case DESK_TASKMGR:
+        return "app-taskmgr.elf";
     default:
         return NULL;
     }
@@ -29744,6 +29778,190 @@ void desktop_policy_crash_for_test(void) {
     (void)sess_deliver(DESK_POLICY, &ev);
 }
 
+/* ==== タスクマネージャー (110 本プログラム第 2 弾) ====
+ * 最初から分離ゲストとして作る委譲型。セッション台帳・
+ * 実測値・終了の実行はすべてシェル側に残り、ゲストは
+ * GET_VIEW / GET_ENTRY のスナップショットで描画し、
+ * キーとクリックをシェル側へ渡すだけ。
+ *
+ * 表示する数値はすべて実測: 稼働時間はデスクトップの
+ * タイマ刻み、物理メモリは PMM のページ数、ヒープは
+ * heap.c のバイト数、一覧は guisess の台帳そのもの。
+ * 取得できない指標 (CPU 使用率など、測る仕組みが無い
+ * もの) は出さない。
+ *
+ * 終了できるのは他のアプリのセッションだけ。自分自身は
+ * 実行中のアドレス空間を壊すため拒否する。終了した
+ * アプリは次に開くときに新しいセッションで起動し直す
+ * (既存の sess_ensure の経路)。 */
+
+static int32_t tm_sel;
+static char tm_status[128];
+
+static void tm_set_status(const char *s) {
+    inst_copy(tm_status, sizeof(tm_status), s);
+}
+
+/* 開くたびに選択を先頭へ戻す。 */
+static void taskmgr_enter(void) {
+    tm_sel = 0;
+    tm_set_status(L("Live sessions and measured memory. "
+                    "K = end task.",
+                    "実行中のセッションと実測メモリ。"
+                    "K = タスクの終了"));
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す (ポリシーと同じ
+ * 規律)。Esc はデスクトップの全域 Esc 処理が先に端末へ
+ * 戻すため、キー経路からは通常届かない。 */
+static int taskmgr_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    int count = guisess_session_count();
+    if (c == DESK_KEY_UP) {
+        tm_sel--;
+        if (tm_sel < 0) {
+            tm_sel = count > 0 ? count - 1 : 0;
+        }
+        return 0;
+    }
+    if (c == DESK_KEY_DOWN) {
+        tm_sel++;
+        if (tm_sel >= count) {
+            tm_sel = 0;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* 選択中のセッションを終了する。1 = 終了した。 */
+static int taskmgr_kill_selected(void) {
+    guisess_session_info info;
+    if (guisess_session_at((int)tm_sel, &info) != 0) {
+        tm_set_status(L("No task selected.",
+                        "対象が選択されていません"));
+        return 0;
+    }
+    desktop_mode m = (desktop_mode)info.app_id;
+    if (m == DESK_TASKMGR) {
+        /* 自分自身は終了できない (多重防御: ゲスト側でも
+         * 終了ボタンを出さない)。 */
+        serial_write_line("taskmgr: end refused (self)");
+        tm_set_status(L("The Task Manager itself cannot be ended.",
+                        "タスクマネージャー自身は終了できません"));
+        return 0;
+    }
+    const char *nm = mode_name(m);
+    guisess_close(info.app_id);
+    serial_write("taskmgr: ended session '");
+    serial_write(nm);
+    serial_write_line("'");
+    audit_log_event("taskmgr-end", nm);
+    /* 状態文へ「〜を終了しました」を組み立てる。 */
+    {
+        char buf[128];
+        size_t p = 0;
+        const char *a = L("Ended: ", "終了しました: ");
+        while (*a != '\0' && p + 1 < sizeof(buf)) {
+            buf[p++] = *a++;
+        }
+        while (*nm != '\0' && p + 1 < sizeof(buf)) {
+            buf[p++] = *nm++;
+        }
+        buf[p] = '\0';
+        tm_set_status(buf);
+    }
+    /* 件数が減った分、選択を範囲内へ戻す。 */
+    int count = guisess_session_count();
+    if (tm_sel >= count) {
+        tm_sel = count > 0 ? count - 1 : 0;
+    }
+    return 1;
+}
+
+static int sess_taskmgr_io(compat_gui_taskmgr *a) {
+    switch (a->op) {
+    case COMPAT_GUI_TASKMGR_GET_VIEW: {
+        int count = guisess_session_count();
+        if (tm_sel >= count) {
+            tm_sel = count > 0 ? count - 1 : 0;
+        }
+        if (tm_sel < 0) {
+            tm_sel = 0;
+        }
+        a->count = (uint32_t)count;
+        a->sel = tm_sel;
+        a->uptime_sec = desk_ticks_per_sec > 0
+                            ? (uint64_t)(tick_counter /
+                                         (unsigned long)
+                                             desk_ticks_per_sec)
+                            : 0;
+        a->mem_total = pmm_total_pages() * 4096u;
+        a->mem_used = pmm_used_pages_count() * 4096u;
+        a->heap_total = (uint64_t)heap_total_bytes();
+        a->heap_used = (uint64_t)heap_used_bytes();
+        inst_copy(a->status, sizeof(a->status), tm_status);
+        break;
+    }
+    case COMPAT_GUI_TASKMGR_GET_ENTRY: {
+        guisess_session_info info;
+        if (guisess_session_at((int)a->index, &info) != 0) {
+            return -1;
+        }
+        a->app_id = info.app_id;
+        a->is_self = info.app_id == (int)DESK_TASKMGR ? 1u : 0u;
+        a->surf_w = info.surf_w;
+        a->surf_h = info.surf_h;
+        a->surf_bytes = info.surf_bytes;
+        inst_copy(a->name, sizeof(a->name),
+                  mode_name((desktop_mode)info.app_id));
+        break;
+    }
+    case COMPAT_GUI_TASKMGR_KEY:
+        a->exit_req = 0;
+        if (taskmgr_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_TASKMGR_KILL:
+        a->killed = taskmgr_kill_selected() ? 1u : 0u;
+        inst_copy(a->status, sizeof(a->status), tm_status);
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_taskmgr_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Task Manager could not start.",
+                      "タスクマネージャーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: タスクマネージャーゲストへ異常終了イベント
+ * を届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_taskmgr_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TASKMGR)) {
+        serial_write_line("appisol: no taskmgr session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TASKMGR, &ev);
+}
+
 static void sess_contain_crash(desktop_mode m) {
     /* 予約済みのインストール実行が別のアプリのターンへ
      * 漏れないよう、封じ込めの時点で破棄する。 */
@@ -30397,7 +30615,7 @@ void desktop_init(void) {
             sess_video_io, sess_files_io, sess_ime_io,
             sess_textclip_io, sess_store_io, sess_mail_io,
             sess_settings_io, sess_browser_io, sess_terminal_io,
-            sess_installer_io, sess_policy_io};
+            sess_installer_io, sess_policy_io, sess_taskmgr_io};
         guisess_register_hooks(&hooks);
     }
     /* 端末は起動直後の到達点で、switch_mode を経由しない
@@ -30677,6 +30895,9 @@ static void switch_mode(desktop_mode m) {
     }
     if (m == DESK_POLICY) {
         policy_enter();
+    }
+    if (m == DESK_TASKMGR) {
+        taskmgr_enter();
     }
     if (m == DESK_MAIL) {
         mail_rebuild();
@@ -31951,6 +32172,12 @@ static void desktop_mouse_click(int x, int y) {
          * 何もしない (内蔵版は無い)。 */
         return;
     }
+    if (desk_mode == DESK_TASKMGR &&
+        sess_click(DESK_TASKMGR, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
     if (desk_mode == DESK_INSTALLER &&
         inst_step != INSTALL_STEP_CONFIRM &&
         inst_step != INSTALL_STEP_INSTALLING) {
@@ -32706,6 +32933,12 @@ static void launch_action(int a) {
         }
         switch_mode(DESK_POLICY);
         break;
+    case PRISM_ACT_TASKMGR:
+        if (!desk_mode_visible(DESK_TASKMGR)) {
+            break;
+        }
+        switch_mode(DESK_TASKMGR);
+        break;
     case PRISM_ACT_MAIL:
         if (!desk_mode_visible(DESK_MAIL)) {
             break;
@@ -33432,7 +33665,11 @@ static int br_pre_code(int c) {
            c == PRISM_KEY_CTRL_LETTER_BASE + ('w' - 'a') ||
            c == DESK_KEY_CTRL_D ||
            c == PRISM_KEY_CTRL_LETTER_BASE + ('b' - 'a') ||
-           c == PRISM_KEY_CTRL_LETTER_BASE + ('h' - 'a');
+           c == PRISM_KEY_CTRL_LETTER_BASE + ('h' - 'a') ||
+           /* Ctrl+S はタスクマネージャーの起動キーと
+            * 重なるが、ブラウザ使用中はページ保存が
+            * 優先 (他の重なりと同じ扱い)。 */
+           c == PRISM_KEY_CTRL_LETTER_BASE + ('s' - 'a');
 }
 
 /* タブ/ブックマーク系の Ctrl キー (アプリ起動キーより
@@ -34680,6 +34917,17 @@ static int desktop_handle_key_inner(int c) {
         /* 分離版が唯一の実体。セッションが無ければ
          * Esc で端末へ戻る (内蔵版は無い)。 */
         if (sess_key(DESK_POLICY, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TASKMGR) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_TASKMGR, c)) {
             return 1;
         }
         if (c == 0x1B) {

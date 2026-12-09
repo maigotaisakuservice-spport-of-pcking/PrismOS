@@ -102,6 +102,10 @@ typedef int (*guisess_installer_fn)(compat_gui_installer *a);
  * シェル側が保持)。 */
 typedef int (*guisess_policy_fn)(compat_gui_policy *a);
 
+/* タスクマネージャーの委譲操作 (セッション台帳・実測値・
+ * 終了の実行はシェル側が保持)。 */
+typedef int (*guisess_taskmgr_fn)(compat_gui_taskmgr *a);
+
 typedef struct {
     guisess_theme_fn theme;
     guisess_alarm_fn alarm;
@@ -123,6 +127,7 @@ typedef struct {
     guisess_terminal_fn terminal;
     guisess_installer_fn installer;
     guisess_policy_fn policy;
+    guisess_taskmgr_fn taskmgr;
 } guisess_hooks;
 
 void guisess_register_hooks(const guisess_hooks *hooks);
@@ -149,6 +154,22 @@ int guisess_ensure_size(int app_id, uint32_t surf_w, uint32_t surf_h);
 
 /* セッションを破棄する (アプリを閉じるとき)。 */
 void guisess_close(int app_id);
+
+/* セッション台帳の写し 1 件分 (タスクマネージャー用)。
+ * surf_bytes は確保済みサーフェスのバイト数。 */
+typedef struct {
+    int app_id;
+    uint32_t surf_w;
+    uint32_t surf_h;
+    uint64_t surf_bytes;
+} guisess_session_info;
+
+/* 生きているセッションの件数。 */
+int guisess_session_count(void);
+
+/* アプリ ID の昇順で index 番目のセッションを書く。
+ * 0 = 成功、-1 = 範囲外。 */
+int guisess_session_at(int index, guisess_session_info *out);
 
 /* 封じ込めの自己テスト: テストゲストを起動し、描画させ、
  * わざとフォルトさせて、セッションだけが終わることを

@@ -8,7 +8,7 @@ const char *const PRISM_ACTION_KEYS[PRISM_BIND_COUNT] = {
     "calendar", "search", "photos", "music", "cards",
     "shooter", "sheet", "video", "installer", "mail",
     "docs", "slides", "contacts", "editor", "paint", "store", "clock",
-    "recorder", "camera", "policy",
+    "recorder", "camera", "policy", "taskmgr",
 };
 
 const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
@@ -16,7 +16,7 @@ const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
     "Calendar", "Search", "Photos", "Music", "Cards",
     "Shooter", "Sheet", "Video", "Installer", "Mail",
     "Docs", "Slides", "Contacts", "Editor", "Paint", "Store", "Clock",
-    "Recorder", "Camera", "Policy Editor",
+    "Recorder", "Camera", "Policy Editor", "Task Manager",
 };
 
 void settings_binds_defaults(uint8_t *binds) {
@@ -57,6 +57,13 @@ void settings_binds_defaults(uint8_t *binds) {
     /* Ctrl+Y は全体ショートカットでは未使用のため
      * ポリシーエディターに割り当てる。 */
     binds[PRISM_ACT_POLICY] = PRISM_KEY_CTRL_LETTER_BASE + ('y' - 'a');
+    /* Ctrl+E は文書/スライドの書き出し、他の英字も
+     * 各アプリ内か起動キーで埋まっている。Ctrl+S は
+     * ブラウザのページ保存だけで、ブラウザ使用中は
+     * br_pre_code が起動キーより優先するため、
+     * タスクマネージャーに割り当てても保存は壊れない。 */
+    binds[PRISM_ACT_TASKMGR] =
+        PRISM_KEY_CTRL_LETTER_BASE + ('s' - 'a');
 }
 
 /* レガシー Ctrl コードと英字の対応 (keyboard.c と同じ)。 */

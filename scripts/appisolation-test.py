@@ -170,7 +170,13 @@ Verifies the GUI-session isolation (kernel/guisess.c):
      pre-existing behavior as the installer), crashing
      the suspended policy guest is contained, and
      reopening restarts the guest.
- 27. With all twenty-five app sessions alive (suspended),
+ 27. The Task Manager app (Ctrl+S) runs isolated: the
+     guest renders the shell-side session ledger and
+     measured memory (the ending of sessions from the
+     guest is verified by taskmgr-test), Esc leaves to
+     the terminal, crashing the suspended taskmgr guest
+     is contained, and reopening restarts the guest.
+ 28. With all twenty-six app sessions alive (suspended),
      the crash test runs again and still passes — one
      app's death does not disturb the others or the
      shell.
@@ -2258,7 +2264,50 @@ def main():
         b.key("esc", 1.0)
         time.sleep(1.0)
 
-        # 27. Back to the terminal; the twenty-five sessions
+        # 27. Task Manager (isolated): the guest renders
+        #    the shell-side session ledger and measured
+        #    memory; ending sessions from the guest is
+        #    verified by taskmgr-test. Here: rendering,
+        #    crash containment and restart on reopen.
+        b.key("ctrl-s", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-taskmgr.elf", 20)
+        b.wait_for("taskmgr: isolated app started", 20)
+        check(True, "taskmgr session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("60-taskmgr.ppm")
+        tm_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 400)
+        check(tm_n > 200,
+              "task manager renders in the guest "
+              "(%d px)" % tm_n)
+        # Esc leaves to the terminal (global Esc handling,
+        # as with the other delegated apps).
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TM_BACK")
+        check("TM_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        # Crash the suspended taskmgr guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash taskmgr")
+        b.wait_for("taskmgr: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Task Manager' crashed", 20)
+        check(True, "taskmgr guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the taskmgr crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        b.key("ctrl-s", 1.0)
+        b.wait_for("taskmgr: isolated app started", 20)
+        check(True, "taskmgr guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 28. Back to the terminal; the twenty-six sessions
         #    stay alive (suspended). The crash test must
         #    still pass.
         #    (Switching modes prints no new prompt — the shell

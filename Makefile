@@ -118,7 +118,7 @@ KERNEL_OBJS   := $(KERNEL_C_SRCS:%.c=$(BUILD)/obj/%.o) \
                  $(BUILD)/obj/kernel/wallpaper-img.o \
                  $(BUILD)/obj/kernel/logo-img.o
 
-.PHONY: all kernel iso test clock-test ping-test run boot-test boot-test-kbd desktop-test virtio-gpu-test settings-gui-test wallpaper-test power-menu-test install-test installer-test login-test fde-test crypto-test net-test nvme-test boot-anim-test smp-test hda-test hda-cap-test sdhci-test tablet-test res-test hub-test music-test video-audio-test recovery-test update-test kernel-update-test mail-test security-test compat-test compat-guests driver-test diskfs-test screenshot-test soak-test disk disk-boot-test live-usb live-usb-test vm-image vm-test kernel32 iso32 boot32-test arm-disk-test arm-users-test arm-net-test dualboot-disk dualboot-test dualboot-iso arm-check arm-kernel arm-boot-test store-test serve-test serve2-test xhci-test tcp6-test arm-totp-test net32-test gui32-test appguard-test users-rewrap-test dock-drop-test admin-destructive-test s3-mouse-test pe-guest check-asm clean distclean limine files-gui-test ime-apps-test undo-test notif-test settings-mouse-test widgets-test admin-gui-test apps-mgmt-test drag-test appisolation-test
+.PHONY: all kernel iso test clock-test ping-test run boot-test boot-test-kbd desktop-test virtio-gpu-test settings-gui-test wallpaper-test power-menu-test install-test installer-test login-test fde-test crypto-test net-test nvme-test boot-anim-test smp-test hda-test hda-cap-test sdhci-test tablet-test res-test hub-test music-test video-audio-test recovery-test update-test kernel-update-test mail-test security-test compat-test compat-guests driver-test diskfs-test screenshot-test soak-test disk disk-boot-test live-usb live-usb-test vm-image vm-test kernel32 iso32 boot32-test arm-disk-test arm-users-test arm-net-test dualboot-disk dualboot-test dualboot-iso arm-check arm-kernel arm-boot-test store-test serve-test serve2-test xhci-test tcp6-test arm-totp-test net32-test gui32-test appguard-test users-rewrap-test dock-drop-test admin-destructive-test s3-mouse-test pe-guest check-asm clean distclean limine files-gui-test ime-apps-test undo-test notif-test settings-mouse-test widgets-test admin-gui-test apps-mgmt-test drag-test appisolation-test taskmgr-test
 
 all: $(ISO)
 
@@ -728,6 +728,9 @@ mail-setup-test: $(ISO)
 
 policy-test: $(ISO)
 > python3 scripts/policy-test.py
+
+taskmgr-test: $(ISO)
+> python3 scripts/taskmgr-test.py
 
 clock-gui-test: $(ISO)
 > python3 scripts/clock-gui-test.py

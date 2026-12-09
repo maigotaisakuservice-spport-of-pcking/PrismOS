@@ -111,6 +111,53 @@ void guisess_close(int app_id) {
     }
 }
 
+/* ---- セッション台帳の写し (タスクマネージャー用) ---- */
+
+int guisess_session_count(void) {
+    int n = 0;
+    for (int i = 0; i < GUISESS_MAX; i++) {
+        if (g_sess[i].used) {
+            n++;
+        }
+    }
+    return n;
+}
+
+int guisess_session_at(int index, guisess_session_info *out) {
+    if (out == NULL || index < 0) {
+        return -1;
+    }
+    /* アプリ ID の昇順に走査し、index 番目を返す。台帳は
+     * 最大でも GUISESS_MAX 件なので毎回の線形走査で足りる。 */
+    int seen = 0;
+    int prev = -1;
+    for (;;) {
+        guisess *best = NULL;
+        for (int i = 0; i < GUISESS_MAX; i++) {
+            if (!g_sess[i].used || g_sess[i].app_id <= prev) {
+                continue;
+            }
+            if (best == NULL || g_sess[i].app_id < best->app_id) {
+                best = &g_sess[i];
+            }
+        }
+        if (best == NULL) {
+            return -1;
+        }
+        if (seen == index) {
+            out->app_id = best->app_id;
+            out->surf_w = best->surf_w;
+            out->surf_h = best->surf_h;
+            out->surf_bytes = (uint64_t)best->alloc_w *
+                              (uint64_t)best->alloc_h *
+                              (uint64_t)fb_pixel_bytes();
+            return 0;
+        }
+        prev = best->app_id;
+        seen++;
+    }
+}
+
 /* ---- ゲスト向けフック (ターン中は g_cur が対象) ---- */
 
 static void sess_write_out(const char *data, size_t len) {
@@ -578,6 +625,13 @@ static int sess_policy(compat_gui_policy *a) {
     return g_hooks.policy(a);
 }
 
+static int sess_taskmgr(compat_gui_taskmgr *a) {
+    if (g_hooks.taskmgr == NULL) {
+        return -1;
+    }
+    return g_hooks.taskmgr(a);
+}
+
 static int sess_terminal(compat_gui_terminal *a) {
     if (g_hooks.terminal == NULL) {
         return -1;
@@ -628,6 +682,7 @@ static const compat_gui_io g_sess_gui_io = {
     .terminal = sess_terminal,
     .installer = sess_installer,
     .policy = sess_policy,
+    .taskmgr = sess_taskmgr,
 };
 
 /* ---- ターン実行 ---- */

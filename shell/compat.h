@@ -243,6 +243,19 @@
  * ない。 */
 #define COMPAT_SYS_GUI_POLICY 51 /* (ptr compat_gui_policy)
                                   * -> 0 / -EINVAL */
+/* 110 本プログラム第 2 弾 (タスクマネージャー)。実行中の
+ * 分離セッションの一覧と、物理メモリ・ヒープ・稼働時間の
+ * 実測値を表示し、選択したセッションを終了できる委譲型
+ * (遠隔描画): セッション台帳と実測値と終了の実行はすべて
+ * シェル側に残し、ゲストはスナップショットの描画と
+ * キー/クリックの受け渡しだけを担う。数値はすべて
+ * カーネルが実際に数えた値 (PMM のページ数、ヒープの
+ * バイト数、タイマ刻み) で、取得できない指標は構造体に
+ * 載せない。自分自身のセッションは終了できない (実行中
+ * のセッションを自分のターンで壊すとアドレス空間ごと
+ * 消えるため、シェル側で拒否する)。 */
+#define COMPAT_SYS_GUI_TASKMGR 52 /* (ptr compat_gui_taskmgr)
+                                   * -> 0 / -EINVAL */
 /* PE ゲストの WndProc 戻り (27H2 段階 3)。ランナーが
  * WndProc を呼ぶとき、戻り先スタブがこの番号を呼び、
  * WndProc の戻り値を r10 で渡す。振り分けは pe.c 側の
@@ -758,7 +771,7 @@ typedef struct {
     uint32_t ds_pin_require_digit;
     uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
     uint32_t fb_h;
-    uint8_t binds[25]; /* out: ショートカット割り当て */
+    uint8_t binds[26]; /* out: ショートカット割り当て */
     /* ショートカットページ。 */
     uint32_t bind_selected;
     uint32_t bind_capture;
@@ -1067,6 +1080,58 @@ typedef struct {
     char status[128];
 } compat_gui_policy;
 
+/* タスクマネージャーの委譲 (GUI_TASKMGR)。一覧は
+ * セッション台帳の実物で、並びはアプリ ID の昇順で
+ * 固定する (GET_VIEW の count と GET_ENTRY の index が
+ * ターンをまたいでも対応する)。GET_VIEW は機械全体の
+ * 実測値と件数と選択位置を返し、GET_ENTRY は 1 件分の
+ * 実測 (サーフェスの確保寸法とバイト数) を返す。KILL は
+ * 選択中のセッションをシェル側が終了する。 */
+#define COMPAT_GUI_TASKMGR_GET_VIEW  0
+#define COMPAT_GUI_TASKMGR_GET_ENTRY 1
+#define COMPAT_GUI_TASKMGR_KEY       2
+#define COMPAT_GUI_TASKMGR_KILL      3
+
+typedef struct {
+    uint32_t op;
+    /* GET_ENTRY (in): 一覧の位置 (0..count-1)。 */
+    uint32_t index;
+    /* KEY (in): デスクトップのキーコード。 */
+    uint32_t code;
+    /* KEY (out): 1 = 終了を促す (Esc)。 */
+    uint32_t exit_req;
+    /* GET_VIEW (out): 生きているセッションの件数。 */
+    uint32_t count;
+    /* GET_VIEW (out): 選択中の位置。 */
+    int32_t sel;
+    /* KILL (out): 1 = 終了した、0 = 拒否/対象なし。 */
+    uint32_t killed;
+    /* GET_VIEW (out): 起動からの秒数 (タイマ刻みから
+     * 実測。刻みが未確定なら 0)。 */
+    uint64_t uptime_sec;
+    /* GET_VIEW (out): 物理メモリの総量と使用量
+     * (PMM のページ数 × ページ寸法)。 */
+    uint64_t mem_total;
+    uint64_t mem_used;
+    /* GET_VIEW (out): カーネルヒープの総量と使用量
+     * (バイト数)。 */
+    uint64_t heap_total;
+    uint64_t heap_used;
+    /* GET_ENTRY (out): アプリ ID (デスクトップの並び)。 */
+    int32_t app_id;
+    /* GET_ENTRY (out): 1 = タスクマネージャー自身。 */
+    uint32_t is_self;
+    /* GET_ENTRY (out): サーフェスの表示寸法と、確保
+     * 済みサーフェスのバイト数 (確保寸法 × 画素寸法)。 */
+    uint32_t surf_w;
+    uint32_t surf_h;
+    uint64_t surf_bytes;
+    /* GET_ENTRY (out): アプリ名 (現在の言語)。 */
+    char name[32];
+    /* GET_VIEW / KILL (out): 状態文 (表示用、そのまま)。 */
+    char status[128];
+} compat_gui_taskmgr;
+
 /* GUI_THEME の結果。色は 0xRRGGBB。セル寸法と AA 本文
  * サイズはデスクトップの現在の設定に一致する。マウス位置
  * は内容相対 (ホバー判定用)。 */
@@ -1292,6 +1357,9 @@ typedef struct {
     int (*installer)(compat_gui_installer *a);
     /* ポリシーエディター (値・保存・権限判定はシェル保持)。 */
     int (*policy)(compat_gui_policy *a);
+    /* タスクマネージャー (セッション台帳・実測値・終了の
+     * 実行はシェル保持)。 */
+    int (*taskmgr)(compat_gui_taskmgr *a);
 } compat_gui_io;
 
 /* 入出力のフック。 */

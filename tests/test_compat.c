@@ -518,6 +518,34 @@ static int fake_gui_policy(compat_gui_policy *a) {
     return 0;
 }
 
+static compat_gui_taskmgr fake_gui_taskmgr_last;
+
+static int fake_gui_taskmgr(compat_gui_taskmgr *a) {
+    fake_gui_taskmgr_last = *a;
+    if (a->op == COMPAT_GUI_TASKMGR_GET_VIEW) {
+        a->count = 2;
+        a->sel = 1;
+        a->uptime_sec = 3661;
+        a->mem_total = 512ull * 1024 * 1024;
+        a->mem_used = 128ull * 1024 * 1024;
+        a->heap_total = 8ull * 1024 * 1024;
+        a->heap_used = 3ull * 1024 * 1024;
+        memcpy(a->status, "Ready.", 7);
+    }
+    if (a->op == COMPAT_GUI_TASKMGR_GET_ENTRY) {
+        a->app_id = 4;
+        a->is_self = 0;
+        a->surf_w = 1280;
+        a->surf_h = 800;
+        a->surf_bytes = 1280ull * 800 * 4;
+        memcpy(a->name, "Notes", 6);
+    }
+    if (a->op == COMPAT_GUI_TASKMGR_KILL) {
+        a->killed = 1;
+    }
+    return 0;
+}
+
 static const compat_gui_io g_test_gui = {
     .wait_event = fake_gui_wait,
     .time = fake_gui_time,
@@ -544,6 +572,7 @@ static const compat_gui_io g_test_gui = {
     .terminal = fake_gui_terminal,
     .installer = fake_gui_installer,
     .policy = fake_gui_policy,
+    .taskmgr = fake_gui_taskmgr,
 };
 
 static const compat_ext_io g_test_ext_sess = {
@@ -781,7 +810,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 129, "129 built-in files");
+    check(vfs_file_count() == 130, "130 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -1909,6 +1938,83 @@ int main(void) {
         r = make_regs(COMPAT_SYS_GUI_POLICY, 0x1000, 0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
               "gui_policy with a bad pointer is EFAULT");
+
+        /* gui_taskmgr: 実測スナップショットと 1 件分が
+         * 書き戻る。KILL の結果も書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。 */
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_TASKMGR_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TASKMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_taskmgr returns 0");
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            check(a->count == 2 && a->sel == 1 &&
+                      a->uptime_sec == 3661 &&
+                      a->mem_total == 512ull * 1024 * 1024 &&
+                      a->mem_used == 128ull * 1024 * 1024 &&
+                      a->heap_total == 8ull * 1024 * 1024 &&
+                      a->heap_used == 3ull * 1024 * 1024 &&
+                      fake_gui_taskmgr_last.op ==
+                          COMPAT_GUI_TASKMGR_GET_VIEW,
+                  "gui_taskmgr round-trips the view snapshot");
+        }
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_TASKMGR_GET_ENTRY;
+            a->index = 1;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TASKMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_taskmgr entry returns 0");
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            check(a->app_id == 4 && a->surf_w == 1280 &&
+                      a->surf_h == 800 &&
+                      a->surf_bytes == 1280ull * 800 * 4 &&
+                      fake_gui_taskmgr_last.index == 1,
+                  "gui_taskmgr entry round-trips one session");
+        }
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_TASKMGR_KILL;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TASKMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_taskmgr kill returns 0");
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            check(a->killed == 1 &&
+                      fake_gui_taskmgr_last.op ==
+                          COMPAT_GUI_TASKMGR_KILL,
+                  "gui_taskmgr kill copies back the result");
+        }
+        {
+            compat_gui_taskmgr *a =
+                (compat_gui_taskmgr *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_TASKMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_taskmgr with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_TASKMGR, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_taskmgr with a bad pointer is EFAULT");
 
         compat_set_context(&g_test_io, &img, malloc, free);
 

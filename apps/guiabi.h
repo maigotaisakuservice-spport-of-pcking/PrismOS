@@ -76,6 +76,10 @@
  * 値・保存・権限判定はすべてシェル側。 */
 #define SYS_GUI_POLICY 51      /* (ptr gui_policy_io)
                                 * -> 0/-22 */
+/* 110 本プログラム第 2 弾 (タスクマネージャー、遠隔描画)。
+ * セッション台帳・実測値・終了の実行はすべてシェル側。 */
+#define SYS_GUI_TASKMGR 52     /* (ptr gui_taskmgr_io)
+                                * -> 0/-22 */
 
 #define GUI_MAILBOX_VA 0x0000600000000000ULL
 #define GUI_SURFACE_VA 0x0000600000100000ULL
@@ -542,7 +546,7 @@ typedef struct {
     uint32_t ds_pin_require_digit;
     uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
     uint32_t fb_h;
-    uint8_t binds[25]; /* out: ショートカット割り当て */
+    uint8_t binds[26]; /* out: ショートカット割り当て */
     /* ショートカットページ。 */
     uint32_t bind_selected;
     uint32_t bind_capture;
@@ -797,6 +801,35 @@ typedef struct {
     uint32_t saved;    /* SAVE (out) */
     char status[128];
 } gui_policy_io;
+
+/* タスクマネージャーの委譲 (GUI_TASKMGR)。レイアウトは
+ * compat_gui_taskmgr (shell/compat.h) と一致させる。 */
+#define GUI_TASKMGR_GET_VIEW  0
+#define GUI_TASKMGR_GET_ENTRY 1
+#define GUI_TASKMGR_KEY       2
+#define GUI_TASKMGR_KILL      3
+
+typedef struct {
+    uint32_t op;
+    uint32_t index;    /* GET_ENTRY (in) */
+    uint32_t code;     /* KEY (in) */
+    uint32_t exit_req; /* KEY (out) */
+    uint32_t count;    /* GET_VIEW (out) */
+    int32_t sel;       /* GET_VIEW (out) */
+    uint32_t killed;   /* KILL (out) */
+    uint64_t uptime_sec; /* GET_VIEW (out) */
+    uint64_t mem_total;  /* GET_VIEW (out) */
+    uint64_t mem_used;   /* GET_VIEW (out) */
+    uint64_t heap_total; /* GET_VIEW (out) */
+    uint64_t heap_used;  /* GET_VIEW (out) */
+    int32_t app_id;      /* GET_ENTRY (out) */
+    uint32_t is_self;    /* GET_ENTRY (out) */
+    uint32_t surf_w;     /* GET_ENTRY (out) */
+    uint32_t surf_h;     /* GET_ENTRY (out) */
+    uint64_t surf_bytes; /* GET_ENTRY (out) */
+    char name[32];       /* GET_ENTRY (out) */
+    char status[128];    /* GET_VIEW / KILL (out) */
+} gui_taskmgr_io;
 
 #define KEY_F1 0x81
 #define KEY_F2 0x82
