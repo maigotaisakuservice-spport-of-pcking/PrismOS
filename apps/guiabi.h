@@ -80,6 +80,10 @@
  * セッション台帳・実測値・終了の実行はすべてシェル側。 */
 #define SYS_GUI_TASKMGR 52     /* (ptr gui_taskmgr_io)
                                 * -> 0/-22 */
+/* 110 本プログラム第 3 弾 (監査ログビューアー、遠隔描画)。
+ * ログ本体・連鎖検証・権限判定はすべてシェル側。 */
+#define SYS_GUI_AUDITVIEW 53   /* (ptr gui_auditview_io)
+                                * -> 0/-22 */
 
 #define GUI_MAILBOX_VA 0x0000600000000000ULL
 #define GUI_SURFACE_VA 0x0000600000100000ULL
@@ -546,7 +550,7 @@ typedef struct {
     uint32_t ds_pin_require_digit;
     uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
     uint32_t fb_h;
-    uint8_t binds[26]; /* out: ショートカット割り当て */
+    uint8_t binds[27]; /* out: ショートカット割り当て */
     /* ショートカットページ。 */
     uint32_t bind_selected;
     uint32_t bind_capture;
@@ -576,7 +580,7 @@ typedef struct {
     uint32_t sec_lock_seconds;
     uint32_t sec_dirty;
     char sec_status[128];
-    uint8_t desk_allowed[24];
+    uint8_t desk_allowed[27];
     /* 更新ページ。 */
     uint32_t upd_selected;
     int32_t upd_check_rc;
@@ -830,6 +834,34 @@ typedef struct {
     char name[32];       /* GET_ENTRY (out) */
     char status[128];    /* GET_VIEW / KILL (out) */
 } gui_taskmgr_io;
+
+/* 監査ログビューアーの委譲 (GUI_AUDITVIEW)。レイアウトは
+ * compat_gui_auditview (shell/compat.h) と一致させる。
+ * ログ本体 (audit.log) とハッシュチェーン検証はシェル側
+ * に残り、ゲストは解析済みの 1 件分を受け取るだけ。 */
+#define GUI_AUDITVIEW_GET_VIEW  0
+#define GUI_AUDITVIEW_GET_ENTRY 1
+#define GUI_AUDITVIEW_KEY       2
+#define GUI_AUDITVIEW_VERIFY    3
+
+typedef struct {
+    uint32_t op;
+    uint32_t index;    /* GET_ENTRY (in): 0 = 最古 */
+    uint32_t code;     /* KEY (in) */
+    uint32_t exit_req; /* KEY (out) */
+    uint32_t sealed;   /* GET_VIEW (out): 復号前で読めない */
+    int32_t verify_rc; /* GET_VIEW / VERIFY (out):
+                        * audit_verify の戻り値 */
+    uint32_t total;    /* GET_VIEW (out): 件数 */
+    int32_t bad_seq;   /* GET_VIEW (out): 最初に壊れた seq */
+    int32_t sel;       /* GET_VIEW (out): 選択位置 */
+    uint32_t seq;      /* GET_ENTRY (out) */
+    char time[20];     /* GET_ENTRY (out) */
+    char event[25];    /* GET_ENTRY (out) */
+    char detail[49];   /* GET_ENTRY (out) */
+    char hash[17];     /* GET_ENTRY (out): hash の先頭 16 桁 */
+    char status[128];  /* GET_VIEW / VERIFY (out) */
+} gui_auditview_io;
 
 #define KEY_F1 0x81
 #define KEY_F2 0x82

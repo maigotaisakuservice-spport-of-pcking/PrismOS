@@ -546,6 +546,29 @@ static int fake_gui_taskmgr(compat_gui_taskmgr *a) {
     return 0;
 }
 
+static compat_gui_auditview fake_gui_auditview_last;
+
+static int fake_gui_auditview(compat_gui_auditview *a) {
+    fake_gui_auditview_last = *a;
+    if (a->op == COMPAT_GUI_AUDITVIEW_GET_VIEW ||
+        a->op == COMPAT_GUI_AUDITVIEW_VERIFY) {
+        a->sealed = 0;
+        a->verify_rc = 0;
+        a->total = 3;
+        a->bad_seq = 0;
+        a->sel = 2;
+        memcpy(a->status, "Verified.", 10);
+    }
+    if (a->op == COMPAT_GUI_AUDITVIEW_GET_ENTRY) {
+        a->seq = 7;
+        memcpy(a->time, "2026-12-12 10:00:00", 20);
+        memcpy(a->event, "login-ok", 9);
+        memcpy(a->detail, "PIN accepted", 13);
+        memcpy(a->hash, "0123456789abcdef", 17);
+    }
+    return 0;
+}
+
 static const compat_gui_io g_test_gui = {
     .wait_event = fake_gui_wait,
     .time = fake_gui_time,
@@ -573,6 +596,7 @@ static const compat_gui_io g_test_gui = {
     .installer = fake_gui_installer,
     .policy = fake_gui_policy,
     .taskmgr = fake_gui_taskmgr,
+    .auditview = fake_gui_auditview,
 };
 
 static const compat_ext_io g_test_ext_sess = {
@@ -810,7 +834,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 130, "130 built-in files");
+    check(vfs_file_count() == 131, "131 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -2015,6 +2039,79 @@ int main(void) {
         r = make_regs(COMPAT_SYS_GUI_TASKMGR, 0x1000, 0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
               "gui_taskmgr with a bad pointer is EFAULT");
+
+        /* gui_auditview: 件数・検証結果と 1 件分が書き
+         * 戻る。VERIFY の結果も書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。 */
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_AUDITVIEW_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_AUDITVIEW,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_auditview returns 0");
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            check(a->total == 3 && a->sel == 2 &&
+                      a->verify_rc == 0 && a->sealed == 0 &&
+                      fake_gui_auditview_last.op ==
+                          COMPAT_GUI_AUDITVIEW_GET_VIEW,
+                  "gui_auditview round-trips the view snapshot");
+        }
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_AUDITVIEW_GET_ENTRY;
+            a->index = 2;
+        }
+        r = make_regs(COMPAT_SYS_GUI_AUDITVIEW,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_auditview entry returns 0");
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            check(a->seq == 7 &&
+                      strcmp(a->event, "login-ok") == 0 &&
+                      strcmp(a->detail, "PIN accepted") == 0 &&
+                      fake_gui_auditview_last.index == 2,
+                  "gui_auditview entry round-trips one record");
+        }
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_AUDITVIEW_VERIFY;
+        }
+        r = make_regs(COMPAT_SYS_GUI_AUDITVIEW,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_auditview verify returns 0");
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            check(a->verify_rc == 0 && a->total == 3 &&
+                      fake_gui_auditview_last.op ==
+                          COMPAT_GUI_AUDITVIEW_VERIFY,
+                  "gui_auditview verify copies back the result");
+        }
+        {
+            compat_gui_auditview *a =
+                (compat_gui_auditview *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_AUDITVIEW,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_auditview with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_AUDITVIEW, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_auditview with a bad pointer is EFAULT");
 
         compat_set_context(&g_test_io, &img, malloc, free);
 

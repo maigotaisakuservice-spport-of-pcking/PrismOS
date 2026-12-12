@@ -8,7 +8,7 @@ const char *const PRISM_ACTION_KEYS[PRISM_BIND_COUNT] = {
     "calendar", "search", "photos", "music", "cards",
     "shooter", "sheet", "video", "installer", "mail",
     "docs", "slides", "contacts", "editor", "paint", "store", "clock",
-    "recorder", "camera", "policy", "taskmgr",
+    "recorder", "camera", "policy", "taskmgr", "auditviewer",
 };
 
 const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
@@ -17,6 +17,7 @@ const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
     "Shooter", "Sheet", "Video", "Installer", "Mail",
     "Docs", "Slides", "Contacts", "Editor", "Paint", "Store", "Clock",
     "Recorder", "Camera", "Policy Editor", "Task Manager",
+    "Audit Log Viewer",
 };
 
 void settings_binds_defaults(uint8_t *binds) {
@@ -64,6 +65,11 @@ void settings_binds_defaults(uint8_t *binds) {
      * タスクマネージャーに割り当てても保存は壊れない。 */
     binds[PRISM_ACT_TASKMGR] =
         PRISM_KEY_CTRL_LETTER_BASE + ('s' - 'a');
+    /* Ctrl+X は起動キーにもアプリ内キーにも使われて
+     * いない最後の英字のため、監査ログビューアーに
+     * 割り当てる (切り取りは行単位の操作で担う)。 */
+    binds[PRISM_ACT_AUDITVIEW] =
+        PRISM_KEY_CTRL_LETTER_BASE + ('x' - 'a');
 }
 
 /* レガシー Ctrl コードと英字の対応 (keyboard.c と同じ)。 */
@@ -257,7 +263,8 @@ void settings_overlay_desktop(prism_settings *dst,
             fdsts[f][j] = '\0';
         }
     }
-    dst->hidden_apps = src->hidden_apps;
+    dst->hidden_apps[0] = src->hidden_apps[0];
+    dst->hidden_apps[1] = src->hidden_apps[1];
     dst->install_profile = src->install_profile;
     for (int i = 0; i < PRISM_BIND_COUNT; i++) {
         dst->binds[i] = src->binds[i];
@@ -310,7 +317,8 @@ void settings_defaults(prism_settings *s) {
     s->net_dns[0] = '\0';
     s->feed_weather[0] = '\0';
     s->feed_news[0] = '\0';
-    s->hidden_apps = 0;
+    s->hidden_apps[0] = 0;
+    s->hidden_apps[1] = 0;
     s->update_channel = 0;
     s->auto_security = 0;
     s->install_profile = 0;
@@ -332,6 +340,25 @@ void settings_defaults(prism_settings *s) {
         i++;
     }
     s->update_path[i] = '\0';
+}
+
+int settings_app_hidden(const prism_settings *s, int idx) {
+    if (s == NULL || idx < 0 || idx >= PRISM_HIDDEN_APPS_MAX) {
+        return 0;
+    }
+    return (int)((s->hidden_apps[idx / 64] >> (idx % 64)) & 1u);
+}
+
+void settings_app_set_hidden(prism_settings *s, int idx,
+                             int hidden) {
+    if (s == NULL || idx < 0 || idx >= PRISM_HIDDEN_APPS_MAX) {
+        return;
+    }
+    if (hidden) {
+        s->hidden_apps[idx / 64] |= 1ULL << (idx % 64);
+    } else {
+        s->hidden_apps[idx / 64] &= ~(1ULL << (idx % 64));
+    }
 }
 
 void settings_accent_hex(uint32_t rgb, char *buf) {
@@ -399,6 +426,27 @@ static size_t append_int_field(char *buf, size_t cap, size_t pos,
     pos = append_str(buf, cap, pos, key);
     pos = append_str(buf, cap, pos, nb);
     return pos;
+}
+
+/* uint64_t を 10 進で追加する (hidden_apps 用)。 */
+static size_t append_u64(char *buf, size_t cap, size_t pos,
+                         uint64_t v) {
+    char rev[20];
+    int r = 0;
+    if (v == 0) {
+        rev[r++] = '0';
+    }
+    while (v > 0) {
+        rev[r++] = (char)('0' + (int)(v % 10));
+        v /= 10;
+    }
+    char nb[21];
+    int n = 0;
+    while (r > 0) {
+        nb[n++] = rev[--r];
+    }
+    nb[n] = '\0';
+    return append_str(buf, cap, pos, nb);
 }
 
 size_t settings_serialize(const prism_settings *s, char *buf, size_t cap) {
@@ -511,25 +559,15 @@ size_t settings_serialize(const prism_settings *s, char *buf, size_t cap) {
         pos = append_str(buf, cap, pos, s->feed_news);
         pos = append_str(buf, cap, pos, "\n");
     }
-    if (s->hidden_apps != 0) {
+    if (s->hidden_apps[0] != 0 || s->hidden_apps[1] != 0) {
+        /* 上位語が 0 の間は従来形式 (10 進 1 個) のまま。
+         * 上位語を使うときだけ "下位,上位" と並べる。 */
         pos = append_str(buf, cap, pos, "hidden_apps=");
-        char nb[12];
-        int n = 0;
-        int v = s->hidden_apps;
-        char rev[12];
-        int r = 0;
-        if (v == 0) {
-            nb[n++] = '0';
+        pos = append_u64(buf, cap, pos, s->hidden_apps[0]);
+        if (s->hidden_apps[1] != 0) {
+            pos = append_str(buf, cap, pos, ",");
+            pos = append_u64(buf, cap, pos, s->hidden_apps[1]);
         }
-        while (v > 0) {
-            rev[r++] = (char)('0' + v % 10);
-            v /= 10;
-        }
-        while (r > 0) {
-            nb[n++] = rev[--r];
-        }
-        nb[n] = '\0';
-        pos = append_str(buf, cap, pos, nb);
         pos = append_str(buf, cap, pos, "\n");
     }
     pos = append_str(buf, cap, pos, "tz_offset=");
@@ -793,6 +831,50 @@ static int parse_int_value(const char *s) {
         return -1;
     }
     return v;
+}
+
+/* hidden_apps の値を読む。旧形式は 10 進 1 個 (int 幅
+ * だった頃の値も含め、下位語としてそのまま読む)、
+ * 新形式は "下位,上位" の 2 個並び。あふれ・余分な
+ * 文字・空は拒否して 0 を返す (呼び出し側は既存値を
+ * 保つ)。成功したら out[2] に入れて 1 を返す。 */
+static int parse_u64_word(const char **sp, uint64_t *out) {
+    const char *s = *sp;
+    if (*s < '0' || *s > '9') {
+        return 0;
+    }
+    uint64_t v = 0;
+    while (*s >= '0' && *s <= '9') {
+        uint64_t digit = (uint64_t)(*s - '0');
+        if (v > (0xFFFFFFFFFFFFFFFFULL - digit) / 10) {
+            return 0; /* uint64_t を超える値は受け付けない */
+        }
+        v = v * 10 + digit;
+        s++;
+    }
+    *sp = s;
+    *out = v;
+    return 1;
+}
+
+static int parse_hidden_apps(const char *s, uint64_t out[2]) {
+    uint64_t lo = 0;
+    uint64_t hi = 0;
+    if (s == NULL || !parse_u64_word(&s, &lo)) {
+        return 0;
+    }
+    if (*s == ',') {
+        s++;
+        if (!parse_u64_word(&s, &hi)) {
+            return 0;
+        }
+    }
+    if (*s != '\0') {
+        return 0;
+    }
+    out[0] = lo;
+    out[1] = hi;
+    return 1;
 }
 
 int settings_parse(prism_settings *s, const char *text, size_t len) {
@@ -1135,9 +1217,10 @@ int settings_parse(prism_settings *s, const char *text, size_t len) {
             s->feed_news[j] = '\0';
             found = 1;
         } else if (starts_with(line, "hidden_apps=")) {
-            int v = parse_int_value(line + 12);
-            if (v >= 0) {
-                s->hidden_apps = v;
+            uint64_t words[2];
+            if (parse_hidden_apps(line + 12, words)) {
+                s->hidden_apps[0] = words[0];
+                s->hidden_apps[1] = words[1];
                 found = 1;
             }
         } else if (starts_with(line, "auto_security=")) {

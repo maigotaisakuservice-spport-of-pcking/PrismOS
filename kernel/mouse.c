@@ -1,4 +1,4 @@
-/* PrismOS — PS/2 マウスドライバ (IRQ12、3 バイトパケット) */
+/* PrismOS — PS/2 マウスドライバ (IRQ12、ホイール対応) */
 #include "mouse.h"
 
 #include "io.h"
@@ -13,10 +13,12 @@
 #define PS2_CMD 0x64
 
 static volatile int mouse_found;
-static volatile int mouse_pkt_state; /* 0, 1, 2 = パケットの何バイト目か */
-static volatile uint8_t mouse_pkt[3];
+static volatile int mouse_wheel_mode; /* 4 バイトパケットか */
+static volatile int mouse_pkt_state; /* パケットの何バイト目か */
+static volatile uint8_t mouse_pkt[4];
 static volatile int mouse_accum_dx;
 static volatile int mouse_accum_dy;
+static volatile int mouse_accum_dz; /* ホイール (奥 = 正) */
 static volatile int mouse_buttons;
 static volatile int mouse_changed;
 static volatile int mouse_pos_x;
@@ -67,6 +69,45 @@ static int mouse_send(uint8_t cmd) {
     return 0;
 }
 
+/* コマンドを送り、ACK の後に続く 1 バイト (機器 ID 等) を
+ * 読む。読めたら 1 を返して value に入れる。 */
+static int mouse_send_read(uint8_t cmd, uint8_t *value) {
+    if (!mouse_send(cmd)) {
+        return 0;
+    }
+    if (!ps2_wait_output_full()) {
+        return 0;
+    }
+    *value = prism_inb(PS2_DATA);
+    return 1;
+}
+
+/* ホイール付きマウスの合図: サンプルレートを 200, 100, 80 の
+ * 順に設定してから機器 ID を読むと、ホイール付きは ID 3
+ * (追加ボタン付きは 4) を返し、以後 4 バイトパケットになる。
+ * ホイール無しは ID 0 のまま 3 バイト。合図に失敗したら
+ * 3 バイトのまま続ける (マウス自体は使える)。 */
+static void mouse_probe_wheel(void) {
+    mouse_wheel_mode = 0;
+    const uint8_t rates[3] = {200, 100, 80};
+    for (int i = 0; i < 3; i++) {
+        if (!mouse_send(0xF3) || !mouse_send(rates[i])) {
+            return;
+        }
+    }
+    uint8_t id = 0;
+    if (!mouse_send_read(0xF2, &id)) {
+        return;
+    }
+    if (id == 3 || id == 4) {
+        mouse_wheel_mode = 1;
+    }
+    /* 合図で下げたサンプルレートを既定の 100 に戻す
+     * (ホイール有効状態はリセットまで保たれる)。 */
+    (void)mouse_send(0xF3);
+    (void)mouse_send(100);
+}
+
 /* マウスをリセットし、BAT (自己診断) の完了コード
  * 0xAA / 0x00 を読み捨てる。S3 復帰後はマウスが
  * コマンドを受け付けない状態で残ることがあり、
@@ -92,9 +133,11 @@ static void mouse_reset_and_bat(void) {
 
 void mouse_init(void) {
     mouse_found = 0;
+    mouse_wheel_mode = 0;
     mouse_pkt_state = 0;
     mouse_accum_dx = 0;
     mouse_accum_dy = 0;
+    mouse_accum_dz = 0;
     mouse_buttons = 0;
     mouse_changed = 0;
     mouse_pos_x = 0;
@@ -133,12 +176,18 @@ void mouse_init(void) {
             return;
         }
     }
+    /* データ送信を有効化する前にホイールの有無を確かめる
+     * (有効化後だとパケットが割り込んで合図が崩れる)。 */
+    mouse_probe_wheel();
     if (!mouse_send(0xF4)) {
         serial_write_line("[boot] mouse: (no PS/2 mouse found)");
         return;
     }
     mouse_found = 1;
     serial_write_line("[boot] mouse: PS/2 ready (IRQ12).");
+    if (mouse_wheel_mode) {
+        serial_write_line("[boot] mouse: wheel enabled.");
+    }
 }
 
 int mouse_present(void) {
@@ -159,6 +208,7 @@ void mouse_set_position(int x, int y) {
     mouse_pos_y = y;
     mouse_accum_dx = 0;
     mouse_accum_dy = 0;
+    mouse_accum_dz = 0;
     mouse_changed = 1;
 }
 
@@ -193,6 +243,35 @@ int mouse_parse_packet(const uint8_t *pkt, int *dx, int *dy,
         *buttons = pkt[0] & 0x07;
     }
     return 0;
+}
+
+int mouse_parse_wheel_packet(const uint8_t *pkt, int *dx, int *dy,
+                             int *buttons, int *dz) {
+    if (mouse_parse_packet(pkt, dx, dy, buttons) != 0) {
+        return -1;
+    }
+    /* 4 バイト目の下位 4 ビットが符号付き Z (奥 = 正)。
+     * 上位ビットは追加ボタン等なので無視する。 */
+    int z = pkt[3] & 0x0F;
+    if (z & 0x08) {
+        z -= 16;
+    }
+    if (dz != NULL) {
+        *dz = z;
+    }
+    return 0;
+}
+
+/* ホイール量をためる。読み手が止まっている間 (回復画面等)
+ * に際限なく積もって後で跳ねないよう上限を置く。 */
+static void mouse_accum_wheel(int dz) {
+    mouse_accum_dz += dz;
+    if (mouse_accum_dz > 30) {
+        mouse_accum_dz = 30;
+    }
+    if (mouse_accum_dz < -30) {
+        mouse_accum_dz = -30;
+    }
 }
 
 void mouse_clamp_move(int *x, int *y, int dx, int dy, int width,
@@ -239,21 +318,28 @@ void mouse_irq_handler(void) {
     }
     mouse_pkt[mouse_pkt_state] = b;
     mouse_pkt_state++;
-    if (mouse_pkt_state < 3) {
+    if (mouse_pkt_state < (mouse_wheel_mode ? 4 : 3)) {
         pic_send_eoi(12);
         return;
     }
     mouse_pkt_state = 0;
     int dx = 0;
     int dy = 0;
+    int dz = 0;
     int buttons = 0;
-    uint8_t pkt[3];
+    uint8_t pkt[4];
     pkt[0] = mouse_pkt[0];
     pkt[1] = mouse_pkt[1];
     pkt[2] = mouse_pkt[2];
-    if (mouse_parse_packet(pkt, &dx, &dy, &buttons) == 0) {
+    pkt[3] = mouse_pkt[3];
+    int parsed = mouse_wheel_mode
+                     ? mouse_parse_wheel_packet(pkt, &dx, &dy,
+                                                &buttons, &dz)
+                     : mouse_parse_packet(pkt, &dx, &dy, &buttons);
+    if (parsed == 0) {
         mouse_accum_dx += dx;
         mouse_accum_dy += dy;
+        mouse_accum_wheel(dz);
         int nx = mouse_pos_x;
         int ny = mouse_pos_y;
         mouse_clamp_move(&nx, &ny, dx, dy, mouse_bound_w, mouse_bound_h);
@@ -276,6 +362,24 @@ void mouse_inject(int dx, int dy, int buttons) {
     mouse_accum_dy += dy;
     mouse_buttons = buttons;
     mouse_changed = 1;
+}
+
+void mouse_inject_wheel(int dz) {
+    if (dz == 0) {
+        return;
+    }
+    mouse_accum_wheel(dz);
+    mouse_changed = 1;
+}
+
+int mouse_poll_wheel(void) {
+    int dz = mouse_accum_dz;
+    mouse_accum_dz = 0;
+    return dz;
+}
+
+int mouse_wheel_present(void) {
+    return mouse_wheel_mode;
 }
 
 static int mouse_speed_pct = 100;

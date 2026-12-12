@@ -627,7 +627,11 @@ int main(void) {
         ms.pin_require_digit = 1;
         ms.lockout_attempts = 10;
         ms.lockout_seconds = 3600;
-        ms.hidden_apps = 40;
+        /* hidden_apps は最長形式 (上位語あり) で往復させる。 */
+        settings_app_set_hidden(&ms, 3, 1);
+        settings_app_set_hidden(&ms, 5, 1);
+        settings_app_set_hidden(&ms, 64, 1);
+        settings_app_set_hidden(&ms, 127, 1);
         ms.tz_offset = -720;
         for (int a = 0; a < PRISM_BIND_COUNT; a++) {
             ms.binds[a] = 0x8C; /* F12 */
@@ -645,7 +649,11 @@ int main(void) {
         CHECK(back.pin_require_digit == 1);
         CHECK(back.lockout_attempts == 10);
         CHECK(back.lockout_seconds == 3600);
-        CHECK(back.hidden_apps == 40);
+        CHECK(settings_app_hidden(&back, 3) == 1);
+        CHECK(settings_app_hidden(&back, 5) == 1);
+        CHECK(settings_app_hidden(&back, 64) == 1);
+        CHECK(settings_app_hidden(&back, 127) == 1);
+        CHECK(settings_app_hidden(&back, 4) == 0);
         CHECK(strcmp(back.feed_weather, ms.feed_weather) == 0);
         CHECK(strcmp(back.feed_news, ms.feed_news) == 0);
         CHECK(strcmp(back.update_host, ms.update_host) == 0);
@@ -670,6 +678,92 @@ int main(void) {
         CHECK(ts.lockout_seconds == 300);
         CHECK(settings_parse(&ts, "lockout_seconds=3\n", 18) == 1);
         CHECK(ts.lockout_seconds == 3);
+    }
+
+    /* ---- hidden_apps: 128 本化と旧形式からの移行 ---- */
+    {
+        prism_settings hs;
+        static char hbuf[SETTINGS_TEXT_CAP];
+        /* 旧形式 (10 進 1 個) はそのまま読める。 */
+        settings_defaults(&hs);
+        CHECK(settings_parse(&hs, "hidden_apps=32\n", 15) == 1);
+        CHECK(settings_app_hidden(&hs, 5) == 1);
+        CHECK(settings_app_hidden(&hs, 4) == 0);
+        CHECK(hs.hidden_apps[1] == 0);
+        /* 旧 int 幅の大きな値も読める (以前は parse_int_value
+         * の 100000 上限で弾かれ、idx 17 以降を隠しても
+         * 再起動で戻ってしまっていた)。 */
+        settings_defaults(&hs);
+        CHECK(settings_parse(&hs, "hidden_apps=134217728\n",
+                             22) == 1); /* bit 27 */
+        CHECK(settings_app_hidden(&hs, 27) == 1);
+        settings_defaults(&hs);
+        CHECK(settings_parse(&hs, "hidden_apps=2147483647\n",
+                             23) == 1); /* bit 0〜30 */
+        CHECK(settings_app_hidden(&hs, 30) == 1);
+        CHECK(settings_app_hidden(&hs, 31) == 0);
+        /* 下位語だけなら保存も従来形式のまま
+         * (apps-mgmt-test が settings.txt の文字列を見る)。 */
+        settings_defaults(&hs);
+        settings_app_set_hidden(&hs, 5, 1);
+        size_t hn = settings_serialize(&hs, hbuf, sizeof(hbuf));
+        CHECK(hn < sizeof(hbuf));
+        CHECK(contains(hbuf, "hidden_apps=32\n"));
+        /* 上位語を使うと "下位,上位" 形式になり往復する。
+         * 境界 bit 31 / 32 / 63 / 64 / 127 を含める。 */
+        settings_defaults(&hs);
+        settings_app_set_hidden(&hs, 5, 1);
+        settings_app_set_hidden(&hs, 31, 1);
+        settings_app_set_hidden(&hs, 32, 1);
+        settings_app_set_hidden(&hs, 63, 1);
+        settings_app_set_hidden(&hs, 64, 1);
+        settings_app_set_hidden(&hs, 127, 1);
+        hn = settings_serialize(&hs, hbuf, sizeof(hbuf));
+        CHECK(hn < sizeof(hbuf));
+        CHECK(contains(hbuf, "hidden_apps="));
+        prism_settings hs2;
+        settings_defaults(&hs2);
+        CHECK(settings_parse(&hs2, hbuf, hn) == 1);
+        CHECK(hs2.hidden_apps[0] == hs.hidden_apps[0]);
+        CHECK(hs2.hidden_apps[1] == hs.hidden_apps[1]);
+        CHECK(settings_app_hidden(&hs2, 31) == 1);
+        CHECK(settings_app_hidden(&hs2, 32) == 1);
+        CHECK(settings_app_hidden(&hs2, 63) == 1);
+        CHECK(settings_app_hidden(&hs2, 64) == 1);
+        CHECK(settings_app_hidden(&hs2, 127) == 1);
+        CHECK(settings_app_hidden(&hs2, 126) == 0);
+        /* 全部外すと行自体が消える。 */
+        settings_defaults(&hs);
+        hn = settings_serialize(&hs, hbuf, sizeof(hbuf));
+        CHECK(!contains(hbuf, "hidden_apps="));
+        /* 壊れた値は受け付けず既存値を保つ。 */
+        settings_defaults(&hs);
+        settings_app_set_hidden(&hs, 5, 1);
+        CHECK(settings_parse(&hs, "hidden_apps=-1\n", 15) == 0);
+        CHECK(settings_parse(&hs, "hidden_apps=12x\n", 16) == 0);
+        CHECK(settings_parse(&hs, "hidden_apps=1,\n", 15) == 0);
+        CHECK(settings_parse(&hs, "hidden_apps=,1\n", 15) == 0);
+        CHECK(settings_parse(&hs, "hidden_apps=1,2,3\n",
+                             18) == 0);
+        CHECK(settings_parse(
+                  &hs, "hidden_apps=99999999999999999999999\n",
+                  36) == 0); /* uint64_t あふれ */
+        CHECK(settings_app_hidden(&hs, 5) == 1);
+        CHECK(hs.hidden_apps[1] == 0);
+        /* 範囲外 idx は安全に無視する。 */
+        CHECK(settings_app_hidden(&hs, -1) == 0);
+        CHECK(settings_app_hidden(&hs, 128) == 0);
+        settings_app_set_hidden(&hs, -1, 1);
+        settings_app_set_hidden(&hs, 128, 1);
+        CHECK(hs.hidden_apps[0] == 32);
+        CHECK(hs.hidden_apps[1] == 0);
+        /* オーバーレイが両語を運ぶ。 */
+        prism_settings hd, hsrc;
+        settings_defaults(&hd);
+        settings_defaults(&hsrc);
+        settings_app_set_hidden(&hsrc, 100, 1);
+        settings_overlay_desktop(&hd, &hsrc);
+        CHECK(settings_app_hidden(&hd, 100) == 1);
     }
 
     /* ---- wallpaper: the real BMP file parses and draws ---- */

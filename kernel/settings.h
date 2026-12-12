@@ -45,6 +45,7 @@ enum {
     PRISM_ACT_CAMERA,
     PRISM_ACT_POLICY,
     PRISM_ACT_TASKMGR,
+    PRISM_ACT_AUDITVIEW,
     PRISM_BIND_COUNT
 };
 
@@ -171,8 +172,12 @@ typedef struct {
     char feed_news[128];
     /* アンインストール済み標準アプリのビットマスク
      * (bit i = desk_standard_apps の i 番目を隠す。
-     * 先頭 3 つ (端末/ファイル/設定) は外せない)。 */
-    int hidden_apps;
+     * 先頭 3 つ (端末/ファイル/設定) は外せない)。
+     * アプリ追加に備えて 128 本分 (uint64_t × 2) 持つ。
+     * 保存形式: 上位語が 0 なら従来どおり下位語の 10 進
+     * 1 個だけ、上位語が非 0 のときだけ "下位,上位" の
+     * 2 個並びにする。旧形式の値はそのまま読める。 */
+    uint64_t hidden_apps[2];
     /* ショートカット (アプリ起動キー) の割り当て。
      * binds[action] がそのアクションを起こすキーコード
      * (keyboard.h の PRISM_KEY_* 特殊コード)。設定画面の
@@ -182,6 +187,12 @@ typedef struct {
 } prism_settings;
 
 void settings_defaults(prism_settings *s);
+
+/* hidden_apps のビット操作。idx は標準アプリの並びでの
+ * 位置 (0〜127)。範囲外は get が 0、set が何もしない。 */
+#define PRISM_HIDDEN_APPS_MAX 128
+int settings_app_hidden(const prism_settings *s, int idx);
+void settings_app_set_hidden(prism_settings *s, int idx, int hidden);
 
 /* The accent colours the Settings app offers. */
 #define PRISM_ACCENT_COUNT 7

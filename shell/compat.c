@@ -1934,6 +1934,29 @@ static int64_t sys_gui_taskmgr(uint64_t ptr) {
     return 0;
 }
 
+/* 監査ログビューアーの委譲。ログ本体・連鎖検証・権限
+ * 判定はすべてフック側 (シェル) にあり、ここは検証と
+ * 受け渡しだけを行う。 */
+static int64_t sys_gui_auditview(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->auditview == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_auditview))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_auditview a =
+        *(const compat_gui_auditview *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_AUDITVIEW_VERIFY) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->auditview(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_auditview *)(uintptr_t)ptr = a;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
@@ -2056,6 +2079,8 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_gui_policy(r->rdi);
     case COMPAT_SYS_GUI_TASKMGR:
         return sys_gui_taskmgr(r->rdi);
+    case COMPAT_SYS_GUI_AUDITVIEW:
+        return sys_gui_auditview(r->rdi);
     case COMPAT_SYS_WNDPROC_RET:
         return pe_wndproc_returned(r);
     case COMPAT_SYS_THREAD_RET:

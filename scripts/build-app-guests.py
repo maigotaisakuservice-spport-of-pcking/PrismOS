@@ -57,6 +57,8 @@ GUESTS = [
     ("app-installer.elf", "app-installer.c", "app_guest_installer"),
     ("app-policy.elf", "app-policy.c", "app_guest_policy"),
     ("app-taskmgr.elf", "app-taskmgr.c", "app_guest_taskmgr"),
+    ("app-auditview.elf", "app-auditview.c",
+     "app_guest_auditview"),
     ("app-crash.elf", "app-crash.c", "app_guest_crash"),
 ]
 

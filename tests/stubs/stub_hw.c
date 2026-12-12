@@ -64,3 +64,7 @@ __attribute__((weak)) void mouse_inject(int dx, int dy, int buttons) {
     (void)dy;
     (void)buttons;
 }
+
+__attribute__((weak)) void mouse_inject_wheel(int dz) {
+    (void)dz;
+}

@@ -768,6 +768,11 @@ void uhci_input_poll(void) {
             if (len >= 3) {
                 mouse_inject((int)(int8_t)rep[1],
                              (int)(int8_t)rep[2], rep[0] & 0x07);
+                /* 4 バイト目があればホイール (HID の向きは
+                 * 奥へ回す = 正で、PS/2 と同じ)。 */
+                if (len >= 4) {
+                    mouse_inject_wheel((int)(int8_t)rep[3]);
+                }
                 serial_write_line("[usb] hid mouse report");
             }
         } else {

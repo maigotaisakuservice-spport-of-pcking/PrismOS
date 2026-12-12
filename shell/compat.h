@@ -256,6 +256,14 @@
  * 消えるため、シェル側で拒否する)。 */
 #define COMPAT_SYS_GUI_TASKMGR 52 /* (ptr compat_gui_taskmgr)
                                    * -> 0 / -EINVAL */
+/* 110 本プログラム第 3 弾 (監査ログビューアー)。監査ログ
+ * (audit.log) の全件をスクロール表示し、ハッシュチェーン
+ * の検証結果を出す委譲型 (遠隔描画): ログ本体・連鎖検証・
+ * 管理者判定はすべてシェル側に残し、ゲストは解析済みの
+ * 1 件分と検証結果のスナップショットを描画するだけ。
+ * 復号前 (sealed) のログは中身を渡さず、その旨だけ返す。 */
+#define COMPAT_SYS_GUI_AUDITVIEW 53 /* (ptr compat_gui_auditview)
+                                     * -> 0 / -EINVAL */
 /* PE ゲストの WndProc 戻り (27H2 段階 3)。ランナーが
  * WndProc を呼ぶとき、戻り先スタブがこの番号を呼び、
  * WndProc の戻り値を r10 で渡す。振り分けは pe.c 側の
@@ -771,7 +779,7 @@ typedef struct {
     uint32_t ds_pin_require_digit;
     uint32_t fb_w; /* out: 画面解像度 (見た目ページ用) */
     uint32_t fb_h;
-    uint8_t binds[26]; /* out: ショートカット割り当て */
+    uint8_t binds[27]; /* out: ショートカット割り当て */
     /* ショートカットページ。 */
     uint32_t bind_selected;
     uint32_t bind_capture;
@@ -801,7 +809,7 @@ typedef struct {
     uint32_t sec_lock_seconds;
     uint32_t sec_dirty;
     char sec_status[128];
-    uint8_t desk_allowed[25];
+    uint8_t desk_allowed[27];
     /* 更新ページ。 */
     uint32_t upd_selected;
     int32_t upd_check_rc;
@@ -1132,6 +1140,52 @@ typedef struct {
     char status[128];
 } compat_gui_taskmgr;
 
+/* 監査ログビューアーの委譲 (GUI_AUDITVIEW)。GET_VIEW は
+ * 件数・選択位置と audit_verify の実結果を返し、
+ * GET_ENTRY は解析済みの 1 件分 (seq・時刻・イベント・
+ * 詳細・hash 先頭 16 桁) を返す。並びは古い順で固定
+ * (index 0 = 最古)。VERIFY は連鎖検証をその場で
+ * やり直す。レイアウトは gui_auditview_io
+ * (apps/guiabi.h) と一致させる。 */
+#define COMPAT_GUI_AUDITVIEW_GET_VIEW  0
+#define COMPAT_GUI_AUDITVIEW_GET_ENTRY 1
+#define COMPAT_GUI_AUDITVIEW_KEY       2
+#define COMPAT_GUI_AUDITVIEW_VERIFY    3
+
+typedef struct {
+    uint32_t op;
+    /* GET_ENTRY (in): 一覧の位置 (0 = 最古)。 */
+    uint32_t index;
+    /* KEY (in): デスクトップのキーコード。 */
+    uint32_t code;
+    /* KEY (out): 1 = 終了を促す (Esc)。 */
+    uint32_t exit_req;
+    /* GET_VIEW (out): 1 = 復号前で中身が読めない。 */
+    uint32_t sealed;
+    /* GET_VIEW / VERIFY (out): audit_verify の戻り値
+     * (0 = 連鎖は正しい、-1 = 壊れている、
+     * -2 = 形式が壊れている/読めない)。 */
+    int32_t verify_rc;
+    /* GET_VIEW (out): エントリの件数。 */
+    uint32_t total;
+    /* GET_VIEW (out): 最初に壊れていた seq (無ければ 0)。 */
+    int32_t bad_seq;
+    /* GET_VIEW (out): 選択中の位置。 */
+    int32_t sel;
+    /* GET_ENTRY (out): 通し番号。 */
+    uint32_t seq;
+    /* GET_ENTRY (out): "YYYY-MM-DD HH:MM:SS"。 */
+    char time[20];
+    /* GET_ENTRY (out): イベント名。 */
+    char event[25];
+    /* GET_ENTRY (out): 詳細。 */
+    char detail[49];
+    /* GET_ENTRY (out): hash の先頭 16 桁 (16 進)。 */
+    char hash[17];
+    /* GET_VIEW / VERIFY (out): 状態文 (表示用、そのまま)。 */
+    char status[128];
+} compat_gui_auditview;
+
 /* GUI_THEME の結果。色は 0xRRGGBB。セル寸法と AA 本文
  * サイズはデスクトップの現在の設定に一致する。マウス位置
  * は内容相対 (ホバー判定用)。 */
@@ -1360,6 +1414,9 @@ typedef struct {
     /* タスクマネージャー (セッション台帳・実測値・終了の
      * 実行はシェル保持)。 */
     int (*taskmgr)(compat_gui_taskmgr *a);
+    /* 監査ログビューアー (ログ本体・連鎖検証・権限判定は
+     * シェル保持)。 */
+    int (*auditview)(compat_gui_auditview *a);
 } compat_gui_io;
 
 /* 入出力のフック。 */

@@ -176,7 +176,14 @@ Verifies the GUI-session isolation (kernel/guisess.c):
      guest is verified by taskmgr-test), Esc leaves to
      the terminal, crashing the suspended taskmgr guest
      is contained, and reopening restarts the guest.
- 28. With all twenty-six app sessions alive (suspended),
+ 28. The Audit Log Viewer app (Ctrl+X) runs isolated:
+     the guest renders the shell-side audit log and the
+     hash-chain verification result (scrolling and
+     re-verifying are verified by auditviewer-test),
+     Esc leaves to the terminal, crashing the suspended
+     auditviewer guest is contained, and reopening
+     restarts the guest.
+ 29. With all twenty-seven app sessions alive (suspended),
      the crash test runs again and still passes — one
      app's death does not disturb the others or the
      shell.
@@ -2307,7 +2314,53 @@ def main():
         b.key("esc", 1.0)
         time.sleep(1.0)
 
-        # 28. Back to the terminal; the twenty-six sessions
+        # 28. Audit Log Viewer (isolated): the guest
+        #    renders the shell-side audit log and the
+        #    hash-chain verification result; scrolling
+        #    and re-verifying are verified by
+        #    auditviewer-test. Here: rendering, crash
+        #    containment and restart on reopen.
+        b.key("ctrl-x", 1.0)
+        b.wait_for("guisess: session started for "
+                   "app-auditview.elf", 20)
+        b.wait_for("auditviewer: isolated app started", 20)
+        check(True, "auditviewer session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("61-auditviewer.ppm")
+        av_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 400)
+        check(av_n > 200,
+              "audit log viewer renders in the guest "
+              "(%d px)" % av_n)
+        # Esc leaves to the terminal (global Esc handling,
+        # as with the other delegated apps).
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo AV_BACK")
+        check("AV_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        # Crash the suspended auditviewer guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash auditviewer")
+        b.wait_for("auditviewer: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Audit Log Viewer' crashed",
+                   20)
+        check(True, "auditviewer guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the auditviewer crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        b.key("ctrl-x", 1.0)
+        b.wait_for("auditviewer: isolated app started", 20)
+        check(True, "auditviewer guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 29. Back to the terminal; the twenty-seven sessions
         #    stay alive (suspended). The crash test must
         #    still pass.
         #    (Switching modes prints no new prompt — the shell

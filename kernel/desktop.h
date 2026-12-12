@@ -113,6 +113,7 @@ void desktop_terminal_crash_for_test(void);
 void desktop_installer_crash_for_test(void);
 void desktop_policy_crash_for_test(void);
 void desktop_taskmgr_crash_for_test(void);
+void desktop_auditview_crash_for_test(void);
 
 /* Shared text clipboard (Notes line copy/cut/paste, Files
  * name copy). */

@@ -1,11 +1,15 @@
 /* PrismOS — PS/2 マウスドライバ
  *
- * 割り込み駆動 (IRQ12)。3 バイトのパケットを組み立て、移動量と
+ * 割り込み駆動 (IRQ12)。パケットを組み立て、移動量と
  * ボタン状態をためる。デスクトップが mouse_poll() で取り出して
  * カーソルを動かす。パケットの解析と位置のクランプは純粋関数
  * なので、ホストテストで直接確かめられる。
  *
- * 対応するのは標準の 3 バイトパケットだけ (ホイール無し)。
+ * 標準の 3 バイトパケットに加え、初期化時のサンプルレート
+ * 200/100/80 の合図で機器 ID 3 (または 4) を返すホイール
+ * 付きマウスでは 4 バイトパケットを受け、4 バイト目の
+ * ホイール量 (Z) もためる。ホイール量は「奥へ回す (上) が
+ * 正」で統一する (USB HID のホイールも同じ向き)。
  * PS/2 の Y は上が正のため、画面座標では符号を反転させる
  * (desktop 側ではなく、ここで画面向きに直して渡す)。
  */
@@ -36,6 +40,18 @@ int mouse_poll(int *dx, int *dy, int *buttons);
  * 合流させる (mouse_poll がまとめて返す)。 */
 void mouse_inject(int dx, int dy, int buttons);
 
+/* たまったホイール量を取り出して 0 に戻す。正 = 奥へ
+ * (上へ) 回した量、負 = 手前へ (下へ) 回した量。
+ * ホイールだけ動いた場合も mouse_poll は変化ありを返す。 */
+int mouse_poll_wheel(void);
+
+/* 別の入力源 (USB HID のホイール等) からホイール量を
+ * 合流させる。向きは mouse_poll_wheel と同じ。 */
+void mouse_inject_wheel(int dz);
+
+/* ホイールが使えるかどうか (mouse_init の後で有効)。 */
+int mouse_wheel_present(void);
+
 /* 画面の大きさを教える (クランプ用)。デスクトップが呼ぶ。 */
 void mouse_set_bounds(int width, int height);
 /* カーソルの初期位置を置く。デスクトップが呼ぶ。 */
@@ -53,6 +69,13 @@ void mouse_set_speed(int percent);
  * 先頭バイトの bit3 が立っていなければ -1 (同期ずれ)。 */
 int mouse_parse_packet(const uint8_t *pkt, int *dx, int *dy,
                        int *buttons);
+
+/* ホイール付きの 4 バイトパケットを解析する。dz には
+ * ホイール量 (奥へ回す = 正) を入れる。4 バイト目の
+ * 下位 4 ビットが符号付きの Z で、上位ビット (機器 ID 4
+ * の追加ボタン等) は無視する。 */
+int mouse_parse_wheel_packet(const uint8_t *pkt, int *dx, int *dy,
+                             int *buttons, int *dz);
 
 /* 位置に移動量を足して画面内に収める。 */
 void mouse_clamp_move(int *x, int *y, int dx, int dy, int width,

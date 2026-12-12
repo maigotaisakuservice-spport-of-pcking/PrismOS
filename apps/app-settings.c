@@ -611,7 +611,7 @@ static void draw_appearance(void) {
         sec[q] = '\0';
         text_small(g_cx, sy + cell_h(), sec, fg, (int32_t)bg);
         int denied = 0;
-        for (int i = 0; i < 26; i++) {
+        for (int i = 0; i < 27; i++) {
             if (!v.desk_allowed[i]) {
                 denied++;
             }
@@ -719,21 +719,21 @@ static void draw_appearance(void) {
 /* ---- ショートカットページ ---- */
 /* アクション名 (内蔵版 bind_action_name の写し)。 */
 static const char *bind_action_name(int i) {
-    static const char *const en[26] = {
+    static const char *const en[27] = {
         "Terminal", "Files", "Settings", "Browser", "Notes",
         "Calendar", "Search", "Photos", "Music", "Cards",
         "Shooter", "Sheet", "Video", "Installer", "Mail",
         "Docs", "Slides", "Contacts", "Editor", "Paint",
         "Store", "Clock", "Recorder", "Camera", "Policy Editor",
-        "Task Manager"};
-    static const char *const ja[26] = {
+        "Task Manager", "Audit Log Viewer"};
+    static const char *const ja[27] = {
         "ターミナル", "ファイル", "設定", "ブラウザ", "メモ",
         "カレンダー", "検索", "写真", "音楽", "カード",
         "シューター", "表計算", "動画", "インストーラ", "メール",
         "文書", "スライド", "連絡先", "エディタ", "ペイント",
         "ストア", "時計", "レコーダー", "カメラ", "ポリシーエディター",
-        "タスクマネージャー"};
-    if (i < 0 || i >= 26) {
+        "タスクマネージャー", "監査ログビューアー"};
+    if (i < 0 || i >= 27) {
         return en[0];
     }
     return LANG_JA ? ja[i] : en[i];
@@ -783,13 +783,13 @@ static void draw_binds(void) {
     int cy = 0;
     cy = set_title(cy, L("Settings - Shortcuts",
                          "設定 - ショートカット"));
-    for (int i = 0; i < 26; i++) {
+    for (int i = 0; i < 27; i++) {
         char kname[8];
         key_name(v.binds[i], kname);
         cy = set_row_card(i, cy, (int)v.bind_selected == i,
                           bind_action_name(i), NULL, kname);
     }
-    cy = set_row_card(26, cy, 0,
+    cy = set_row_card(27, cy, 0,
                       L("Reset all", "すべてリセット"),
                       L("Restore the default keys",
                         "既定のキー割り当てに戻します"),
@@ -1115,15 +1115,15 @@ static void draw_accounts(void) {
 
 /* ---- セキュリティページ ---- */
 static const char *sec_app_name(int i) {
-    static const char *const names[26] = {
+    static const char *const names[27] = {
         "terminal", "files", "settings", "browser",
         "notes", "calendar", "photos", "music",
         "cards", "shooter", "sheet", "video",
         "installer", "mail", "docs", "slides",
         "contacts", "editor", "paint", "store",
         "notifications", "clock", "recorder", "camera",
-        "policy", "taskmgr"};
-    if (i < 0 || i >= 26) {
+        "policy", "taskmgr", "auditviewer"};
+    if (i < 0 || i >= 27) {
         return "";
     }
     return names[i];
@@ -1177,7 +1177,7 @@ static void draw_security(void) {
                       v.sec_dirty ? "*" : NULL);
     cy = set_section(cy, L("App allowlist (Space = allow/deny)",
                            "アプリ許可リスト (スペース = 許可/拒否)"));
-    for (int i = 0; i < 26; i++) {
+    for (int i = 0; i < 27; i++) {
         cy = set_row_card(6 + i, cy, (int)v.sec_selected == 6 + i,
                           sec_app_name(i),
                           (i == 0 || i == 1 || i == 2)

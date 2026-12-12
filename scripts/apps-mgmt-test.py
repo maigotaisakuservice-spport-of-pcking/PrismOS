@@ -88,13 +88,13 @@ def main():
 
         # ランチャーの右クリックから Music を外す。
         b.open_launcher()
-        b.mouse_to(478, 358)  # Music のタイル (index 7、col 1, row 1; B2/B8 の新ジオメトリ)
+        b.mouse_to(397, 256)  # Music のタイル中心 (index 7、col 1, row 1; アプリ 27 でパネル 6 行)
         b.hmp("mouse_button 2")
         time.sleep(1.2)
         b.hmp("mouse_button 0")
         b.wait_for("menu: launcher", 20, "launcher menu")
         check(True, "launcher context menu opened")
-        b.mouse_to(566, 400)  # 「アンインストール」の行
+        b.mouse_to(450, 298)  # 「アンインストール」の行 (メニューは右クリック点から開く)
         b.mouse_click()
         b.wait_for("apps: uninstalled Music", 20, "rc uninstall")
         check(True, "Music uninstalled from the launcher menu")

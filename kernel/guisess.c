@@ -92,6 +92,10 @@ int guisess_alive(int app_id) {
     return find_sess(app_id) != NULL;
 }
 
+int guisess_current_app(void) {
+    return g_cur != NULL ? g_cur->app_id : -1;
+}
+
 static void destroy_sess(guisess *s) {
     if (!s->used) {
         return;
@@ -632,6 +636,13 @@ static int sess_taskmgr(compat_gui_taskmgr *a) {
     return g_hooks.taskmgr(a);
 }
 
+static int sess_auditview(compat_gui_auditview *a) {
+    if (g_hooks.auditview == NULL) {
+        return -1;
+    }
+    return g_hooks.auditview(a);
+}
+
 static int sess_terminal(compat_gui_terminal *a) {
     if (g_hooks.terminal == NULL) {
         return -1;
@@ -683,6 +694,7 @@ static const compat_gui_io g_sess_gui_io = {
     .installer = sess_installer,
     .policy = sess_policy,
     .taskmgr = sess_taskmgr,
+    .auditview = sess_auditview,
 };
 
 /* ---- ターン実行 ---- */

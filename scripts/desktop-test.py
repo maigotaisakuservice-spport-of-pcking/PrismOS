@@ -1742,8 +1742,9 @@ def main():
         # Files はタイル index 1 (col 1, row 0)。スタート
         # メニューのタイル配置 (6 列) での中心座標
         # (UI 作り直し後: パネル幅 1010・余白 24・セル幅
-        # 152 のため中心は (397, 256))。
-        mouse_to(397, 256)
+        # 152 のため中心は (397, 162)。アプリ 27 で
+        # パネルが 6 行になり 94px 上へ伸びた)。
+        mouse_to(397, 162)
         mouse_click()
         wait_for("launcher: \u30d5\u30a1\u30a4\u30eb",
                  20, "Japanese GUI app name")
@@ -1811,11 +1812,12 @@ def main():
                 % (purple, yellow))
         print("ok: per-app icons drawn (music purple %d, "
               "folder yellow %d)" % (purple, yellow))
-        # Calculator は窓項目の index 27 (アプリ26 の次、
-        # kind 1)。タイル配置では col 3, row 4、中心は
-        # (721, 588) (UI 作り直し後のジオメトリ + この
-        # 時点では Dock が下に表示されパネルがその分上がる)。
-        mouse_move(721 - 550, 588 - 776)
+        # Calculator は窓項目の index 28 (アプリ27 の次、
+        # kind 1)。タイル配置では col 4, row 4、中心は
+        # (883, 588)。この時点では Dock が下に表示されて
+        # いて全 6 行が収まらないため、パネルは 5 行に
+        # 頭打ちになってスクロール表示になる (py=78)。
+        mouse_move(883 - 550, 588 - 776)
         mouse_click()
         wait_for("window: opened Calculator", 20,
                  "calculator window opens")

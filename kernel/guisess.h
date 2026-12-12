@@ -106,6 +106,10 @@ typedef int (*guisess_policy_fn)(compat_gui_policy *a);
  * 終了の実行はシェル側が保持)。 */
 typedef int (*guisess_taskmgr_fn)(compat_gui_taskmgr *a);
 
+/* 監査ログビューアーの委譲操作 (ログ本体・連鎖検証・
+ * 権限判定はシェル側が保持)。 */
+typedef int (*guisess_auditview_fn)(compat_gui_auditview *a);
+
 typedef struct {
     guisess_theme_fn theme;
     guisess_alarm_fn alarm;
@@ -128,6 +132,7 @@ typedef struct {
     guisess_installer_fn installer;
     guisess_policy_fn policy;
     guisess_taskmgr_fn taskmgr;
+    guisess_auditview_fn auditview;
 } guisess_hooks;
 
 void guisess_register_hooks(const guisess_hooks *hooks);
@@ -140,6 +145,12 @@ int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
 
 /* セッションが生きているか。 */
 int guisess_alive(int app_id);
+
+/* ターン実行中のセッションのアプリ ID。ターン外は -1。
+ * 委譲フック側が、呼び出し元が本来のアプリかどうかを
+ * 確かめるために使う (他のアプリのゲストが管理系の
+ * 委譲操作を横取りできないようにする)。 */
+int guisess_current_app(void);
 
 /* イベントを 1 つ届けて 1 ターン実行する。戻り値は
  * GUISESS_*。EXITED/KILLED のときセッションは破棄済み。 */

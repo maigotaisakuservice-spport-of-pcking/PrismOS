@@ -87,6 +87,51 @@ int main(void) {
     mouse_clamp_move(&x, &y, 50, -20, 1280, 800);
     check(x == 150 && y == 80, "move inside the screen");
 
+    /* ホイール付き 4 バイトパケット: 奥へ 1 ノッチ (Z=+1)。 */
+    uint8_t wpkt[4];
+    int dz = 0;
+    wpkt[0] = 0x08;
+    wpkt[1] = 2;
+    wpkt[2] = 0;
+    wpkt[3] = 0x01;
+    check(mouse_parse_wheel_packet(wpkt, &dx, &dy, &buttons,
+                                   &dz) == 0,
+          "wheel packet parses");
+    check(dx == 2 && dy == 0 && dz == 1,
+          "wheel up one notch (dz=+1)");
+    /* 手前へ 1 ノッチ (Z は下位 4 ビット符号付きで 0x0F)。 */
+    wpkt[3] = 0x0F;
+    check(mouse_parse_wheel_packet(wpkt, &dx, &dy, &buttons,
+                                   &dz) == 0 &&
+              dz == -1,
+          "wheel down one notch (dz=-1)");
+    /* Z の範囲端: +7 と -8。 */
+    wpkt[3] = 0x07;
+    check(mouse_parse_wheel_packet(wpkt, &dx, &dy, &buttons,
+                                   &dz) == 0 &&
+              dz == 7,
+          "wheel max up (dz=+7)");
+    wpkt[3] = 0x08;
+    check(mouse_parse_wheel_packet(wpkt, &dx, &dy, &buttons,
+                                   &dz) == 0 &&
+              dz == -8,
+          "wheel max down (dz=-8)");
+    /* 機器 ID 4 の追加ボタン (上位ビット) は Z に混ぜない。 */
+    wpkt[0] = 0x09; /* 左ボタン */
+    wpkt[3] = 0x31; /* 追加ボタン + Z=+1 */
+    check(mouse_parse_wheel_packet(wpkt, &dx, &dy, &buttons,
+                                   &dz) == 0 &&
+              dz == 1 && buttons == 1,
+          "extra buttons ignored for wheel");
+    /* 同期ずれと NULL は 3 バイト版と同じく拒否する。 */
+    wpkt[0] = 0x00;
+    check(mouse_parse_wheel_packet(wpkt, &dx, &dy, &buttons,
+                                   &dz) != 0,
+          "wheel packet without sync bit rejected");
+    check(mouse_parse_wheel_packet(NULL, &dx, &dy, &buttons,
+                                   &dz) != 0,
+          "NULL wheel packet rejected");
+
     printf("mouse tests: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
