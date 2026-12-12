@@ -8043,6 +8043,10 @@ session_start:
             desktop_taskmgr_crash_for_test();
             continue;
         }
+        if (line_eq(line, "appisol crash auditviewer")) {
+            desktop_auditview_crash_for_test();
+            continue;
+        }
         if (line_eq(line, "uvc")) {
             if (!uvc_present()) {
                 serial_write_line(

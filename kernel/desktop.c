@@ -121,10 +121,12 @@ typedef enum {
     /* 110 本プログラム第 1 弾: ポリシーエディター。 */
     DESK_POLICY = 24,
     /* 110 本プログラム第 2 弾: タスクマネージャー。 */
-    DESK_TASKMGR = 25
+    DESK_TASKMGR = 25,
+    /* 110 本プログラム第 3 弾: 監査ログビューアー。 */
+    DESK_AUDITVIEW = 26
 } desktop_mode;
 
-#define DESK_APP_COUNT 26
+#define DESK_APP_COUNT 27
 
 /* Which apps the Dock shows. A minimal install (settings
  * install_profile=minimal) shows only the terminal, the file
@@ -137,7 +139,7 @@ static const desktop_mode desk_standard_apps[DESK_APP_COUNT] = {
     DESK_INSTALLER, DESK_MAIL, DESK_DOCS, DESK_SLIDES,
     DESK_CONTACTS, DESK_EDITOR, DESK_PAINT, DESK_STORE,
     DESK_NOTIF, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
-    DESK_POLICY, DESK_TASKMGR,
+    DESK_POLICY, DESK_TASKMGR, DESK_AUDITVIEW,
 };
 static const desktop_mode desk_minimal_apps[4] = {
     DESK_TERMINAL, DESK_FILES, DESK_SETTINGS, DESK_BROWSER,
@@ -268,7 +270,7 @@ static int app_is_hidden(desktop_mode m) {
     if (idx < 3) {
         return 0;
     }
-    return (desk_settings.hidden_apps >> idx) & 1;
+    return settings_app_hidden(&desk_settings, idx);
 }
 
 static int desk_visible_count(void) {
@@ -307,11 +309,7 @@ static int app_set_hidden(desktop_mode m, int hidden) {
     if (idx < 3) {
         return -1; /* 端末 / ファイル / 設定は外せない */
     }
-    if (hidden) {
-        desk_settings.hidden_apps |= (1 << idx);
-    } else {
-        desk_settings.hidden_apps &= ~(1 << idx);
-    }
+    settings_app_set_hidden(&desk_settings, idx, hidden);
     settings_autosave();
     serial_write(hidden ? "apps: uninstalled "
                         : "apps: reinstalled ");
@@ -623,6 +621,11 @@ static size_t desk_clipboard_len;
  * apps plus the window entries, toggled from the taskbar. */
 static int launcher_active;
 static int launcher_selected;
+/* グリッドのスクロール: 先頭に表示する行と、スクロール
+ * バーをドラッグ中かどうか。パネルが画面に収まらない
+ * ときだけスクロールする (収まる間は常に 0)。 */
+static int launcher_scroll_row;
+static int launcher_scroll_drag;
 /* Context menu (right click). kind 0 = desktop background,
  * 1 = Files list. Items are drawn from menu_items(). */
 static int menu_active;
@@ -1554,6 +1557,9 @@ static const char *mode_name(desktop_mode m) {
     }
     if (m == DESK_TASKMGR) {
         return L("Task Manager", "タスクマネージャー");
+    }
+    if (m == DESK_AUDITVIEW) {
+        return L("Audit Log Viewer", "監査ログビューアー");
     }
     return L("Terminal", "ターミナル");
 }
@@ -3033,6 +3039,7 @@ static int sess_deliver(desktop_mode m,
                         const compat_gui_event *ev);
 static void draw_policy_unavailable(void);
 static void draw_taskmgr_unavailable(void);
+static void draw_auditview_unavailable(void);
 /* 端末ゲストへの出力同期 (世代が進んでいたら再描画)。 */
 static void sess_term_sync(void);
 /* 設定のキー処理本体 (内蔵版と分離版フックで共用)。 */
@@ -3755,7 +3762,7 @@ static const char *bind_action_name(int i) {
         DESK_VIDEO, DESK_INSTALLER, DESK_MAIL, DESK_DOCS,
         DESK_SLIDES, DESK_CONTACTS, DESK_EDITOR, DESK_PAINT,
         DESK_STORE, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
-        DESK_POLICY, DESK_TASKMGR};
+        DESK_POLICY, DESK_TASKMGR, DESK_AUDITVIEW};
     if (i == PRISM_ACT_SEARCH) {
         return L("Search", "検索");
     }
@@ -21769,6 +21776,12 @@ static void draw_window(void) {
         if (!sess_draw(DESK_TASKMGR)) {
             draw_taskmgr_unavailable();
         }
+    } else if (desk_mode == DESK_AUDITVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_AUDITVIEW)) {
+            draw_auditview_unavailable();
+        }
     } else if (desk_mode == DESK_SETTINGS) {
         if (!sess_draw(DESK_SETTINGS)) {
             draw_settings();
@@ -22302,6 +22315,26 @@ static const char *const APP_ICONS[DESK_APP_COUNT + 10][16] = {
         "................",
         "................",
         "................",
+        "................",
+        "................",
+    },
+    /* DESK_AUDITVIEW: 台帳のページ + 緑のチェック
+     * (連鎖検証済みの監査ログ)。 */
+    {
+        "................",
+        "...KKKKKKKKK....",
+        "...KBBBBBBBK....",
+        "...KWWWWWWWK....",
+        "...KWgggggWK....",
+        "...KWWWWWWWK....",
+        "...KWgggggWK....",
+        "...KWWWWWWWK....",
+        "...KWgggKGGK....",
+        "...KWWWWKGGGK...",
+        "...KWWWKGGWGGK..",
+        "...KWWWKGGGGGK..",
+        "...KKKKKKGGGK...",
+        ".........KKK....",
         "................",
         "................",
     },
@@ -25808,8 +25841,86 @@ static const char *power_label(int i) {
     }
 }
 
+static int launcher_rows_total(void) {
+    return (launcher_entries() + LAUNCH_COLS - 1) / LAUNCH_COLS;
+}
+
+/* パネルに一度に表示できる行数。アプリが増えて全行が
+ * 画面に収まらなくなったら、パネル高さを「画面高さ −
+ * タスクバー − 余白」で頭打ちにして残りをスクロールで
+ * 見せる。収まる間は全行を返す (従来の見た目のまま)。 */
+static int launcher_visible_rows(void) {
+    int total = launcher_rows_total();
+    int avail;
+    if (taskbar_vertical()) {
+        avail = (int)fb_height() - 20;
+    } else if (desk_settings.taskbar_top) {
+        avail = (int)fb_height() - TASKBAR_H - 20;
+    } else {
+        int dock = desk_settings.dock_show &&
+                           desk_settings.dock_pos == 0
+                       ? DOCK_H
+                       : 0;
+        avail = (int)fb_height() - TASKBAR_H - dock - 20;
+    }
+    /* ph = 固定部 + rows * (LAUNCH_CELL_H + LAUNCH_GAP) */
+    int fixed = LAUNCH_PAD * 2 + LAUNCH_HEAD_H + LAUNCH_FOOT_H -
+                LAUNCH_GAP;
+    int rows = (avail - fixed) / (LAUNCH_CELL_H + LAUNCH_GAP);
+    if (rows < 1) {
+        rows = 1;
+    }
+    if (rows > total) {
+        rows = total;
+    }
+    return rows;
+}
+
+static int launcher_max_scroll(void) {
+    int m = launcher_rows_total() - launcher_visible_rows();
+    return m > 0 ? m : 0;
+}
+
+/* 項目数が減った (アンインストール等) 後でも表示範囲が
+ * はみ出さないよう、先頭行を有効範囲へ寄せる。 */
+static void launcher_clamp_scroll(void) {
+    int m = launcher_max_scroll();
+    if (launcher_scroll_row > m) {
+        launcher_scroll_row = m;
+    }
+    if (launcher_scroll_row < 0) {
+        launcher_scroll_row = 0;
+    }
+}
+
+static void launcher_set_scroll(int row) {
+    int old = launcher_scroll_row;
+    launcher_scroll_row = row;
+    launcher_clamp_scroll();
+    if (launcher_scroll_row != old) {
+        serial_write("launcher: scroll row ");
+        serial_write_num(launcher_scroll_row);
+        serial_write_line("");
+    }
+}
+
+/* キーボード選択が見える範囲に入るようスクロールを追随
+ * させる (端での循環でも選択行へ飛ぶ)。 */
+static void launcher_ensure_visible(void) {
+    int row = launcher_selected / LAUNCH_COLS;
+    int vis = launcher_visible_rows();
+    if (row < launcher_scroll_row) {
+        launcher_set_scroll(row);
+    } else if (row >= launcher_scroll_row + vis) {
+        launcher_set_scroll(row - vis + 1);
+    } else {
+        launcher_clamp_scroll();
+    }
+}
+
 static void launcher_geometry(int *pw, int *ph, int *px, int *py) {
-    int rows = (launcher_entries() + LAUNCH_COLS - 1) / LAUNCH_COLS;
+    launcher_clamp_scroll();
+    int rows = launcher_visible_rows();
     *pw = LAUNCH_PAD * 2 + LAUNCH_COLS * LAUNCH_CELL_W +
           (LAUNCH_COLS - 1) * LAUNCH_GAP;
     *ph = LAUNCH_PAD * 2 + LAUNCH_HEAD_H + rows * LAUNCH_CELL_H +
@@ -25839,7 +25950,72 @@ static int64_t launch_cell_x(int px, int i) {
 
 static int64_t launch_cell_y(int py, int i) {
     return py + LAUNCH_PAD + LAUNCH_HEAD_H +
-           (i / LAUNCH_COLS) * (LAUNCH_CELL_H + LAUNCH_GAP);
+           (i / LAUNCH_COLS - launcher_scroll_row) *
+               (LAUNCH_CELL_H + LAUNCH_GAP);
+}
+
+/* 項目 i がグリッドの表示範囲内かどうか。範囲外のセルは
+ * 検索欄やフッターの位置に重なるため、描画も当たり判定も
+ * ここで除外する。 */
+static int launcher_cell_visible(int i) {
+    int row = i / LAUNCH_COLS - launcher_scroll_row;
+    return row >= 0 && row < launcher_visible_rows();
+}
+
+/* スクロールバーの矩形 (トラックとつまみ)。スクロールが
+ * 不要なときは 0 を返す。描画と当たり判定で共用する。 */
+static int launcher_scrollbar_rect(int *sx, int *sy, int *sw,
+                                   int *sh, int *thumb_y,
+                                   int *thumb_h) {
+    int max_scroll = launcher_max_scroll();
+    if (max_scroll <= 0) {
+        return 0;
+    }
+    int pw, ph, px, py;
+    launcher_geometry(&pw, &ph, &px, &py);
+    (void)ph;
+    int vis = launcher_visible_rows();
+    int total = launcher_rows_total();
+    *sw = 6;
+    *sx = px + pw - 14;
+    *sy = py + LAUNCH_PAD + LAUNCH_HEAD_H;
+    *sh = vis * LAUNCH_CELL_H + (vis - 1) * LAUNCH_GAP;
+    int th = *sh * vis / total;
+    if (th < 28) {
+        th = 28;
+    }
+    if (th > *sh) {
+        th = *sh;
+    }
+    *thumb_h = th;
+    *thumb_y = *sy + (*sh - th) * launcher_scroll_row / max_scroll;
+    return 1;
+}
+
+/* つまみを掴んだ位置からのずれ (ドラッグ中に使う)。 */
+static int launcher_scroll_grab_dy;
+
+/* ドラッグ中のポインタ y から先頭行を決める。掴んだ位置の
+ * ずれを保ち、行の切り替わりはつまみ位置の中点で行う。 */
+static void launcher_scroll_drag_to(int y) {
+    int sx, sy, sw, sh, thumb_y, thumb_h;
+    if (!launcher_scrollbar_rect(&sx, &sy, &sw, &sh, &thumb_y,
+                                 &thumb_h)) {
+        return;
+    }
+    int span = sh - thumb_h;
+    if (span <= 0) {
+        return;
+    }
+    int rel = y - launcher_scroll_grab_dy - sy;
+    if (rel < 0) {
+        rel = 0;
+    }
+    if (rel > span) {
+        rel = span;
+    }
+    int max_scroll = launcher_max_scroll();
+    launcher_set_scroll((rel * max_scroll + span / 2) / span);
 }
 
 /* 小フォントの表示幅の目安: ASCII は 6px、それ以外の
@@ -26318,6 +26494,9 @@ static void draw_launcher(void) {
                     L("Pinned", "ピン留め"), col_text(), panel);
     int n = launcher_entries();
     for (int i = 0; i < n; i++) {
+        if (!launcher_cell_visible(i)) {
+            continue; /* スクロール範囲外は描かない */
+        }
         int64_t cx = launch_cell_x(px, i);
         int64_t cy = launch_cell_y(py, i);
         uint32_t fill = i == launcher_selected ? col_accent()
@@ -26348,6 +26527,21 @@ static void draw_launcher(void) {
                       (uint64_t)(cx + (LAUNCH_CELL_W - 32) / 2),
                       (uint64_t)(cy + 8), 2, fill);
         draw_launcher_label(cx, cy, name, label, fill);
+    }
+    /* スクロールバー (全行が収まらないときだけ)。トラックの
+     * 長さに対するつまみの位置と大きさで現在位置が分かる。 */
+    {
+        int sx, sy, sw, sh, thumb_y, thumb_h;
+        if (launcher_scrollbar_rect(&sx, &sy, &sw, &sh, &thumb_y,
+                                    &thumb_h)) {
+            fb_fill_round_rect(sx, sy, sw, sh, 3, col_border());
+            uint32_t thumb = launcher_scroll_drag ||
+                                     ui_hover(sx - 4, thumb_y,
+                                              sw + 8, thumb_h)
+                                 ? col_accent()
+                                 : col_dim();
+            fb_fill_round_rect(sx, thumb_y, sw, thumb_h, 3, thumb);
+        }
     }
     /* フッター: ユーザー表示 + 電源ボタン (B8)。 */
     {
@@ -26426,6 +26620,9 @@ static int launcher_cell_at(int x, int y) {
     (void)ph;
     int n = launcher_entries();
     for (int i = 0; i < n; i++) {
+        if (!launcher_cell_visible(i)) {
+            continue; /* 見えていないセルは押せない */
+        }
         int64_t cx = launch_cell_x(px, i);
         int64_t cy = launch_cell_y(py, i);
         if (x >= cx && x < cx + LAUNCH_CELL_W && y >= cy &&
@@ -26986,6 +27183,8 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-policy.elf";
     case DESK_TASKMGR:
         return "app-taskmgr.elf";
+    case DESK_AUDITVIEW:
+        return "app-auditview.elf";
     default:
         return NULL;
     }
@@ -29496,7 +29695,27 @@ static int sess_terminal_io(compat_gui_terminal *a) {
  * 教訓: ターンの中断・再入は避ける)。 */
 static int sess_installer_run_pending;
 
+/* 管理系の委譲操作 (インストーラー・ポリシー・タスク
+ * マネージャー・監査ログ) は、本来のアプリのセッション
+ * からだけ受け付ける。委譲フックの表は全セッションで
+ * 共通のため、呼び出し元を確かめないと、別の組み込み
+ * アプリのゲストが管理操作を横取りできてしまう。 */
+static int sess_caller_is(desktop_mode m, const char *what) {
+    if (guisess_current_app() == (int)m) {
+        return 1;
+    }
+    serial_write_line("desktop: delegation refused "
+                      "(wrong app session).");
+    audit_log_event("app-deny", what);
+    return 0;
+}
+
 static int sess_installer_io(compat_gui_installer *a) {
+    if (!sess_caller_is(DESK_INSTALLER,
+                        "installer delegation from "
+                        "another app")) {
+        return -1;
+    }
     switch (a->op) {
     case COMPAT_GUI_INSTALLER_GET_VIEW:
         a->step = (int)inst_step;
@@ -29690,6 +29909,11 @@ static int policy_key_dispatch(int c) {
 }
 
 static int sess_policy_io(compat_gui_policy *a) {
+    if (!sess_caller_is(DESK_POLICY,
+                        "policy delegation from "
+                        "another app")) {
+        return -1;
+    }
     switch (a->op) {
     case COMPAT_GUI_POLICY_GET_VIEW:
         a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
@@ -29882,6 +30106,11 @@ static int taskmgr_kill_selected(void) {
 }
 
 static int sess_taskmgr_io(compat_gui_taskmgr *a) {
+    if (!sess_caller_is(DESK_TASKMGR,
+                        "task manager delegation from "
+                        "another app")) {
+        return -1;
+    }
     switch (a->op) {
     case COMPAT_GUI_TASKMGR_GET_VIEW: {
         int count = guisess_session_count();
@@ -29960,6 +30189,348 @@ void desktop_taskmgr_crash_for_test(void) {
     memset(&ev, 0, sizeof(ev));
     ev.type = GUI_EV_CRASH;
     (void)sess_deliver(DESK_TASKMGR, &ev);
+}
+
+/* ==== 監査ログビューアー (110 本プログラム第 3 弾) ====
+ * 最初から分離ゲストとして作る委譲型。ログ本体
+ * (audit.log)・ハッシュチェーン検証・管理者判定は
+ * すべてシェル側に残り、ゲストは GET_VIEW / GET_ENTRY
+ * のスナップショットで描画し、キーとクリックを
+ * シェル側へ渡すだけ。
+ *
+ * 設定の管理ページは直近の一部だけを出すのに対し、
+ * こちらは全件をスクロール表示し、選択した 1 件の
+ * 詳細 (時刻・イベント・詳細・hash 先頭) と、連鎖
+ * 検証 (audit_verify) の実結果を出す。復号前
+ * (sealed) のログは中身を渡さず、その旨だけ返す。
+ * 開けるのは管理者だけ (ポリシーエディターと同じ)。 */
+
+static int32_t av_sel;
+static char av_status[128];
+
+static void av_set_status(const char *s) {
+    inst_copy(av_status, sizeof(av_status), s);
+}
+
+/* ログ本体を読む。復号前なら *sealed=1 で NULL。
+ * ファイルが無ければ len=0 で NULL (件数 0 として扱う)。 */
+static const char *av_log(size_t *len, int *sealed) {
+    *sealed = persist_name_pending_decrypt("audit.log") ? 1 : 0;
+    *len = 0;
+    if (*sealed) {
+        return NULL;
+    }
+    return vfs_read_ptr("audit.log", len);
+}
+
+/* 現在のログを検証し、件数と結果を返す。 */
+static int av_verify(int *total, int *bad_seq, int *sealed) {
+    size_t len = 0;
+    const char *log = av_log(&len, sealed);
+    int count = 0;
+    int bad = 0;
+    int rc = -2;
+    if (log != NULL) {
+        rc = audit_verify(log, len, &count, &bad);
+        *total = audit_count(log, len);
+    } else {
+        *total = 0;
+    }
+    *bad_seq = bad;
+    return rc;
+}
+
+/* 状態文を検証結果から組み立てる。 */
+static void av_status_from(int rc, int total, int bad_seq,
+                           int sealed) {
+    char buf[128];
+    size_t p = 0;
+    const char *a;
+    if (sealed) {
+        av_set_status(L("The audit log is still sealed "
+                        "(not decrypted yet).",
+                        "監査ログは復号前で読めません"));
+        return;
+    }
+    if (rc == 0) {
+        a = L("Hash chain verified: ", "ハッシュチェーン検証済み: ");
+    } else if (rc == -1) {
+        a = L("Hash chain BROKEN at seq ",
+              "ハッシュチェーン破損: seq ");
+    } else {
+        a = L("Audit log unreadable (bad format).",
+              "監査ログを読めません (形式異常)");
+        av_set_status(a);
+        return;
+    }
+    while (*a != '\0' && p + 1 < sizeof(buf)) {
+        buf[p++] = *a++;
+    }
+    {
+        int v = rc == 0 ? total : bad_seq;
+        char num[16];
+        int n = 0;
+        if (v <= 0) {
+            num[n++] = '0';
+        } else {
+            char rev[16];
+            int r = 0;
+            while (v > 0 && r < (int)sizeof(rev)) {
+                rev[r++] = (char)('0' + v % 10);
+                v /= 10;
+            }
+            while (r > 0) {
+                num[n++] = rev[--r];
+            }
+        }
+        num[n] = '\0';
+        for (int i = 0; num[i] != '\0' && p + 1 < sizeof(buf);
+             i++) {
+            buf[p++] = num[i];
+        }
+    }
+    a = rc == 0 ? L(" entries.", " 件") : "";
+    while (*a != '\0' && p + 1 < sizeof(buf)) {
+        buf[p++] = *a++;
+    }
+    buf[p] = '\0';
+    av_set_status(buf);
+}
+
+/* 開くたびに最新 (末尾) を選択し、検証して記録する。 */
+static void auditview_enter(void) {
+    int total = 0;
+    int bad = 0;
+    int sealed = 0;
+    int rc = av_verify(&total, &bad, &sealed);
+    av_sel = total > 0 ? total - 1 : 0;
+    av_status_from(rc, total, bad, sealed);
+    serial_write("auditviewer: opened, ");
+    serial_write_num(total);
+    serial_write(" entries, ");
+    serial_write_line(sealed ? "sealed"
+                             : rc == 0 ? "chain ok"
+                                       : "chain broken");
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す (ポリシーと同じ
+ * 規律)。一覧は古い順で、選択は端で止まる。 */
+static int auditview_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    int total = 0;
+    int bad = 0;
+    int sealed = 0;
+    (void)av_verify(&total, &bad, &sealed);
+    if (c == DESK_KEY_UP) {
+        av_sel--;
+    } else if (c == DESK_KEY_DOWN) {
+        av_sel++;
+    } else if (c == DESK_KEY_PGUP) {
+        av_sel -= 10;
+    } else if (c == DESK_KEY_PGDN) {
+        av_sel += 10;
+    } else {
+        return 0;
+    }
+    if (av_sel < 0) {
+        av_sel = 0;
+    }
+    if (av_sel >= total) {
+        av_sel = total > 0 ? total - 1 : 0;
+    }
+    return 0;
+}
+
+/* [from, eol) の中から needle を探す。無ければ -1。 */
+static long av_find(const char *log, size_t from, size_t eol,
+                    const char *needle) {
+    size_t n = 0;
+    while (needle[n] != '\0') {
+        n++;
+    }
+    if (n == 0 || eol < from + n) {
+        return -1;
+    }
+    for (size_t i = from; i + n <= eol; i++) {
+        size_t k = 0;
+        while (k < n && log[i + k] == needle[k]) {
+            k++;
+        }
+        if (k == n) {
+            return (long)i;
+        }
+    }
+    return -1;
+}
+
+static void av_copy(char *dst, size_t cap, const char *log,
+                    size_t from, size_t to) {
+    size_t p = 0;
+    if (cap == 0) {
+        return;
+    }
+    for (size_t i = from; i < to && p + 1 < cap; i++) {
+        dst[p++] = log[i];
+    }
+    dst[p] = '\0';
+}
+
+/* index 番目 (古い順) の 1 件を解析して詰める。
+ * 形式は security.h の通り:
+ *   seq=<n> time=<19> event=<名前> detail=<内容>
+ *   prev=<64桁> hash=<64桁> */
+static int av_entry(compat_gui_auditview *a) {
+    size_t len = 0;
+    int sealed = 0;
+    const char *log = av_log(&len, &sealed);
+    if (log == NULL) {
+        return -1;
+    }
+    size_t pos = 0;
+    uint32_t idx = 0;
+    while (pos < len) {
+        size_t eol = pos;
+        while (eol < len && log[eol] != '\n') {
+            eol++;
+        }
+        if (idx == a->index && eol > pos) {
+            long t = av_find(log, pos, eol, " time=");
+            long ev = av_find(log, pos, eol, " event=");
+            long de = av_find(log, pos, eol, " detail=");
+            long pv = de >= 0
+                          ? av_find(log, (size_t)de + 8, eol,
+                                    " prev=")
+                          : -1;
+            long hs = pv >= 0
+                          ? av_find(log, (size_t)pv + 6, eol,
+                                    " hash=")
+                          : -1;
+            if (t < 0 || ev < 0 || de < 0 || pv < 0 ||
+                hs < 0) {
+                return -1;
+            }
+            uint32_t seq = 0;
+            for (size_t i = pos + 4; i < (size_t)t; i++) {
+                if (log[i] >= '0' && log[i] <= '9') {
+                    seq = seq * 10u + (uint32_t)(log[i] - '0');
+                }
+            }
+            a->seq = seq;
+            av_copy(a->time, sizeof(a->time), log,
+                    (size_t)t + 6, (size_t)ev);
+            av_copy(a->event, sizeof(a->event), log,
+                    (size_t)ev + 7, (size_t)de);
+            av_copy(a->detail, sizeof(a->detail), log,
+                    (size_t)de + 8, (size_t)pv);
+            av_copy(a->hash, sizeof(a->hash), log,
+                    (size_t)hs + 6, eol);
+            return 0;
+        }
+        idx++;
+        pos = eol + 1;
+    }
+    return -1;
+}
+
+static int sess_auditview_io(compat_gui_auditview *a) {
+    if (!sess_caller_is(DESK_AUDITVIEW,
+                        "audit log delegation from "
+                        "another app")) {
+        return -1;
+    }
+    if (!shell_current_user_is_admin()) {
+        /* 開く時点で管理者限定だが、ログの中身を渡す
+         * ここでも確かめる (多重防御)。 */
+        serial_write_line("auditviewer: refused "
+                          "(not admin).");
+        audit_log_event("auditview-deny",
+                        "audit log read by non-admin");
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_AUDITVIEW_GET_VIEW: {
+        int total = 0;
+        int bad = 0;
+        int sealed = 0;
+        int rc = av_verify(&total, &bad, &sealed);
+        if (av_sel >= total) {
+            av_sel = total > 0 ? total - 1 : 0;
+        }
+        if (av_sel < 0) {
+            av_sel = 0;
+        }
+        a->sealed = sealed ? 1u : 0u;
+        a->verify_rc = rc;
+        a->total = (uint32_t)total;
+        a->bad_seq = bad;
+        a->sel = av_sel;
+        inst_copy(a->status, sizeof(a->status), av_status);
+        break;
+    }
+    case COMPAT_GUI_AUDITVIEW_GET_ENTRY:
+        if (av_entry(a) != 0) {
+            return -1;
+        }
+        break;
+    case COMPAT_GUI_AUDITVIEW_KEY:
+        a->exit_req = 0;
+        if (auditview_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_AUDITVIEW_VERIFY: {
+        int total = 0;
+        int bad = 0;
+        int sealed = 0;
+        int rc = av_verify(&total, &bad, &sealed);
+        av_status_from(rc, total, bad, sealed);
+        a->sealed = sealed ? 1u : 0u;
+        a->verify_rc = rc;
+        a->total = (uint32_t)total;
+        a->bad_seq = bad;
+        inst_copy(a->status, sizeof(a->status), av_status);
+        serial_write("auditviewer: verify, ");
+        serial_write_num(total);
+        serial_write(" entries, ");
+        serial_write_line(sealed ? "sealed"
+                                 : rc == 0 ? "chain ok"
+                                           : "chain broken");
+        break;
+    }
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_auditview_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Audit Log Viewer could not start.",
+                      "監査ログビューアーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 監査ログビューアーゲストへ異常終了イベント
+ * を届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_auditview_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_AUDITVIEW)) {
+        serial_write_line(
+            "appisol: no auditviewer session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_AUDITVIEW, &ev);
 }
 
 static void sess_contain_crash(desktop_mode m) {
@@ -30615,7 +31186,8 @@ void desktop_init(void) {
             sess_video_io, sess_files_io, sess_ime_io,
             sess_textclip_io, sess_store_io, sess_mail_io,
             sess_settings_io, sess_browser_io, sess_terminal_io,
-            sess_installer_io, sess_policy_io, sess_taskmgr_io};
+            sess_installer_io, sess_policy_io, sess_taskmgr_io,
+            sess_auditview_io};
         guisess_register_hooks(&hooks);
     }
     /* 端末は起動直後の到達点で、switch_mode を経由しない
@@ -30867,12 +31439,21 @@ static void switch_mode(desktop_mode m) {
         desktop_redraw();
         return;
     }
-    if (m == DESK_POLICY && !shell_current_user_is_admin()) {
-        /* ポリシーエディターは管理者限定。 */
-        serial_write_line(
-            "desktop: Policy Editor is admin only.");
-        audit_log_event("policy-deny",
-                        "Policy Editor opened by non-admin");
+    if ((m == DESK_POLICY || m == DESK_AUDITVIEW) &&
+        !shell_current_user_is_admin()) {
+        /* ポリシーエディターと監査ログビューアーは
+         * 管理者限定。 */
+        serial_write_line(m == DESK_POLICY
+                              ? "desktop: Policy Editor is "
+                                "admin only."
+                              : "desktop: Audit Log Viewer is "
+                                "admin only.");
+        audit_log_event(m == DESK_POLICY ? "policy-deny"
+                                         : "auditview-deny",
+                        m == DESK_POLICY
+                            ? "Policy Editor opened by non-admin"
+                            : "Audit Log Viewer opened by "
+                              "non-admin");
         size_t p = 0;
         const char *a = L("Admin only.", "管理者のみ開けます");
         while (*a != '\0' && p + 1 < sizeof(desk_notice)) {
@@ -30898,6 +31479,9 @@ static void switch_mode(desktop_mode m) {
     }
     if (m == DESK_TASKMGR) {
         taskmgr_enter();
+    }
+    if (m == DESK_AUDITVIEW) {
+        auditview_enter();
     }
     if (m == DESK_MAIL) {
         mail_rebuild();
@@ -31316,6 +31900,28 @@ static void desktop_mouse_click(int x, int y) {
             desktop_redraw();
             return;
         }
+        /* スクロールバー: つまみを押したらドラッグ開始、
+         * トラックを押したら表示行数ぶんページ送り。 */
+        {
+            int sx, sy, sw, sh, thumb_y, thumb_h;
+            if (launcher_scrollbar_rect(&sx, &sy, &sw, &sh,
+                                        &thumb_y, &thumb_h) &&
+                x >= sx - 6 && x < sx + sw + 6 && y >= sy &&
+                y < sy + sh) {
+                if (y >= thumb_y && y < thumb_y + thumb_h) {
+                    launcher_scroll_drag = 1;
+                    launcher_scroll_grab_dy = y - thumb_y;
+                } else if (y < thumb_y) {
+                    launcher_set_scroll(launcher_scroll_row -
+                                        launcher_visible_rows());
+                } else {
+                    launcher_set_scroll(launcher_scroll_row +
+                                        launcher_visible_rows());
+                }
+                desktop_redraw();
+                return;
+            }
+        }
         int cell = launcher_cell_at(x, y);
         if (cell >= 0) {
             launcher_activate(cell);
@@ -31362,6 +31968,8 @@ static void desktop_mouse_click(int x, int y) {
                 serial_write_line("launcher: opened");
             }
             launcher_selected = 0;
+            launcher_scroll_row = 0;
+            launcher_scroll_drag = 0;
             launcher_power_open = 0;
             launcher_power_focus = 0;
             desktop_redraw();
@@ -31382,6 +31990,8 @@ static void desktop_mouse_click(int x, int y) {
                 serial_write_line("launcher: opened");
             }
             launcher_selected = 0;
+            launcher_scroll_row = 0;
+            launcher_scroll_drag = 0;
             launcher_power_open = 0;
             launcher_power_focus = 0;
             desktop_redraw();
@@ -32178,6 +32788,12 @@ static void desktop_mouse_click(int x, int y) {
          * 何もしない (内蔵版は無い)。 */
         return;
     }
+    if (desk_mode == DESK_AUDITVIEW &&
+        sess_click(DESK_AUDITVIEW, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
     if (desk_mode == DESK_INSTALLER &&
         inst_step != INSTALL_STEP_CONFIRM &&
         inst_step != INSTALL_STEP_INSTALLING) {
@@ -32613,6 +33229,9 @@ static void desktop_mouse_poll_inner(void) {
     int dy = 0;
     int buttons = 0;
     int have = mouse_poll(&dx, &dy, &buttons);
+    /* ホイールは毎回取り切る (使わない場面で積もって
+     * 後から跳ねないように)。 */
+    int wheel = mouse_poll_wheel();
     if (!have) {
         /* virtio タブレット (絶対座標) が動いていれば、
          * カーソルをその位置へ置いてボタン状態を使う。 */
@@ -32684,6 +33303,25 @@ static void desktop_mouse_poll_inner(void) {
     int left_pressed = (buttons & 1) && !(mouse_prev_buttons & 1);
     int right_pressed = (buttons & 2) && !(mouse_prev_buttons & 2);
     mouse_prev_buttons = buttons;
+    /* ランチャーのスクロールバー: ドラッグ追跡とホイール。
+     * ホイールはパネルの上にあるときだけ効く (奥へ回すと
+     * 上の行へ、手前へ回すと下の行へ、1 ノッチ 1 行)。 */
+    if (launcher_scroll_drag) {
+        if ((buttons & 1) && launcher_active) {
+            launcher_scroll_drag_to(mouse_y);
+        } else {
+            launcher_scroll_drag = 0;
+        }
+    }
+    if (wheel != 0 && launcher_active && !launcher_closing &&
+        !menu_active) {
+        int pw, ph, px, py;
+        launcher_geometry(&pw, &ph, &px, &py);
+        if (mouse_x >= px && mouse_x < px + pw &&
+            mouse_y >= py && mouse_y < py + ph) {
+            launcher_set_scroll(launcher_scroll_row - wheel);
+        }
+    }
     if (win_drag >= 0) {
         if (buttons & 1) {
             int nx = mouse_x - win_drag_dx;
@@ -32938,6 +33576,12 @@ static void launch_action(int a) {
             break;
         }
         switch_mode(DESK_TASKMGR);
+        break;
+    case PRISM_ACT_AUDITVIEW:
+        if (!desk_mode_visible(DESK_AUDITVIEW)) {
+            break;
+        }
+        switch_mode(DESK_AUDITVIEW);
         break;
     case PRISM_ACT_MAIL:
         if (!desk_mode_visible(DESK_MAIL)) {
@@ -34124,9 +34768,11 @@ static int desktop_handle_key_inner(int c) {
         } else if (c == DESK_KEY_LEFT) {
             /* 端で循環する (B2)。 */
             launcher_selected = (launcher_selected + n - 1) % n;
+            launcher_ensure_visible();
             desktop_redraw();
         } else if (c == DESK_KEY_RIGHT) {
             launcher_selected = (launcher_selected + 1) % n;
+            launcher_ensure_visible();
             desktop_redraw();
         } else if (c == DESK_KEY_UP) {
             int rows = (n + LAUNCH_COLS - 1) / LAUNCH_COLS;
@@ -34137,6 +34783,7 @@ static int desktop_handle_key_inner(int c) {
             if (launcher_selected >= n) {
                 launcher_selected = n - 1;
             }
+            launcher_ensure_visible();
             desktop_redraw();
         } else if (c == DESK_KEY_DOWN) {
             int rows = (n + LAUNCH_COLS - 1) / LAUNCH_COLS;
@@ -34151,7 +34798,25 @@ static int desktop_handle_key_inner(int c) {
                 if (launcher_selected >= n) {
                     launcher_selected = n - 1;
                 }
+                launcher_ensure_visible();
             }
+            desktop_redraw();
+        } else if (c == DESK_KEY_PGDN) {
+            /* 表示行数ぶん選択を進める (端で止まる)。 */
+            launcher_selected +=
+                launcher_visible_rows() * LAUNCH_COLS;
+            if (launcher_selected >= n) {
+                launcher_selected = n - 1;
+            }
+            launcher_ensure_visible();
+            desktop_redraw();
+        } else if (c == DESK_KEY_PGUP) {
+            launcher_selected -=
+                launcher_visible_rows() * LAUNCH_COLS;
+            if (launcher_selected < 0) {
+                launcher_selected = 0;
+            }
+            launcher_ensure_visible();
             desktop_redraw();
         } else if (c == '\n' || c == '\r') {
             launcher_activate(launcher_selected);
@@ -34928,6 +35593,17 @@ static int desktop_handle_key_inner(int c) {
         /* 分離版が唯一の実体。セッションが無ければ
          * Esc で端末へ戻る (内蔵版は無い)。 */
         if (sess_key(DESK_TASKMGR, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_AUDITVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_AUDITVIEW, c)) {
             return 1;
         }
         if (c == 0x1B) {
