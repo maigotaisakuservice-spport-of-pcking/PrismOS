@@ -1,0 +1,100 @@
+name: TPM UEFI Test
+
+# UEFI + TPM (vTPM) equipped VM boot test on a Windows runner.
+# PrismOS has no TPM driver yet: this verifies operation in a
+# TPM-equipped UEFI environment, not TPM features themselves.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            gcc make curl xorriso mtools xz-utils
+      - name: Build kernel and ISO
+        run: make
+      - name: Upload ISO
+        uses: actions/upload-artifact@v6
+        with:
+          name: prismos-iso-tpm
+          path: build/prismos.iso
+          if-no-files-found: error
+
+  tpm-uefi-vm:
+    needs: build-iso
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Download ISO
+        uses: actions/download-artifact@v6
+        with:
+          name: prismos-iso-tpm
+          path: iso
+      - name: Check Hyper-V availability
+        shell: pwsh
+        run: |
+          Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All |
+            Format-List FeatureName,State
+          Get-VMHost | Format-List Name,LogicalProcessorCount,MemoryCapacity
+      - name: Create UEFI+TPM VM (Gen2 + vTPM, Secure Boot off)
+        shell: pwsh
+        run: |
+          $iso = (Resolve-Path "iso\prismos.iso").Path
+          Write-Host "ISO: $iso"
+          $guardian = New-HgsGuardian -Name PrismGuardian -GenerateCertificates -AllowExpired -AllowUntrustedRoot
+          $kp = New-HgsKeyProtector -Owner $guardian -AllowUntrustedRoot
+          New-VM -Name PrismOS -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOS -KeyProtector $kp.RawData
+          Enable-VMTPM -VMName PrismOS
+          Set-VMFirmware -VMName PrismOS -EnableSecureBoot Off
+          Add-VMDvdDrive -VMName PrismOS -Path $iso
+          $dvd = Get-VMDvdDrive -VMName PrismOS
+          Set-VMFirmware -VMName PrismOS -FirstBootDevice $dvd
+          Set-VMProcessor -VMName PrismOS -Count 2
+          Get-VMSecurity -VMName PrismOS | Format-List TpmEnabled,Shielded
+          Get-VMFirmware -VMName PrismOS | Format-List SecureBoot,BootOrder
+          Start-VM -Name PrismOS
+      - name: Wait for boot and capture screen
+        shell: pwsh
+        run: |
+          Start-Sleep 90
+          Get-VM -Name PrismOS | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned
+          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS'"
+          $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+          $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vm.Path; WidthPixels = 1280; HeightPixels = 800 }
+          if ($thumb.ImageData) {
+            [IO.File]::WriteAllBytes("$PWD\vm-screen.rgb", $thumb.ImageData)
+            Write-Host "thumbnail bytes: $($thumb.ImageData.Length)"
+          } else {
+            Write-Host "no thumbnail data"
+          }
+      - name: Expose runner SSH via Cloudflare Tunnel
+        shell: pwsh
+        run: |
+          choco install cloudflared -y --no-progress
+          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+          if ($sshd) { Start-Service sshd; Write-Host "sshd started" } else { Write-Host "sshd not present" }
+          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardOutput tunnel.log -RedirectStandardError tunnel.err -NoNewWindow
+          Start-Sleep 20
+          Get-Content tunnel.err -ErrorAction SilentlyContinue
+          Get-Content tunnel.log -ErrorAction SilentlyContinue
+      - name: Hold VM for inspection, then collect state
+        shell: pwsh
+        run: |
+          Start-Sleep 300
+          Get-VM -Name PrismOS | Format-List Name,State,Uptime,CPUUsage
+          Get-VMSecurity -VMName PrismOS | Format-List TpmEnabled
+      - name: Upload screen capture
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vm-screen
+          path: vm-screen.rgb
+          if-no-files-found: warn
