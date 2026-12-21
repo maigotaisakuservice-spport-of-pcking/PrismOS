@@ -1,6 +1,7 @@
 name: TPM UEFI Test
 
-# UEFI + TPM (vTPM) equipped VM boot test on a Windows runner.
+# ThinkPad-equivalent boot test: UEFI + TPM 2.0 (vTPM), Secure Boot on.
+# All five variants run as parallel jobs in one workflow.
 # PrismOS has no TPM driver yet: this verifies operation in a
 # TPM-equipped UEFI environment, not TPM features themselves.
 
@@ -8,93 +9,188 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-iso:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
       - name: Install build tools
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            gcc make curl xorriso mtools xz-utils
-      - name: Build kernel and ISO
-        run: make
-      - name: Upload ISO
-        uses: actions/upload-artifact@v6
+            gcc make curl xorriso mtools xz-utils qemu-utils gcc-aarch64-linux-gnu
+      - name: Build all variants
+        run: |
+          make iso
+          make iso32
+          make live-usb
+          make vm-image
+          make arm-kernel
+          ls -la build/
+      - uses: actions/upload-artifact@v6
         with:
-          name: prismos-iso-tpm
-          path: build/prismos.iso
-          if-no-files-found: error
+          name: variants
+          path: |
+            build/prismos.iso
+            build/prismos-32.iso
+            build/prismos-live-usb.img
+            build/prismos-vm.qcow2
+            build/kernel-arm.bin
+          if-no-files-found: warn
 
-  tpm-uefi-vm:
-    needs: build-iso
+  win64-tpm-uefi:
+    needs: build
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
-      - name: Download ISO
-        uses: actions/download-artifact@v6
-        with:
-          name: prismos-iso-tpm
-          path: iso
-      - name: Check Hyper-V availability
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: Boot 64bit ISO in Gen2+vTPM VM
         shell: pwsh
         run: |
-          Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All |
-            Format-List FeatureName,State
-          Get-VMHost | Format-List Name,LogicalProcessorCount,MemoryCapacity
-      - name: Create UEFI+TPM VM (Gen2 + vTPM, Secure Boot off)
-        shell: pwsh
-        run: |
+          $ErrorActionPreference = 'Stop'
           $iso = (Resolve-Path "iso\prismos.iso").Path
-          Write-Host "ISO: $iso"
-          $guardian = New-HgsGuardian -Name PrismGuardian -GenerateCertificates -AllowExpired -AllowUntrustedRoot
+          $guardian = New-HgsGuardian -Name PrismGuardian -GenerateCertificates
           $kp = New-HgsKeyProtector -Owner $guardian -AllowUntrustedRoot
-          New-VM -Name PrismOS -Generation 2 -MemoryStartupBytes 2GB -NoVHD
-          Set-VMKeyProtector -VMName PrismOS -KeyProtector $kp.RawData
-          Enable-VMTPM -VMName PrismOS
-          Set-VMFirmware -VMName PrismOS -EnableSecureBoot Off
-          Add-VMDvdDrive -VMName PrismOS -Path $iso
-          $dvd = Get-VMDvdDrive -VMName PrismOS
-          Set-VMFirmware -VMName PrismOS -FirstBootDevice $dvd
-          Set-VMProcessor -VMName PrismOS -Count 2
-          Get-VMSecurity -VMName PrismOS | Format-List TpmEnabled,Shielded
-          Get-VMFirmware -VMName PrismOS | Format-List SecureBoot,BootOrder
-          Start-VM -Name PrismOS
-      - name: Wait for boot and capture screen
-        shell: pwsh
-        run: |
+          New-VM -Name PrismOS64 -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOS64 -KeyProtector $kp.RawData
+          Enable-VMTPM -VMName PrismOS64
+          Set-VMFirmware -VMName PrismOS64 -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+          Add-VMDvdDrive -VMName PrismOS64 -Path $iso
+          $dvd = Get-VMDvdDrive -VMName PrismOS64
+          Set-VMFirmware -VMName PrismOS64 -FirstBootDevice $dvd
+          Set-VMProcessor -VMName PrismOS64 -Count 2
+          Get-VMSecurity -VMName PrismOS64 | Format-List TpmEnabled,Shielded
+          Start-VM -Name PrismOS64
           Start-Sleep 90
-          Get-VM -Name PrismOS | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned
-          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS'"
+          Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage
+          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
           $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
           $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vm.Path; WidthPixels = 1280; HeightPixels = 800 }
-          if ($thumb.ImageData) {
-            [IO.File]::WriteAllBytes("$PWD\vm-screen.rgb", $thumb.ImageData)
-            Write-Host "thumbnail bytes: $($thumb.ImageData.Length)"
-          } else {
-            Write-Host "no thumbnail data"
-          }
-      - name: Expose runner SSH via Cloudflare Tunnel
-        shell: pwsh
-        run: |
-          choco install cloudflared -y --no-progress
-          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
-          if ($sshd) { Start-Service sshd; Write-Host "sshd started" } else { Write-Host "sshd not present" }
-          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardOutput tunnel.log -RedirectStandardError tunnel.err -NoNewWindow
-          Start-Sleep 20
-          Get-Content tunnel.err -ErrorAction SilentlyContinue
-          Get-Content tunnel.log -ErrorAction SilentlyContinue
-      - name: Hold VM for inspection, then collect state
-        shell: pwsh
-        run: |
-          Start-Sleep 300
-          Get-VM -Name PrismOS | Format-List Name,State,Uptime,CPUUsage
-          Get-VMSecurity -VMName PrismOS | Format-List TpmEnabled
-      - name: Upload screen capture
+          if (-not $thumb.ImageData) { throw "no screen thumbnail" }
+          [IO.File]::WriteAllBytes("$PWD\screen-64.rgb", $thumb.ImageData)
+          $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+          Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+          if ($uniq -lt 8) { throw "screen looks blank" }
+      - uses: actions/upload-artifact@v6
         if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: vm-screen
-          path: vm-screen.rgb
-          if-no-files-found: warn
+        with: { name: screen-64, path: screen-64.rgb, if-no-files-found: warn }
+
+  win32-bios:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: Boot 32bit ISO in Gen1 VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iso = (Resolve-Path "iso\prismos-32.iso").Path
+          New-VM -Name PrismOS32 -Generation 1 -MemoryStartupBytes 1GB -NoVHD
+          Set-VMDvdDrive -VMName PrismOS32 -Path $iso
+          Set-VMBios -VMName PrismOS32 -StartupOrder @("CD","IDE","Floppy","LegacyNetworkAdapter")
+          Start-VM -Name PrismOS32
+          Start-Sleep 90
+          Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage
+          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS32'"
+          $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+          $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vm.Path; WidthPixels = 1024; HeightPixels = 768 }
+          if (-not $thumb.ImageData) { throw "no screen thumbnail" }
+          [IO.File]::WriteAllBytes("$PWD\screen-32.rgb", $thumb.ImageData)
+          $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+          Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+          if ($uniq -lt 8) { throw "screen looks blank" }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: screen-32, path: screen-32.rgb, if-no-files-found: warn }
+
+  usb-live-tpm-uefi:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: Boot live-USB image as disk in Gen2+vTPM VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install qemu -y --no-progress
+          $env:Path += ";C:\Program Files\qemu"
+          qemu-img convert -f raw -O vhdx iso\prismos-live-usb.img live.vhdx
+          $guardian = New-HgsGuardian -Name PrismGuardian -GenerateCertificates
+          $kp = New-HgsKeyProtector -Owner $guardian -AllowUntrustedRoot
+          New-VM -Name PrismOSLive -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOSLive -KeyProtector $kp.RawData
+          Enable-VMTPM -VMName PrismOSLive
+          Set-VMFirmware -VMName PrismOSLive -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+          Add-VMHardDiskDrive -VMName PrismOSLive -Path "$PWD\live.vhdx"
+          $disk = Get-VMHardDiskDrive -VMName PrismOSLive
+          Set-VMFirmware -VMName PrismOSLive -FirstBootDevice $disk
+          Start-VM -Name PrismOSLive
+          Start-Sleep 90
+          Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage
+          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
+          $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+          $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vm.Path; WidthPixels = 1280; HeightPixels = 800 }
+          if (-not $thumb.ImageData) { throw "no screen thumbnail" }
+          [IO.File]::WriteAllBytes("$PWD\screen-live.rgb", $thumb.ImageData)
+          $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+          Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+          if ($uniq -lt 8) { throw "screen looks blank" }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: screen-live, path: screen-live.rgb, if-no-files-found: warn }
+
+  vm-image-tpm-uefi:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: Boot VM image in Gen2+vTPM VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install qemu -y --no-progress
+          $env:Path += ";C:\Program Files\qemu"
+          qemu-img convert -f qcow2 -O vhdx iso\prismos-vm.qcow2 vm.vhdx
+          $guardian = New-HgsGuardian -Name PrismGuardian -GenerateCertificates
+          $kp = New-HgsKeyProtector -Owner $guardian -AllowUntrustedRoot
+          New-VM -Name PrismOSVM -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOSVM -KeyProtector $kp.RawData
+          Enable-VMTPM -VMName PrismOSVM
+          Set-VMFirmware -VMName PrismOSVM -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+          Add-VMHardDiskDrive -VMName PrismOSVM -Path "$PWD\vm.vhdx"
+          $disk = Get-VMHardDiskDrive -VMName PrismOSVM
+          Set-VMFirmware -VMName PrismOSVM -FirstBootDevice $disk
+          Start-VM -Name PrismOSVM
+          Start-Sleep 90
+          Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage
+          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
+          $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+          $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vm.Path; WidthPixels = 1280; HeightPixels = 800 }
+          if (-not $thumb.ImageData) { throw "no screen thumbnail" }
+          [IO.File]::WriteAllBytes("$PWD\screen-vm.rgb", $thumb.ImageData)
+          $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+          Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+          if ($uniq -lt 8) { throw "screen looks blank" }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: screen-vm, path: screen-vm.rgb, if-no-files-found: warn }
+
+  arm-uefi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install QEMU ARM + UEFI firmware
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            gcc make curl xorriso mtools xz-utils qemu-system-arm qemu-efi-aarch64 gcc-aarch64-linux-gnu
+      - name: ARM boot test (UEFI)
+        run: make arm-boot-test
