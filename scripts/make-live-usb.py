@@ -55,7 +55,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KERNEL = os.path.join(ROOT, "build", "kernel.elf")
-LIMINE_CONF = os.path.join(ROOT, "limine.conf")
+LIMINE_CONF = os.path.join(ROOT, "build", "limine-signed.conf")
+LIMINE_EFI_SIGNED = os.path.join(ROOT, "build", "BOOTX64.EFI")
+SECUREBOOT_CERT = os.path.join(ROOT, "certs", "prismos-secureboot.cer")
 LIMINE_BIN = os.path.join(ROOT, "build", "limine", "limine")
 LIMINE_BIOS_SYS = os.path.join(ROOT, "build", "limine", "limine-bios.sys")
 LIMINE_EFI = os.path.join(ROOT, "build", "limine", "BOOTX64.EFI")
@@ -87,6 +89,19 @@ def main():
     parser.add_argument("--disk", default=DEFAULT_DISK)
     args = parser.parse_args()
     disk = args.disk
+    # Secure Boot: signed BOOTX64.EFI + hash-enrolled config.
+    r = subprocess.run([sys.executable,
+                        os.path.join(ROOT, "scripts", "secureboot.py"),
+                        "prepare", "--kernel", KERNEL,
+                        "--conf-in", os.path.join(ROOT, "limine.conf"),
+                        "--conf-out", LIMINE_CONF,
+                        "--efi-in", os.path.join(ROOT, "build", "limine",
+                                                 "BOOTX64.EFI"),
+                        "--efi-out", LIMINE_EFI_SIGNED,
+                        "--limine-bin", LIMINE_BIN])
+    if r.returncode != 0:
+        print("MISSING: secureboot prepare failed")
+        return 1
     for path in (KERNEL, LIMINE_CONF, LIMINE_BIN, LIMINE_BIOS_SYS,
                  LIMINE_EFI, LIMINE_LICENSE, NOTO_LICENSE, NOTICE):
         if not os.path.exists(path):
@@ -132,8 +147,11 @@ def main():
              "::/limine.conf"], "mcopy limine.conf")
         run(["mcopy", "-i", fat_img, KERNEL,
              "::/boot/prismos.elf"], "mcopy kernel")
-        run(["mcopy", "-i", fat_img, LIMINE_EFI,
+        run(["mcopy", "-i", fat_img, LIMINE_EFI_SIGNED,
              "::/EFI/BOOT/BOOTX64.EFI"], "mcopy BOOTX64.EFI")
+        if os.path.exists(SECUREBOOT_CERT):
+            run(["mcopy", "-i", fat_img, SECUREBOOT_CERT,
+                 "::/EFI/prismos-secureboot.cer"], "mcopy cert")
         run(["mcopy", "-i", fat_img, NOTICE,
              "::/NOTICE.txt"], "mcopy NOTICE")
         run(["mcopy", "-i", fat_img, NOTO_LICENSE,
