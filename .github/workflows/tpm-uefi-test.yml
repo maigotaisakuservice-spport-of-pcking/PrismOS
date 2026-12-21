@@ -71,9 +71,45 @@ jobs:
           $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
           Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
           if ($uniq -lt 8) { throw "screen looks blank" }
+      - name: Operation test via keyboard injection + tunnel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $vm0 = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
+          $kb = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_Keyboard -Filter "SystemName='$($vm0.Name)'"
+          if ($kb) {
+            Invoke-CimMethod -InputObject $kb -MethodName TypeKey -Arguments @{ keyCode = 0x0D } | Out-Null
+            Start-Sleep 2
+            Invoke-CimMethod -InputObject $kb -MethodName TypeText -Arguments @{ asciiText = "help" } | Out-Null
+            Invoke-CimMethod -InputObject $kb -MethodName TypeKey -Arguments @{ keyCode = 0x0D } | Out-Null
+            Write-Host "keys sent"
+          } else { Write-Host "keyboard device not found" }
+          Start-Sleep 10
+          $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
+          $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+          $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = $vm.Path; WidthPixels = 1280; HeightPixels = 800 }
+          if ($thumb.ImageData) {
+            [IO.File]::WriteAllBytes("$PWD\screen-64-after.rgb", $thumb.ImageData)
+            $before = [IO.File]::ReadAllBytes("$PWD\screen-64.rgb")
+            $diff = 0; for ($i=0; $i -lt [Math]::Min($before.Length,$thumb.ImageData.Length); $i++) { if ($before[$i] -ne $thumb.ImageData[$i]) { $diff++ } }
+            Write-Host "screen diff bytes=$diff"
+          }
+          choco install cloudflared -y --no-progress
+          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+          if ($sshd) { Start-Service sshd; Write-Host "sshd started" }
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
+          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardError tunnel-ssh.err -NoNewWindow
+          Start-Process cloudflared -ArgumentList "tunnel --url rdp://localhost:3389" -RedirectStandardError tunnel-rdp.err -NoNewWindow
+          Start-Sleep 20
+          Get-Content tunnel-ssh.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Get-Content tunnel-rdp.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Write-Host "holding VM 180s for operator connection"
+          Start-Sleep 180
+          Get-VM -Name PrismOS64 | Format-List Name,State,Uptime
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: screen-64, path: screen-64.rgb, if-no-files-found: warn }
+        with: { name: screen-64, path: 'screen-64*.rgb', if-no-files-found: warn }
 
   win32-bios:
     needs: build
