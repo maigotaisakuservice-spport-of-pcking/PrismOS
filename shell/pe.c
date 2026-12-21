@@ -2012,7 +2012,7 @@ static int pe_path_protected(const char *path) {
     static const char *const names[] = {
         ".account", "settings.txt", "allowlist.txt", "audit.log",
         "remote.conf", "remote.lock", "mail.conf", "bio.db",
-        "pqkem.key", "pqsign.key",
+        "pqkem.key", "pqsign.key", "fw.txt",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (strcmp(path, names[i]) == 0) {

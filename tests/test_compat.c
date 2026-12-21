@@ -569,6 +569,156 @@ static int fake_gui_auditview(compat_gui_auditview *a) {
     return 0;
 }
 
+static compat_gui_diskmgmt fake_gui_diskmgmt_last;
+
+static int fake_gui_diskmgmt(compat_gui_diskmgmt *a) {
+    fake_gui_diskmgmt_last = *a;
+    if (a->op == COMPAT_GUI_DISKMGMT_GET_VIEW) {
+        a->dev_count = 2;
+        a->sel = 0;
+        a->part_count = 1;
+        a->disk_present = 1;
+        a->installed = 1;
+        a->fde_state = 1;
+        a->data_part = 1;
+        a->file_count = 42;
+        a->snap_count = 1;
+        a->disk_sectors = 2097152;
+        a->files_bytes = 1234567;
+        memcpy(a->status, "Read.", 6);
+    }
+    if (a->op == COMPAT_GUI_DISKMGMT_GET_DEV) {
+        a->dev_index = 0;
+        a->is_system = 1;
+        a->sectors = 2097152;
+        memcpy(a->kind, "ata", 4);
+        memcpy(a->model, "QEMU HARDDISK", 14);
+    }
+    if (a->op == COMPAT_GUI_DISKMGMT_GET_PART) {
+        a->part_type = 0x83;
+        a->part_bootable = 1;
+        a->part_start = 2048;
+        a->part_sectors = 2095104;
+    }
+    if (a->op == COMPAT_GUI_DISKMGMT_SYNC) {
+        a->sync_rc = 1;
+        memcpy(a->status, "Synced.", 8);
+    }
+    if (a->op == COMPAT_GUI_DISKMGMT_GET_SNAP) {
+        memcpy(a->snap_name, "before-update", 14);
+        memcpy(a->snap_time, "2026-12-13 09:00:00", 20);
+        a->snap_files = 40;
+    }
+    return 0;
+}
+
+static compat_gui_devmgr fake_gui_devmgr_last;
+
+static int fake_gui_devmgr(compat_gui_devmgr *a) {
+    fake_gui_devmgr_last = *a;
+    if (a->op == COMPAT_GUI_DEVMGR_GET_VIEW) {
+        a->dev_count = 30;
+        a->sel = 2;
+        a->top = 0;
+        a->working_count = 24;
+        a->nodriver_count = 3;
+        memcpy(a->status, "Enumerated.", 12);
+    }
+    if (a->op == COMPAT_GUI_DEVMGR_GET_DEV) {
+        a->state = COMPAT_GUI_DEVMGR_ST_NODRIVER;
+        memcpy(a->category, "PCI", 4);
+        memcpy(a->name, "8086:7113 SMBus", 16);
+        memcpy(a->detail, "0:1.3 class 0c/05/00, no driver",
+               32);
+    }
+    if (a->op == COMPAT_GUI_DEVMGR_KEY) {
+        a->exit_req = a->code == 0x1B ? 1u : 0u;
+    }
+    return 0;
+}
+
+static compat_gui_perfmon fake_gui_perfmon_last;
+
+static int fake_gui_perfmon(compat_gui_perfmon *a) {
+    fake_gui_perfmon_last = *a;
+    if (a->op == COMPAT_GUI_PERFMON_GET_VIEW) {
+        a->cpu_count = 4;
+        a->session_count = 7;
+        a->tick_rate = 100;
+        a->uptime_sec = 3723;
+        a->mem_total = 512ull * 1024 * 1024;
+        a->mem_used = 128ull * 1024 * 1024;
+        a->mem_free = 384ull * 1024 * 1024;
+        a->heap_total = 8ull * 1024 * 1024;
+        a->heap_used = 2ull * 1024 * 1024;
+        a->heap_free = 6ull * 1024 * 1024;
+        a->surf_bytes = 3ull * 1024 * 1024;
+        memcpy(a->status, "Measured.", 10);
+    }
+    if (a->op == COMPAT_GUI_PERFMON_KEY) {
+        a->exit_req = a->code == 0x1B ? 1u : 0u;
+    }
+    return 0;
+}
+
+static compat_gui_prismsec fake_gui_prismsec_last;
+
+static int fake_gui_prismsec(compat_gui_prismsec *a) {
+    fake_gui_prismsec_last = *a;
+    if (a->op == COMPAT_GUI_PRISMSEC_GET_VIEW) {
+        a->sel = 0;
+        a->findings = 3;
+        a->warnings = 1;
+        a->infos = 2;
+        a->baseline_exists = 1;
+        a->baseline_files = 4;
+        a->scanned_files = 4;
+        a->audit_entries = 42;
+        a->chain_rc = 0;
+        a->denied_apps = 1;
+        a->sessions = 5;
+        memcpy(a->status, "Scan complete.", 15);
+    }
+    if (a->op == COMPAT_GUI_PRISMSEC_GET_FINDING) {
+        if (a->index >= 3) {
+            return -1;
+        }
+        a->severity = a->index == 0 ? 1u : 0u;
+        a->category = 0;
+        memcpy(a->text, "settings.txt changed", 21);
+    }
+    if (a->op == COMPAT_GUI_PRISMSEC_KEY) {
+        a->exit_req = a->code == 0x1B ? 1u : 0u;
+    }
+    return 0;
+}
+
+static compat_gui_backup fake_gui_backup_last;
+
+static int fake_gui_backup(compat_gui_backup *a) {
+    fake_gui_backup_last = *a;
+    if (a->op == COMPAT_GUI_BACKUP_GET_VIEW) {
+        a->sel = 0;
+        a->count = 2;
+        a->user_files = 7;
+        a->user_bytes = 12345;
+        memcpy(a->status, "Ready.", 7);
+    }
+    if (a->op == COMPAT_GUI_BACKUP_GET_ENTRY) {
+        if (a->index >= 2) {
+            return -1;
+        }
+        memcpy(a->name, "backup-20261213-120000.zip", 27);
+        a->files = 7;
+        a->size = 4096;
+        a->content_bytes = 12345;
+    }
+    if (a->op == COMPAT_GUI_BACKUP_KEY) {
+        a->exit_req = a->code == 0x1B ? 1u : 0u;
+    }
+    return 0;
+}
+
 static const compat_gui_io g_test_gui = {
     .wait_event = fake_gui_wait,
     .time = fake_gui_time,
@@ -597,6 +747,11 @@ static const compat_gui_io g_test_gui = {
     .policy = fake_gui_policy,
     .taskmgr = fake_gui_taskmgr,
     .auditview = fake_gui_auditview,
+    .diskmgmt = fake_gui_diskmgmt,
+    .devmgr = fake_gui_devmgr,
+    .perfmon = fake_gui_perfmon,
+    .prismsec = fake_gui_prismsec,
+    .backup = fake_gui_backup,
 };
 
 static const compat_ext_io g_test_ext_sess = {
@@ -834,7 +989,7 @@ int main(void) {
     /* ---- イメージの載せ降ろし ---- */
     vfs_set_allocator(malloc, free);
     vfs_init();
-    check(vfs_file_count() == 131, "131 built-in files");
+    check(vfs_file_count() == 244, "244 built-in files");
     compat_image img;
     check(compat_elf_parse(compat_guest_cat, compat_guest_cat_len,
                            &info) == 0,
@@ -2112,6 +2267,387 @@ int main(void) {
         r = make_regs(COMPAT_SYS_GUI_AUDITVIEW, 0x1000, 0, 0);
         check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
               "gui_auditview with a bad pointer is EFAULT");
+
+        /* gui_diskmgmt: 台数・使用量と 1 台分・
+         * パーティション 1 件分・同期結果・復元
+         * ポイント 1 件分が書き戻る。op 不正は
+         * EINVAL、範囲外ポインタは EFAULT。 */
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DISKMGMT_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_diskmgmt returns 0");
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            check(a->dev_count == 2 && a->installed == 1 &&
+                      a->fde_state == 1 &&
+                      a->file_count == 42 &&
+                      a->files_bytes == 1234567 &&
+                      fake_gui_diskmgmt_last.op ==
+                          COMPAT_GUI_DISKMGMT_GET_VIEW,
+                  "gui_diskmgmt round-trips the view snapshot");
+        }
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DISKMGMT_GET_DEV;
+            a->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_diskmgmt device returns 0");
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            check(a->is_system == 1 &&
+                      a->sectors == 2097152 &&
+                      strcmp(a->kind, "ata") == 0 &&
+                      strcmp(a->model, "QEMU HARDDISK") == 0,
+                  "gui_diskmgmt device round-trips one disk");
+        }
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DISKMGMT_GET_PART;
+            a->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_diskmgmt partition returns 0");
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            check(a->part_type == 0x83 &&
+                      a->part_bootable == 1 &&
+                      a->part_start == 2048 &&
+                      a->part_sectors == 2095104,
+                  "gui_diskmgmt partition round-trips");
+        }
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DISKMGMT_SYNC;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_diskmgmt sync returns 0");
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            check(a->sync_rc == 1 &&
+                      fake_gui_diskmgmt_last.op ==
+                          COMPAT_GUI_DISKMGMT_SYNC,
+                  "gui_diskmgmt sync copies back the result");
+        }
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DISKMGMT_GET_SNAP;
+            a->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_diskmgmt snapshot returns 0");
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            check(strcmp(a->snap_name, "before-update") == 0 &&
+                      a->snap_files == 40,
+                  "gui_diskmgmt snapshot round-trips");
+        }
+        {
+            compat_gui_diskmgmt *a =
+                (compat_gui_diskmgmt *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_diskmgmt with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_DISKMGMT, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_diskmgmt with a bad pointer is EFAULT");
+
+        /* gui_devmgr: 件数・内訳と 1 件分が書き戻る。
+         * op 不正は EINVAL、範囲外ポインタは EFAULT。 */
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DEVMGR_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DEVMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_devmgr returns 0");
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            check(a->dev_count == 30 && a->sel == 2 &&
+                      a->working_count == 24 &&
+                      a->nodriver_count == 3 &&
+                      fake_gui_devmgr_last.op ==
+                          COMPAT_GUI_DEVMGR_GET_VIEW,
+                  "gui_devmgr round-trips the view snapshot");
+        }
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DEVMGR_GET_DEV;
+            a->index = 5;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DEVMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_devmgr device returns 0");
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            check(a->state ==
+                          COMPAT_GUI_DEVMGR_ST_NODRIVER &&
+                      strcmp(a->category, "PCI") == 0 &&
+                      strcmp(a->name, "8086:7113 SMBus") == 0 &&
+                      fake_gui_devmgr_last.index == 5,
+                  "gui_devmgr device round-trips one device");
+        }
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            memset(a, 0, sizeof(*a));
+            a->op = COMPAT_GUI_DEVMGR_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DEVMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_devmgr key returns 0");
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            check(a->exit_req == 1,
+                  "gui_devmgr Esc asks to exit");
+        }
+        {
+            compat_gui_devmgr *a =
+                (compat_gui_devmgr *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_DEVMGR,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_devmgr with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_DEVMGR, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_devmgr with a bad pointer is EFAULT");
+
+        /* gui_perfmon: 実測値スナップショットが書き戻る。 */
+        {
+            compat_gui_perfmon *a =
+                (compat_gui_perfmon *)(stack + 512);
+            a->op = COMPAT_GUI_PERFMON_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PERFMON,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_perfmon returns 0");
+        {
+            compat_gui_perfmon *a =
+                (compat_gui_perfmon *)(stack + 512);
+            check(a->cpu_count == 4 &&
+                      a->session_count == 7 &&
+                      a->uptime_sec == 3723 &&
+                      a->mem_total ==
+                          512ull * 1024 * 1024 &&
+                      a->mem_used + a->mem_free ==
+                          a->mem_total &&
+                      a->heap_used + a->heap_free ==
+                          a->heap_total &&
+                      fake_gui_perfmon_last.op ==
+                          COMPAT_GUI_PERFMON_GET_VIEW,
+                  "gui_perfmon round-trips the measured "
+                  "snapshot");
+        }
+        {
+            compat_gui_perfmon *a =
+                (compat_gui_perfmon *)(stack + 512);
+            a->op = COMPAT_GUI_PERFMON_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PERFMON,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_perfmon key returns 0");
+        {
+            compat_gui_perfmon *a =
+                (compat_gui_perfmon *)(stack + 512);
+            check(a->exit_req == 1,
+                  "gui_perfmon Esc asks to exit");
+        }
+        {
+            compat_gui_perfmon *a =
+                (compat_gui_perfmon *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PERFMON,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_perfmon with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_PERFMON, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_perfmon with a bad pointer is EFAULT");
+
+        /* gui_prismsec: 判定サマリが書き戻る。 */
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            a->op = COMPAT_GUI_PRISMSEC_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PRISMSEC,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_prismsec returns 0");
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            check(a->findings == 3 && a->warnings == 1 &&
+                      a->infos == 2 &&
+                      a->baseline_exists == 1 &&
+                      a->scanned_files == 4 &&
+                      a->audit_entries == 42 &&
+                      a->chain_rc == 0 &&
+                      fake_gui_prismsec_last.op ==
+                          COMPAT_GUI_PRISMSEC_GET_VIEW,
+                  "gui_prismsec round-trips the scan summary");
+        }
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            a->op = COMPAT_GUI_PRISMSEC_GET_FINDING;
+            a->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PRISMSEC,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_prismsec finding returns 0");
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            check(a->severity == 1 && a->category == 0 &&
+                      strcmp(a->text,
+                             "settings.txt changed") == 0,
+                  "gui_prismsec finding round-trips");
+        }
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            a->op = COMPAT_GUI_PRISMSEC_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PRISMSEC,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_prismsec key returns 0");
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            check(a->exit_req == 1,
+                  "gui_prismsec Esc asks to exit");
+        }
+        {
+            compat_gui_prismsec *a =
+                (compat_gui_prismsec *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_PRISMSEC,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_prismsec with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_PRISMSEC, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_prismsec with a bad pointer is EFAULT");
+
+        /* gui_backup: 一覧サマリが書き戻る。 */
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            a->op = COMPAT_GUI_BACKUP_GET_VIEW;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BACKUP,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_backup returns 0");
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            check(a->count == 2 && a->user_files == 7 &&
+                      a->user_bytes == 12345 &&
+                      fake_gui_backup_last.op ==
+                          COMPAT_GUI_BACKUP_GET_VIEW,
+                  "gui_backup round-trips the list summary");
+        }
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            a->op = COMPAT_GUI_BACKUP_GET_ENTRY;
+            a->index = 0;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BACKUP,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_backup entry returns 0");
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            check(a->files == 7 && a->size == 4096 &&
+                      a->content_bytes == 12345 &&
+                      strcmp(a->name,
+                             "backup-20261213-120000.zip") ==
+                          0,
+                  "gui_backup entry round-trips");
+        }
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            a->op = COMPAT_GUI_BACKUP_KEY;
+            a->code = 0x1B;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BACKUP,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == 0,
+              "gui_backup key returns 0");
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            check(a->exit_req == 1,
+                  "gui_backup Esc asks to exit");
+        }
+        {
+            compat_gui_backup *a =
+                (compat_gui_backup *)(stack + 512);
+            a->op = 99;
+        }
+        r = make_regs(COMPAT_SYS_GUI_BACKUP,
+                      (uint64_t)(stack + 512), 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EINVAL,
+              "gui_backup with a bad op is EINVAL");
+        r = make_regs(COMPAT_SYS_GUI_BACKUP, 0x1000, 0, 0);
+        check(compat_syscall_dispatch_c(&r) == -COMPAT_EFAULT,
+              "gui_backup with a bad pointer is EFAULT");
 
         compat_set_context(&g_test_io, &img, malloc, free);
 

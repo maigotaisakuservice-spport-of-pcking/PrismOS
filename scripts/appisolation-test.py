@@ -604,7 +604,7 @@ class Boot:
             [QEMU, "-cdrom", ISO, "-boot", "d", "-m", "256M",
              "-serial", "stdio",
              "-monitor", "unix:%s,server,nowait" % MON,
-             "-display", "vnc=:11",
+             "-display", "vnc=:" + os.environ.get("PRISM_TEST_VNC", "11"),
              "-netdev", "user,id=net0",
              "-device", "e1000,netdev=net0",
              "-device", "sb16,audiodev=snd0",
@@ -810,12 +810,12 @@ def root_rows(b):
 
 def select_row(b, idx):
     # The selection persists across app switches and can
-    # sit anywhere in a ~130-row list, so sweep well past
+    # sit anywhere in a ~200-row list, so sweep well past
     # the top (extra Ups clamp at row 0).
-    for _ in range(140):
-        b.key("up", 0.08)
+    for _ in range(220):
+        b.key("up", 0.12)
     for _ in range(idx):
-        b.key("down", 0.15)
+        b.key("down", 0.2)
 
 
 _KEYMAP = {".": "dot", "-": "minus", "_": "shift-minus",
@@ -825,14 +825,29 @@ _KEYMAP = {".": "dot", "-": "minus", "_": "shift-minus",
 
 def type_name(b, name):
     for ch in name:
-        b.key(_KEYMAP.get(ch, ch), 0.06)
+        b.key(_KEYMAP.get(ch, ch), 0.12)
 
 
 def clear_and_type(b, old_len, name):
     for _ in range(old_len + 2):
-        b.key("backspace", 0.06)
+        b.key("backspace", 0.12)
     type_name(b, name)
     b.key("ret", 0.4)
+
+
+def open_launcher(b):
+    # Start click can be lost under load; retry a
+    # few times (same approach as the power-menu
+    # test). The launcher must still open.
+    for _try in range(3):
+        b.mouse_to(550, 776)
+        b.mouse_click()
+        try:
+            b.wait_for("launcher: opened", 8)
+            return
+        except Failure:
+            if _try == 2:
+                raise
 
 
 def main():
@@ -856,6 +871,10 @@ def main():
         b.send("appisol test")
         b.wait_for("appisol: self-test starting", 20)
         b.wait_for("appcrash: test guest alive (isolated)", 20)
+        # The test guest is no real app, so every delegation
+        # hook must refuse it by caller check (hijack guard).
+        b.wait_for("appcrash: hijack attempts all refused", 20)
+        check(True, "foreign delegation hooks all refused")
         b.wait_for("appisol: test guest is running isolated", 20)
         b.wait_for("appcrash: faulting now (on purpose)", 20)
         b.wait_for("guest fault", 20)
@@ -1167,7 +1186,7 @@ def main():
         #     frame's audio) and pauses, all through the
         #     shell video service.
         b.key("ctrl-v", 1.0)
-        b.wait_for("video: 24 frames", 20)
+        b.wait_for("video: clip vid 24 frames", 20)
         b.wait_for("guisess: session started for "
                    "app-video.elf", 20)
         b.wait_for("video: isolated app started", 20)
@@ -1817,6 +1836,8 @@ def main():
         b.wait_for("mail: filter alice", 20)
         check(True, "mail search filter applied via guest")
         b.key("slash", 0.5)
+        for _ in range(8):
+            b.key("backspace", 0.3)
         b.key("ret", 0.8)
         time.sleep(1)
         # Compose: To, then the subject in Japanese via
@@ -1851,6 +1872,7 @@ def main():
         b.key("f", 0.8)
         b.wait_for("mail: folder Sent", 20)
         check(True, "folder cycle logged shell-side")
+        time.sleep(1.5)
         w, h, raw = b.screendump("46-mail-sent.ppm")
         row_n = count_near(raw, w, h, cx0 + 150, cy0 + 50,
                            cx0 + 470, cy0 + 86, ACCENT, 40)
@@ -1941,13 +1963,21 @@ def main():
         b.key("right", 0.6)
         for _ in range(5):
             b.key("down", 0.3)
-        b.key("ret", 0.8)
-        w, h, raw = b.screendump("51-settings-sec-refused.ppm")
         rows = (win_h - 48) // 20
-        st_n = count_near(raw, w, h, cx0 + 260,
-                          cy0 + 8 + (rows - 3) * 20,
-                          cx0 + 700, cy0 + 8 + (rows - 2) * 20,
-                          ACCENT, 40)
+        st_n = 0
+        # Enter が負荷時に取りこぼされることがあるため、
+        # 拒否ステータスが出るまで数回押す。
+        for _try in range(3):
+            b.key("ret", 1.0)
+            w, h, raw = b.screendump(
+                "51-settings-sec-refused.ppm")
+            st_n = count_near(raw, w, h, cx0 + 260,
+                              cy0 + 8 + (rows - 3) * 20,
+                              cx0 + 700,
+                              cy0 + 8 + (rows - 2) * 20,
+                              ACCENT, 40)
+            if st_n > 10:
+                break
         check(st_n > 10,
               "refusal status renders on the security page "
               "(%d px)" % st_n)
@@ -2360,9 +2390,5534 @@ def main():
         b.key("esc", 1.0)
         time.sleep(1.0)
 
-        # 29. Back to the terminal; the twenty-seven sessions
-        #    stay alive (suspended). The crash test must
-        #    still pass.
+        # 29. Disk Management (isolated): the guest
+        #    renders the shell-side disk state; the real
+        #    measurements and sync are verified by
+        #    diskmgmt-test. Here: rendering, crash
+        #    containment and restart on reopen. No
+        #    default shortcut key, so open it from the
+        #    launcher (tile 28: Down x4 + Right x3).
+        def open_diskmgmt():
+            open_launcher(b)
+            for _ in range(4):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Disk Management", 20)
+            b.wait_for("diskmgmt: opened, ", 20)
+
+        open_diskmgmt()
+        check(True, "diskmgmt session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("62-diskmgmt.ppm")
+        dm_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(dm_n > 200,
+              "disk management renders in the guest "
+              "(%d px)" % dm_n)
+        # Esc leaves to the terminal (global Esc handling,
+        # as with the other delegated apps).
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DM_BACK")
+        check("DM_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        # Crash the suspended diskmgmt guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash diskmgmt")
+        b.wait_for("diskmgmt: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Disk Management' crashed",
+                   20)
+        check(True, "diskmgmt guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the diskmgmt crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        open_diskmgmt()
+        check(True, "diskmgmt guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 30. Device Manager (isolated): the guest
+        #    renders the shell-side device enumeration;
+        #    the real enumeration is verified by
+        #    devmgr-test. Here: rendering, crash
+        #    containment and restart on reopen. No
+        #    default shortcut key, so open it from the
+        #    launcher (tile 29: Down x4 + Right x4).
+        def open_devmgr():
+            open_launcher(b)
+            for _ in range(4):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Device Manager", 20)
+            b.wait_for("devmgr: opened, ", 20)
+
+        open_devmgr()
+        check(True, "devmgr session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("63-devmgr.ppm")
+        dv_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(dv_n > 200,
+              "device manager renders in the guest "
+              "(%d px)" % dv_n)
+        # Esc leaves to the terminal (global Esc handling,
+        # as with the other delegated apps).
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DV_BACK")
+        check("DV_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        # Crash the suspended devmgr guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash devmgr")
+        b.wait_for("devmgr: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Device Manager' crashed",
+                   20)
+        check(True, "devmgr guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the devmgr crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        open_devmgr()
+        check(True, "devmgr guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 31. Performance Monitor (isolated): the guest
+        #    renders the shell-side measured values and
+        #    its history graph; the real values are
+        #    verified by perfmon-test. Here: rendering,
+        #    crash containment and restart on reopen.
+        #    No default shortcut key, so open it from
+        #    the launcher (tile 30: Down x4 + Right x5).
+        def open_perfmon():
+            open_launcher(b)
+            for _ in range(4):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Performance Monitor", 20)
+            b.wait_for("perfmon: opened, ", 20)
+
+        open_perfmon()
+        check(True, "perfmon session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("64-perfmon.ppm")
+        pm_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(pm_n > 200,
+              "performance monitor renders in the guest "
+              "(%d px)" % pm_n)
+        # Esc leaves to the terminal (global Esc handling,
+        # as with the other delegated apps).
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PM_BACK")
+        check("PM_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        # Crash the suspended perfmon guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash perfmon")
+        b.wait_for("perfmon: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Performance Monitor' "
+                   "crashed",
+                   20)
+        check(True, "perfmon guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the perfmon crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        open_perfmon()
+        check(True, "perfmon guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 32. Prism Security (isolated): the guest renders
+        #    the shell-side rule-based scan; the real
+        #    detection is verified by security-app-test.
+        #    Here: rendering, crash containment and
+        #    restart on reopen. No default shortcut key,
+        #    so open it from the launcher (tile 31:
+        #    Down x5).
+        def open_prismsec():
+            open_launcher(b)
+            for _ in range(5):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Prism Security", 20)
+            b.wait_for("prismsec: opened, findings ", 20)
+
+        open_prismsec()
+        check(True, "prismsec session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("65-prismsec.ppm")
+        ps_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(ps_n > 200,
+              "prism security renders in the guest "
+              "(%d px)" % ps_n)
+        # Esc leaves to the terminal (global Esc handling,
+        # as with the other delegated apps).
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PS_BACK")
+        check("PS_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        # Crash the suspended prismsec guest from the
+        # shell: containment closes only that session.
+        b.send("appisol crash prismsecurity")
+        b.wait_for("prismsec: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Prism Security' "
+                   "crashed",
+                   20)
+        check(True, "prismsec guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the prismsec crash: %r"
+              % out[:120])
+        # Reopening restarts the guest.
+        open_prismsec()
+        check(True, "prismsec guest restarted on reopen")
+        # Esc exits to the terminal.
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 33. Calculator (isolated): the guest evaluates
+        #    fixed-point expressions itself; the real
+        #    arithmetic is verified by calculator-test
+        #    and test_calc. Here: rendering, crash
+        #    containment and restart on reopen. No
+        #    default shortcut key, so open it from the
+        #    launcher (tile 32: Down x5 + Right).
+        def open_calculator():
+            open_launcher(b)
+            for _ in range(5):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Calculator", 20)
+            b.wait_for("calculator: opened", 20)
+
+        open_calculator()
+        check(True, "calculator session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("66-calculator.ppm")
+        calc_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                                cx0 + 900, cy0 + 430)
+        check(calc_n > 200,
+              "calculator renders in the guest "
+              "(%d px)" % calc_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CALC_BACK")
+        check("CALC_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash calculator")
+        b.wait_for("calculator: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Calculator' "
+                   "crashed",
+                   20)
+        check(True, "calculator guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the calculator crash: %r"
+              % out[:120])
+        open_calculator()
+        check(True, "calculator guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 34. Backup (isolated, delegated): the guest
+        #    renders the shell-side archive list; the
+        #    real create/restore/delete cycle is
+        #    verified by backup-test. Here: rendering,
+        #    crash containment and restart on reopen.
+        #    No default shortcut key, so open it from
+        #    the launcher (tile 33: Down x5 + Right x2).
+        def open_backup():
+            open_launcher(b)
+            for _ in range(5):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Backup", 20)
+            b.wait_for("backup: opened", 20)
+
+        open_backup()
+        check(True, "backup session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("67-backup.ppm")
+        bk_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(bk_n > 200,
+              "backup renders in the guest (%d px)" % bk_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo BK_BACK")
+        check("BK_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash backup")
+        b.wait_for("backup: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Backup' "
+                   "crashed",
+                   20)
+        check(True, "backup guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the backup crash: %r"
+              % out[:120])
+        open_backup()
+        check(True, "backup guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 35. Prism-V (isolated, delegated): the guest
+        #    renders the shell-side VM list; the real
+        #    guest boot cycle is verified by prismv-test.
+        #    Here: rendering, crash containment and
+        #    restart on reopen. No default shortcut key,
+        #    so open it from the launcher (tile 34:
+        #    Down x5 + Right x3).
+        def open_prismv():
+            open_launcher(b)
+            for _ in range(5):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Prism-V", 20)
+            b.wait_for("prismv: opened", 20)
+
+        open_prismv()
+        check(True, "prismv session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("68-prismv.ppm")
+        pv_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(pv_n > 200,
+              "prismv renders in the guest (%d px)" % pv_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PV_BACK")
+        check("PV_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash prismv")
+        b.wait_for("prismv: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Prism-V' "
+                   "crashed",
+                   20)
+        check(True, "prismv guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the prismv crash: %r"
+              % out[:120])
+        open_prismv()
+        check(True, "prismv guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 36. Archive Manager (isolated, delegated): the
+        #    guest renders the shell-side ZIP list; the
+        #    real create/list/preview/extract cycle is
+        #    verified by archive-test. Here: rendering,
+        #    crash containment and restart on reopen.
+        #    No default shortcut key, so open it from
+        #    the launcher (tile 35: Down x5 + Right x4).
+        def open_archive():
+            open_launcher(b)
+            for _ in range(5):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Archive Manager", 20)
+            b.wait_for("archive: opened", 20)
+
+        open_archive()
+        check(True, "archive session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("69-archive.ppm")
+        ar_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(ar_n > 200,
+              "archive renders in the guest (%d px)" % ar_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo AR_BACK")
+        check("AR_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash archive")
+        b.wait_for("archive: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Archive Manager' "
+                   "crashed",
+                   20)
+        check(True, "archive guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the archive crash: %r"
+              % out[:120])
+        open_archive()
+        check(True, "archive guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 37. ToDo (isolated, pure logic): the guest
+        #    renders the task list from todo.txt; the real
+        #    add/filter/done/reboot cycle is verified by
+        #    todo-test. Here: rendering, crash containment
+        #    and restart on reopen. No default shortcut
+        #    key, so open it from the launcher (tile 36:
+        #    Down x5 + Right x5).
+        def open_todo():
+            open_launcher(b)
+            for _ in range(5):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: ToDo", 20)
+            b.wait_for("todo: opened", 20)
+
+        open_todo()
+        check(True, "todo session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("70-todo.ppm")
+        td_n = count_whiteish(raw, w, h, cx0 + 8, cy0 + 8,
+                              cx0 + 900, cy0 + 430)
+        check(td_n > 200,
+              "todo renders in the guest (%d px)" % td_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TD_BACK")
+        check("TD_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash todo")
+        b.wait_for("todo: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'ToDo' "
+                   "crashed",
+                   20)
+        check(True, "todo guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the todo crash: %r"
+              % out[:120])
+        open_todo()
+        check(True, "todo guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 38. Time Tracker (isolated, pure logic): the
+        #     guest renders history/totals from
+        #     timetracker.txt; the real start/elapsed/
+        #     stop/reboot cycle is verified by
+        #     timetracker-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from the
+        #     launcher (tile 37: Down x6).
+        def open_timetracker():
+            open_launcher(b)
+            for _ in range(6):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Time Tracker", 20)
+            b.wait_for("timetracker: opened", 20)
+
+        open_timetracker()
+        check(True, "timetracker session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("71-timetracker.ppm")
+        # This app draws mostly in dim/accent colours, so
+        # count bright-enough pixels, not near-white only.
+        tt_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    tt_n += 1
+        check(tt_n > 200,
+              "timetracker renders in the guest (%d px)"
+              % tt_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TT_BACK")
+        check("TT_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash timetracker")
+        b.wait_for("timetracker: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Time Tracker' "
+                   "crashed",
+                   20)
+        check(True, "timetracker guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the timetracker crash: %r"
+              % out[:120])
+        open_timetracker()
+        check(True, "timetracker guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 39. Gantt Chart (isolated, pure logic): the
+        #     guest renders the bar chart from
+        #     gantt.txt; the real add/edit/delete/reboot
+        #     cycle is verified by gantt-test. Here:
+        #     rendering, crash containment and restart
+        #     on reopen. No default shortcut key, so
+        #     open it from the launcher (tile 38:
+        #     Down x6 + Right).
+        def open_gantt():
+            open_launcher(b)
+            for _ in range(6):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Gantt Chart", 20)
+            b.wait_for("gantt: opened", 20)
+
+        open_gantt()
+        check(True, "gantt session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("72-gantt.ppm")
+        # This app draws mostly in dim/accent colours, so
+        # count bright-enough pixels, not near-white only.
+        gt_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    gt_n += 1
+        check(gt_n > 200,
+              "gantt renders in the guest (%d px)"
+              % gt_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo GT_BACK")
+        check("GT_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash gantt")
+        b.wait_for("gantt: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Gantt Chart' "
+                   "crashed",
+                   20)
+        check(True, "gantt guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the gantt crash: %r"
+              % out[:120])
+        open_gantt()
+        check(True, "gantt guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 40. Mind Map (isolated, pure logic): the
+        #     guest renders the node tree from
+        #     mindmap.txt; the real add/fold/delete/
+        #     reboot cycle is verified by
+        #     mindmap-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 39: Down x6 + Right
+        #     x2).
+        def open_mindmap():
+            open_launcher(b)
+            for _ in range(6):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Mind Map", 20)
+            b.wait_for("mindmap: opened", 20)
+
+        open_mindmap()
+        check(True, "mindmap session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("73-mindmap.ppm")
+        # This app draws mostly in dim/accent colours, so
+        # count bright-enough pixels, not near-white only.
+        mm_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    mm_n += 1
+        check(mm_n > 200,
+              "mindmap renders in the guest (%d px)"
+              % mm_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo MM_BACK")
+        check("MM_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash mindmap")
+        b.wait_for("mindmap: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Mind Map' "
+                   "crashed",
+                   20)
+        check(True, "mindmap guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the mindmap crash: %r"
+              % out[:120])
+        open_mindmap()
+        check(True, "mindmap guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 41. Diagram (isolated, pure logic): the
+        #     guest renders the shapes and links from
+        #     diagram.txt; the real add/link/move/
+        #     delete/reboot cycle is verified by
+        #     diagram-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 40: Down x6 + Right
+        #     x3).
+        def open_diagram():
+            open_launcher(b)
+            for _ in range(6):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Diagram", 20)
+            b.wait_for("diagram: opened", 20)
+
+        open_diagram()
+        check(True, "diagram session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("74-diagram.ppm")
+        # This app draws mostly in dim/accent colours, so
+        # count bright-enough pixels, not near-white only.
+        dg_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    dg_n += 1
+        check(dg_n > 200,
+              "diagram renders in the guest (%d px)"
+              % dg_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DG_BACK")
+        check("DG_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash diagram")
+        b.wait_for("diagram: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Diagram' "
+                   "crashed",
+                   20)
+        check(True, "diagram guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the diagram crash: %r"
+              % out[:120])
+        open_diagram()
+        check(True, "diagram guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 42. Business Cards (isolated, pure logic):
+        #     the guest renders the cards from
+        #     bizcard.txt; the real add/search/edit/
+        #     export/import/reboot cycle is verified by
+        #     bizcard-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 41: Down x6 + Right
+        #     x4).
+        def open_bizcard():
+            open_launcher(b)
+            for _ in range(6):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Business Cards", 20)
+            b.wait_for("bizcard: opened", 20)
+
+        open_bizcard()
+        check(True, "bizcard session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("75-bizcard.ppm")
+        bc_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    bc_n += 1
+        check(bc_n > 200,
+              "bizcard renders in the guest (%d px)"
+              % bc_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo BC_BACK")
+        check("BC_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash bizcard")
+        b.wait_for("bizcard: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Business Cards' "
+                   "crashed",
+                   20)
+        check(True, "bizcard guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the bizcard crash: %r"
+              % out[:120])
+        open_bizcard()
+        check(True, "bizcard guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 43. Invoicing (isolated, pure logic): the
+        #     guest renders the invoices from
+        #     invoice.txt; the real create/items/tax/
+        #     export/reboot cycle is verified by
+        #     invoice-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 42: Down x6 + Right
+        #     x5).
+        def open_invoice():
+            open_launcher(b)
+            for _ in range(6):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Invoicing", 20)
+            b.wait_for("invoice: opened", 20)
+
+        open_invoice()
+        check(True, "invoice session started")
+        time.sleep(1.0)
+        w, h, raw = b.screendump("76-invoice.ppm")
+        iv_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    iv_n += 1
+        check(iv_n > 200,
+              "invoice renders in the guest (%d px)"
+              % iv_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo IV_BACK")
+        check("IV_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash invoice")
+        b.wait_for("invoice: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Invoicing' "
+                   "crashed",
+                   20)
+        check(True, "invoice guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the invoice crash: %r"
+              % out[:120])
+        open_invoice()
+        check(True, "invoice guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 44. PDF Viewer (isolated, pure logic): the
+        #     guest lists sample.pdf and renders it with
+        #     the in-tree PDF parser; the real open/page/
+        #     zoom/outline/text/note/reboot cycle is
+        #     verified by pdfviewer-test. Here: rendering,
+        #     crash containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 43: Down x7).
+        def open_pdfview():
+            open_launcher(b)
+            for _ in range(7):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: PDF Viewer", 20)
+            b.wait_for("pdfview: opened", 20)
+
+        open_pdfview()
+        check(True, "pdfview session started")
+        b.wait_for("pdfview: listed 1", 20)
+        b.key("ret", 1.0)
+        b.wait_for("pdfview: opened sample.pdf pages=2", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("77-pdfview.ppm")
+        pv_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    pv_n += 1
+        check(pv_n > 200,
+              "pdfview renders in the guest (%d px)"
+              % pv_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PV_BACK")
+        check("PV_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash pdfview")
+        b.wait_for("pdfview: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'PDF Viewer' "
+                   "crashed",
+                   20)
+        check(True, "pdfview guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the pdfview crash: %r"
+              % out[:120])
+        open_pdfview()
+        check(True, "pdfview guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 45. PDF Editor (isolated, pure logic): the
+        #     guest loads sample.pdf and lists its pages
+        #     for editing; the real merge/rotate/stamp/
+        #     split/write cycle is verified by
+        #     pdfeditor-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from the
+        #     launcher (tile 44: Down x7 + Right).
+        def open_pdfedit():
+            open_launcher(b)
+            for _ in range(7):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: PDF Editor", 20)
+            b.wait_for("pdfedit: opened", 20)
+
+        open_pdfedit()
+        check(True, "pdfedit session started")
+        b.wait_for("pdfedit: listed 1", 20)
+        b.key("ret", 1.0)
+        b.wait_for("pdfedit: loaded sample.pdf pages=2", 20)
+        b.wait_for("pdfedit: entries 2", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("78-pdfedit.ppm")
+        pe_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    pe_n += 1
+        check(pe_n > 200,
+              "pdfedit renders in the guest (%d px)"
+              % pe_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PE_BACK")
+        check("PE_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash pdfedit")
+        b.wait_for("pdfedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'PDF Editor' "
+                   "crashed",
+                   20)
+        check(True, "pdfedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the pdfedit crash: %r"
+              % out[:120])
+        open_pdfedit()
+        check(True, "pdfedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 46. Code Editor (isolated, pure logic): the
+        #     guest lists text files, creates a new C
+        #     file in a tab and renders it with syntax
+        #     colours; the full edit/find/replace/save
+        #     cycle is verified by codeeditor-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (tile 45: Down x7 + Right x2).
+        def open_codeedit():
+            open_launcher(b)
+            for _ in range(7):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Code Editor", 20)
+            b.wait_for("codeedit: opened", 20)
+
+        open_codeedit()
+        check(True, "codeedit session started")
+        b.wait_for("codeedit: listed ", 20)
+        b.key("n", 0.6)
+        for _ch in "iso.c":
+            b.key("dot" if _ch == "." else _ch, 0.25)
+        b.key("ret", 0.8)
+        b.wait_for("codeedit: new iso.c", 20)
+        for _ch in "int iso;":
+            b.key("spc" if _ch == " " else
+                  "semicolon" if _ch == ";" else _ch,
+                  0.25)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("79-codeedit.ppm")
+        ce_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    ce_n += 1
+        check(ce_n > 200,
+              "codeedit renders in the guest (%d px)"
+              % ce_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CE_BACK")
+        check("CE_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash codeedit")
+        b.wait_for("codeedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Code Editor' "
+                   "crashed",
+                   20)
+        check(True, "codeedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the codeedit crash: %r"
+              % out[:120])
+        open_codeedit()
+        check(True, "codeedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 47. Regex Tester (isolated, pure logic):
+        #     the guest opens with a sample pattern
+        #     and text and renders the matches with
+        #     highlights; the full pattern / replace /
+        #     flag / error cycle is verified by
+        #     regex-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 46: Down x7 +
+        #     Right x3).
+        def open_regex():
+            open_launcher(b)
+            for _ in range(7):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Regex Tester", 20)
+            b.wait_for("regex: opened", 20)
+
+        open_regex()
+        check(True, "regex session started")
+        b.wait_for("regex: matches 3", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("80-regex.ppm")
+        rx_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    rx_n += 1
+        check(rx_n > 200,
+              "regex renders in the guest (%d px)"
+              % rx_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo RX_BACK")
+        check("RX_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash regex")
+        b.wait_for("regex: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Regex Tester' "
+                   "crashed",
+                   20)
+        check(True, "regex guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the regex crash: %r"
+              % out[:120])
+        open_regex()
+        check(True, "regex guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 48. JSON/XML Viewer (isolated, pure logic):
+        #     the guest opens with a JSON sample shown
+        #     formatted; the full pretty / tree /
+        #     minify / error / file cycle is verified
+        #     by jsonxml-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 47: Down x7 +
+        #     Right x4).
+        def open_jsonxml():
+            open_launcher(b)
+            for _ in range(7):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: JSON/XML Viewer", 20)
+            b.wait_for("jsonxml: opened", 20)
+
+        open_jsonxml()
+        check(True, "jsonxml session started")
+        b.wait_for("jsonxml: ok json nodes 20", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("81-jsonxml.ppm")
+        jx_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    jx_n += 1
+        check(jx_n > 200,
+              "jsonxml renders in the guest (%d px)"
+              % jx_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo JX_BACK")
+        check("JX_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash jsonxml")
+        b.wait_for("jsonxml: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'JSON/XML Viewer' "
+                   "crashed",
+                   20)
+        check(True, "jsonxml guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the jsonxml crash: %r"
+              % out[:120])
+        open_jsonxml()
+        check(True, "jsonxml guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 49. Hex Editor (isolated, pure logic): the
+        #     guest opens on the file picker; the full
+        #     open / edit / search / save cycle is
+        #     verified by hexeditor-test. Here:
+        #     rendering, crash containment and restart
+        #     on reopen. No default shortcut key, so
+        #     open it from the launcher (tile 48:
+        #     Down x7 + Right x5).
+        def open_hexedit():
+            open_launcher(b)
+            for _ in range(7):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Hex Editor", 20)
+            b.wait_for("hexedit: opened", 20)
+
+        open_hexedit()
+        check(True, "hexedit session started")
+        b.wait_for("hexedit: listed ", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("82-hexedit.ppm")
+        hx_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    hx_n += 1
+        check(hx_n > 200,
+              "hexedit renders in the guest (%d px)"
+              % hx_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo HX_BACK")
+        check("HX_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash hexedit")
+        b.wait_for("hexedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Hex Editor' "
+                   "crashed",
+                   20)
+        check(True, "hexedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the hexedit crash: %r"
+              % out[:120])
+        open_hexedit()
+        check(True, "hexedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 50. Diff Viewer (isolated, pure logic): the
+        #     guest opens with the sample diff shown;
+        #     the full open / edit / jump / view cycle
+        #     is verified by diffviewer-test. Here:
+        #     rendering, crash containment and restart
+        #     on reopen. No default shortcut key, so
+        #     open it from the launcher (tile 49:
+        #     Down x8).
+        def open_diffview():
+            open_launcher(b)
+            for _ in range(8):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Diff Viewer", 20)
+            b.wait_for("diffview: opened", 20)
+
+        open_diffview()
+        check(True, "diffview session started")
+        b.wait_for("diffview: diff added=3 deleted=2 "
+                   "changed=2 hunks=2", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("83-diffview.ppm")
+        dv_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    dv_n += 1
+        check(dv_n > 200,
+              "diffview renders in the guest (%d px)"
+              % dv_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DV_BACK")
+        check("DV_BACK" in out,
+              "Esc returned to the terminal, shell alive: "
+              "%r" % out[:120])
+        b.send("appisol crash diffview")
+        b.wait_for("diffview: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Diff Viewer' "
+                   "crashed",
+                   20)
+        check(True, "diffview guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the diffview crash: %r"
+              % out[:120])
+        open_diffview()
+        check(True, "diffview guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 51. Encoding Converter (isolated, pure
+        #     logic): the guest opens with the sample
+        #     text converted to Base64; the full
+        #     conversion cycle is verified by
+        #     encode-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from
+        #     the launcher (tile 50: Down x8, Right).
+        def open_encode():
+            open_launcher(b)
+            for _ in range(8):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Encoding Converter",
+                       20)
+            b.wait_for("encode: opened", 20)
+
+        open_encode()
+        check(True, "encode session started")
+        b.wait_for("encode: converted mode=base64 "
+                   "dir=0 in=73 out=100 replaced=0 "
+                   "hash=07257fc5", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("84-encode.ppm")
+        enc_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    enc_n += 1
+        check(enc_n > 200,
+              "encode renders in the guest (%d px)"
+              % enc_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo ENC_BACK")
+        check("ENC_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash encode")
+        b.wait_for("encode: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Encoding Converter' "
+                   "crashed",
+                   20)
+        check(True, "encode guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the encode crash: %r"
+              % out[:120])
+        open_encode()
+        check(True, "encode guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 52. API Client (isolated, shell-delegated
+        #     sending): the guest opens with the
+        #     sample URL; real HTTP/HTTPS round trips
+        #     are verified by apiclient-test. Here:
+        #     rendering, crash containment and restart
+        #     on reopen. No default shortcut key, so
+        #     open it from the launcher (tile 51:
+        #     Down x8, Right x2).
+        def open_apiclient():
+            open_launcher(b)
+            for _ in range(8):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: API Client", 20)
+            b.wait_for("apiclient: opened", 20)
+
+        open_apiclient()
+        check(True, "apiclient session started")
+        b.wait_for("apiclient: loaded history=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("85-apiclient.ppm")
+        api_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    api_n += 1
+        check(api_n > 200,
+              "apiclient renders in the guest (%d px)"
+              % api_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo API_BACK")
+        check("API_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash apiclient")
+        b.wait_for("apiclient: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'API Client' crashed",
+                   20)
+        check(True, "apiclient guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the apiclient crash: %r"
+              % out[:120])
+        open_apiclient()
+        check(True, "apiclient guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 53. Database Browser (isolated, pure logic):
+        #     the guest opens the built-in sample.db;
+        #     table/schema/filter behaviour is verified
+        #     by dbbrowser-test. Here: rendering, crash
+        #     containment and restart on reopen. No
+        #     default shortcut key, so open it from the
+        #     launcher (tile 52: Down x8, Right x3).
+        def open_dbbrowser():
+            open_launcher(b)
+            for _ in range(8):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Database Browser", 20)
+            b.wait_for("dbbrowser: opened", 20)
+
+        open_dbbrowser()
+        check(True, "dbbrowser session started")
+        b.wait_for("dbbrowser: opened sample.db", 20)
+        b.wait_for("dbbrowser: table users rows=6", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("86-dbbrowser.ppm")
+        db_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    db_n += 1
+        check(db_n > 200,
+              "dbbrowser renders in the guest (%d px)"
+              % db_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DB_BACK")
+        check("DB_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash dbbrowser")
+        b.wait_for("dbbrowser: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Database Browser' "
+                   "crashed", 20)
+        check(True, "dbbrowser guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the dbbrowser crash: %r"
+              % out[:120])
+        open_dbbrowser()
+        check(True, "dbbrowser guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 54. Git Client (isolated, pure logic): the
+        #     guest opens the built-in sample-repo.zip;
+        #     history/status/commit behaviour is
+        #     verified by gitclient-test. Here:
+        #     rendering, crash containment and restart
+        #     on reopen. No default shortcut key, so
+        #     open it from the launcher (tile 53:
+        #     Down x8, Right x4).
+        def open_gitclient():
+            open_launcher(b)
+            for _ in range(8):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Git Client", 20)
+            b.wait_for("gitclient: opened", 20)
+
+        open_gitclient()
+        check(True, "gitclient session started")
+        b.wait_for("gitclient: opened sample-repo.zip",
+                   20)
+        b.wait_for("gitclient: history commits=6", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("87-gitclient.ppm")
+        git_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    git_n += 1
+        check(git_n > 200,
+              "gitclient renders in the guest (%d px)"
+              % git_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo GIT_BACK")
+        check("GIT_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash gitclient")
+        b.wait_for("gitclient: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Git Client' "
+                   "crashed", 20)
+        check(True, "gitclient guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the gitclient crash: %r"
+              % out[:120])
+        open_gitclient()
+        check(True, "gitclient guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 55. Packet Analyzer (isolated, pure logic):
+        #     the guest opens the built-in sample.pcap;
+        #     list/filter/statistics behaviour is
+        #     verified by pcapview-test. Here:
+        #     rendering, crash containment and restart
+        #     on reopen. No default shortcut key, so
+        #     open it from the launcher (tile 54:
+        #     Down x8, Right x5).
+        def open_pcapview():
+            open_launcher(b)
+            for _ in range(8):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Packet Analyzer", 20)
+            b.wait_for("pcapview: opened", 20)
+
+        open_pcapview()
+        check(True, "pcapview session started")
+        b.wait_for("pcapview: opened sample.pcap "
+                   "packets=16", 20)
+        b.wait_for("pcapview: selected #1 ARP", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("88-pcapview.ppm")
+        pcap_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    pcap_n += 1
+        check(pcap_n > 200,
+              "pcapview renders in the guest (%d px)"
+              % pcap_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PCAP_BACK")
+        check("PCAP_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash pcapview")
+        b.wait_for("pcapview: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Packet Analyzer' "
+                   "crashed", 20)
+        check(True, "pcapview guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the pcapview crash: %r"
+              % out[:120])
+        open_pcapview()
+        check(True, "pcapview guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 56. Startup Manager (isolated, delegated):
+        #     behaviour is verified by startup-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (Down x9, Right x0).
+        def open_startup():
+            open_launcher(b)
+            for _ in range(9):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Startup Manager", 20)
+            b.wait_for("startup: opened", 20)
+
+        open_startup()
+        check(True, "startup session started")
+        b.wait_for("startup: listed apps=83", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("89-startup.ppm")
+        startup_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    startup_n += 1
+        check(startup_n > 200,
+              "startup renders in the guest (%d px)"
+              % startup_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo STARTUP_BACK")
+        check("STARTUP_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash startup")
+        b.wait_for("startup: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Startup Manager' "
+                   "crashed", 20)
+        check(True, "startup guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the startup crash: %r"
+              % out[:120])
+        open_startup()
+        check(True, "startup guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 57. Uninstaller (isolated, delegated):
+        #     behaviour is verified by uninstaller-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (Down x9, Right x1).
+        def open_uninstaller():
+            open_launcher(b)
+            for _ in range(9):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Uninstaller", 20)
+            b.wait_for("uninstaller: opened", 20)
+
+        open_uninstaller()
+        check(True, "uninstaller session started")
+        b.wait_for("uninstaller: listed store=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("90-uninstaller.ppm")
+        uninstaller_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    uninstaller_n += 1
+        check(uninstaller_n > 200,
+              "uninstaller renders in the guest (%d px)"
+              % uninstaller_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo UNINSTALLER_BACK")
+        check("UNINSTALLER_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash uninstaller")
+        b.wait_for("uninstaller: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Uninstaller' "
+                   "crashed", 20)
+        check(True, "uninstaller guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the uninstaller crash: %r"
+              % out[:120])
+        open_uninstaller()
+        check(True, "uninstaller guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 58. Disk Usage (isolated, delegated):
+        #     behaviour is verified by diskusage-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (Down x9, Right x2).
+        def open_diskusage():
+            open_launcher(b)
+            for _ in range(9):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Disk Usage", 20)
+            b.wait_for("diskusage: opened", 20)
+
+        open_diskusage()
+        check(True, "diskusage session started")
+        b.wait_for("diskusage: files=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("91-diskusage.ppm")
+        diskusage_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    diskusage_n += 1
+        check(diskusage_n > 200,
+              "diskusage renders in the guest (%d px)"
+              % diskusage_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DISKUSAGE_BACK")
+        check("DISKUSAGE_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash diskusage")
+        b.wait_for("diskusage: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Disk Usage' "
+                   "crashed", 20)
+        check(True, "diskusage guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the diskusage crash: %r"
+              % out[:120])
+        open_diskusage()
+        check(True, "diskusage guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 59. File Search (isolated, delegated):
+        #     behaviour is verified by filesearch-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (Down x9, Right x3).
+        def open_filesearch():
+            open_launcher(b)
+            for _ in range(9):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: File Search", 20)
+            b.wait_for("filesearch: opened", 20)
+
+        open_filesearch()
+        check(True, "filesearch session started")
+        b.wait_for("filesearch: scanned=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("91-filesearch.ppm")
+        filesearch_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    filesearch_n += 1
+        check(filesearch_n > 200,
+              "filesearch renders in the guest (%d px)"
+              % filesearch_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FILESEARCH_BACK")
+        check("FILESEARCH_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash filesearch")
+        b.wait_for("filesearch: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'File Search' "
+                   "crashed", 20)
+        check(True, "filesearch guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the filesearch crash: %r"
+              % out[:120])
+        open_filesearch()
+        check(True, "filesearch guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 60. Duplicate Finder (isolated, delegated):
+        #     behaviour is verified by dupfinder-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (Down x9, Right x4).
+        def open_dupfinder():
+            open_launcher(b)
+            for _ in range(9):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Duplicate Finder", 20)
+            b.wait_for("dupfinder: opened", 20)
+
+        open_dupfinder()
+        check(True, "dupfinder session started")
+        b.wait_for("dupfinder: scanned=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("92-dupfinder.ppm")
+        dupfinder_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    dupfinder_n += 1
+        check(dupfinder_n > 200,
+              "dupfinder renders in the guest (%d px)"
+              % dupfinder_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DUPFINDER_BACK")
+        check("DUPFINDER_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash dupfinder")
+        b.wait_for("dupfinder: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Duplicate Finder' "
+                   "crashed", 20)
+        check(True, "dupfinder guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the dupfinder crash: %r"
+              % out[:120])
+        open_dupfinder()
+        check(True, "dupfinder guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 61. File Shredder (isolated, delegated):
+        #     behaviour is verified by shredder-test.
+        #     Here: rendering, crash containment and
+        #     restart on reopen. No default shortcut
+        #     key, so open it from the launcher
+        #     (Down x9, Right x5).
+        def open_shredder():
+            open_launcher(b)
+            for _ in range(9):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: File Shredder", 20)
+            b.wait_for("shredder: opened", 20)
+
+        open_shredder()
+        check(True, "shredder session started")
+        b.wait_for("shredder: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("93-shredder.ppm")
+        shredder_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    shredder_n += 1
+        check(shredder_n > 200,
+              "shredder renders in the guest (%d px)"
+              % shredder_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SHREDDER_BACK")
+        check("SHREDDER_BACK" in out,
+              "Esc returned to the terminal, shell "
+              "alive: %r" % out[:120])
+        b.send("appisol crash shredder")
+        b.wait_for("shredder: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'File Shredder' "
+                   "crashed", 20)
+        check(True, "shredder guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the shredder crash: %r"
+              % out[:120])
+        open_shredder()
+        check(True, "shredder guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 62. System Information (isolated, delegated):
+        #     behaviour is verified by sysinfo-test.
+        def open_sysinfo():
+            open_launcher(b)
+            for _ in range(10):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: System Information", 20)
+            b.wait_for("sysinfo: opened", 20)
+
+        open_sysinfo()
+        check(True, "sysinfo session started")
+        b.wait_for("sysinfo: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("94-sysinfo.ppm")
+        sysinfo_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    sysinfo_n += 1
+        check(sysinfo_n > 200,
+              "sysinfo renders in the guest (%d px)" % sysinfo_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SYSINFO_BACK")
+        check("SYSINFO_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash sysinfo")
+        b.wait_for("sysinfo: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'System Information' "
+                   "crashed", 20)
+        check(True, "sysinfo guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the sysinfo crash: %r" % out[:120])
+        open_sysinfo()
+        check(True, "sysinfo guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 63. Font Manager (isolated, delegated):
+        #     behaviour is verified by fontmgr-test.
+        def open_fontmgr():
+            open_launcher(b)
+            for _ in range(10):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Font Manager", 20)
+            b.wait_for("fontmgr: opened", 20)
+
+        open_fontmgr()
+        check(True, "fontmgr session started")
+        b.wait_for("fontmgr: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("95-fontmgr.ppm")
+        fontmgr_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    fontmgr_n += 1
+        check(fontmgr_n > 200,
+              "fontmgr renders in the guest (%d px)" % fontmgr_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FONTMGR_BACK")
+        check("FONTMGR_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash fontmgr")
+        b.wait_for("fontmgr: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Font Manager' "
+                   "crashed", 20)
+        check(True, "fontmgr guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the fontmgr crash: %r" % out[:120])
+        open_fontmgr()
+        check(True, "fontmgr guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 64. Task Scheduler (isolated, delegated):
+        #     behaviour is verified by scheduler-test.
+        def open_scheduler():
+            open_launcher(b)
+            for _ in range(10):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Task Scheduler", 20)
+            b.wait_for("scheduler: opened", 20)
+
+        open_scheduler()
+        check(True, "scheduler session started")
+        b.wait_for("scheduler: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("96-scheduler.ppm")
+        scheduler_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    scheduler_n += 1
+        check(scheduler_n > 200,
+              "scheduler renders in the guest (%d px)" % scheduler_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SCHEDULER_BACK")
+        check("SCHEDULER_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash scheduler")
+        b.wait_for("scheduler: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Task Scheduler' "
+                   "crashed", 20)
+        check(True, "scheduler guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the scheduler crash: %r" % out[:120])
+        open_scheduler()
+        check(True, "scheduler guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 65. Clipboard History (isolated, delegated):
+        #     behaviour is verified by cliphist-test.
+        def open_cliphist():
+            open_launcher(b)
+            for _ in range(10):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Clipboard History", 20)
+            b.wait_for("cliphist: opened", 20)
+
+        open_cliphist()
+        check(True, "cliphist session started")
+        b.wait_for("cliphist: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("97-cliphist.ppm")
+        cliphist_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    cliphist_n += 1
+        check(cliphist_n > 200,
+              "cliphist renders in the guest (%d px)" % cliphist_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CLIPHIST_BACK")
+        check("CLIPHIST_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash cliphist")
+        b.wait_for("cliphist: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Clipboard History' "
+                   "crashed", 20)
+        check(True, "cliphist guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the cliphist crash: %r" % out[:120])
+        open_cliphist()
+        check(True, "cliphist guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 66. Password Manager (isolated, delegated):
+        #     behaviour is verified by vault-test.
+        def open_vault():
+            open_launcher(b)
+            for _ in range(10):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Password Manager", 20)
+            b.wait_for("vault: opened", 20)
+
+        open_vault()
+        check(True, "vault session started")
+        b.wait_for("vault: state=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("98-vault.ppm")
+        vault_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    vault_n += 1
+        check(vault_n > 200,
+              "vault renders in the guest (%d px)" % vault_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo VAULT_BACK")
+        check("VAULT_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash vault")
+        b.wait_for("vault: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Password Manager' "
+                   "crashed", 20)
+        check(True, "vault guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the vault crash: %r" % out[:120])
+        open_vault()
+        check(True, "vault guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 67. Password Generator (isolated, delegated):
+        #     behaviour is verified by pwgen-test.
+        def open_pwgen():
+            open_launcher(b)
+            for _ in range(10):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Password Generator", 20)
+            b.wait_for("pwgen: opened", 20)
+
+        open_pwgen()
+        check(True, "pwgen session started")
+        b.wait_for("pwgen: len=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("99-pwgen.ppm")
+        pwgen_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    pwgen_n += 1
+        check(pwgen_n > 200,
+              "pwgen renders in the guest (%d px)" % pwgen_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PWGEN_BACK")
+        check("PWGEN_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash pwgen")
+        b.wait_for("pwgen: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Password Generator' "
+                   "crashed", 20)
+        check(True, "pwgen guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the vault crash: %r" % out[:120])
+        open_pwgen()
+        check(True, "pwgen guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 68. File Encryption (isolated, delegated):
+        #     behaviour is verified by filecrypt-test.
+        def open_filecrypt():
+            open_launcher(b)
+            for _ in range(11):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: File Encryption", 20)
+            b.wait_for("filecrypt: opened", 20)
+
+        open_filecrypt()
+        check(True, "filecrypt session started")
+        b.wait_for("filecrypt: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("100-filecrypt.ppm")
+        filecrypt_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    filecrypt_n += 1
+        check(filecrypt_n > 200,
+              "filecrypt renders in the guest (%d px)" % filecrypt_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FILECRYPT_BACK")
+        check("FILECRYPT_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash filecrypt")
+        b.wait_for("filecrypt: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'File Encryption' "
+                   "crashed", 20)
+        check(True, "filecrypt guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the vault crash: %r" % out[:120])
+        open_filecrypt()
+        check(True, "filecrypt guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 69. Authenticator (isolated, delegated):
+        #     behaviour is verified by totpapp-test.
+        def open_totpapp():
+            open_launcher(b)
+            for _ in range(11):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Authenticator", 20)
+            b.wait_for("totpapp: opened", 20)
+
+        open_totpapp()
+        check(True, "totpapp session started")
+        b.wait_for("totpapp: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("101-totpapp.ppm")
+        totpapp_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    totpapp_n += 1
+        check(totpapp_n > 200,
+              "totpapp renders in the guest (%d px)" % totpapp_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TOTPAPP_BACK")
+        check("TOTPAPP_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash totpapp")
+        b.wait_for("totpapp: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Authenticator' "
+                   "crashed", 20)
+        check(True, "totpapp guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the totpapp crash: %r"
+              % out[:120])
+        open_totpapp()
+        check(True, "totpapp guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 70. Certificate Manager (isolated, delegated):
+        #     behaviour is verified by certmgr-test.
+        def open_certmgr():
+            open_launcher(b)
+            for _ in range(11):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Certificate Manager", 20)
+            b.wait_for("certmgr: opened", 20)
+
+        open_certmgr()
+        check(True, "certmgr session started")
+        b.wait_for("certmgr: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("102-certmgr.ppm")
+        certmgr_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    certmgr_n += 1
+        check(certmgr_n > 200,
+              "certmgr renders in the guest (%d px)" % certmgr_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CERTMGR_BACK")
+        check("CERTMGR_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash certmgr")
+        b.wait_for("certmgr: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Certificate Manager' "
+                   "crashed", 20)
+        check(True, "certmgr guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the certmgr crash: %r"
+              % out[:120])
+        open_certmgr()
+        check(True, "certmgr guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 71. Firewall Manager (isolated, delegated,
+        #     admin only): behaviour is verified by
+        #     firewall-test.
+        def open_firewall():
+            open_launcher(b)
+            for _ in range(11):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Firewall Manager", 20)
+            b.wait_for("firewall: opened", 20)
+
+        open_firewall()
+        check(True, "firewall session started")
+        b.wait_for("firewall: rules=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("103-firewall.ppm")
+        firewall_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    firewall_n += 1
+        check(firewall_n > 200,
+              "firewall renders in the guest (%d px)"
+              % firewall_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FIREWALL_BACK")
+        check("FIREWALL_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash firewall")
+        b.wait_for("firewall: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Firewall Manager' "
+                   "crashed", 20)
+        check(True, "firewall guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the firewall crash: %r"
+              % out[:120])
+        open_firewall()
+        check(True, "firewall guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 72. Security Check (isolated, delegated,
+        #     admin only): behaviour is verified by
+        #     seccheck-test.
+        def open_seccheck():
+            open_launcher(b)
+            for _ in range(11):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Security Check", 20)
+            b.wait_for("seccheck: opened", 20)
+
+        open_seccheck()
+        check(True, "seccheck session started")
+        b.wait_for("seccheck: rows=16", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("104-seccheck.ppm")
+        seccheck_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    seccheck_n += 1
+        check(seccheck_n > 200,
+              "seccheck renders in the guest (%d px)"
+              % seccheck_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SECCHECK_BACK")
+        check("SECCHECK_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash seccheck")
+        b.wait_for("seccheck: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Security Check' "
+                   "crashed", 20)
+        check(True, "seccheck guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the seccheck crash: %r"
+              % out[:120])
+        open_seccheck()
+        check(True, "seccheck guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 73. USB Key Manager (isolated, delegated,
+        #     admin only): behaviour is verified by
+        #     usbkey-test.
+        def open_usbkey():
+            open_launcher(b)
+            for _ in range(11):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: USB Key Manager", 20)
+            b.wait_for("usbkey: opened", 20)
+
+        open_usbkey()
+        check(True, "usbkey session started")
+        b.wait_for("usbkey: keys=0", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("105-usbkey.ppm")
+        usbkey_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    usbkey_n += 1
+        check(usbkey_n > 200,
+              "usbkey renders in the guest (%d px)"
+              % usbkey_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo USBKEY_BACK")
+        check("USBKEY_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash usbkey")
+        b.wait_for("usbkey: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'USB Key Manager' "
+                   "crashed", 20)
+        check(True, "usbkey guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the usbkey crash: %r"
+              % out[:120])
+        open_usbkey()
+        check(True, "usbkey guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 74. Audit Report (isolated, delegated,
+        #     admin only): behaviour is verified by
+        #     auditreport-test.
+        def open_auditreport():
+            open_launcher(b)
+            for _ in range(12):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Audit Report", 20)
+            b.wait_for("auditreport: opened", 20)
+
+        open_auditreport()
+        check(True, "auditreport session started")
+        b.wait_for("auditreport: period=1", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("106-auditreport.ppm")
+        auditreport_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    auditreport_n += 1
+        check(auditreport_n > 200,
+              "auditreport renders in the guest (%d px)"
+              % auditreport_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo AUDITREPORT_BACK")
+        check("AUDITREPORT_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash auditreport")
+        b.wait_for("auditreport: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Audit Report' "
+                   "crashed", 20)
+        check(True, "auditreport guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the auditreport crash: %r"
+              % out[:120])
+        open_auditreport()
+        check(True, "auditreport guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 75. Secret Notes (isolated, delegated; titles
+        #     and bodies stay shell-side): behaviour is
+        #     verified by secnotes-test.
+        def open_secnotes():
+            open_launcher(b)
+            for _ in range(12):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Secret Notes", 20)
+            b.wait_for("secnotes: opened", 20)
+
+        open_secnotes()
+        check(True, "secnotes session started")
+        b.wait_for("secnotes: rows=", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("107-secnotes.ppm")
+        secnotes_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    secnotes_n += 1
+        check(secnotes_n > 200,
+              "secnotes renders in the guest (%d px)"
+              % secnotes_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SECNOTES_BACK")
+        check("SECNOTES_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash secnotes")
+        b.wait_for("secnotes: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Secret Notes' "
+                   "crashed", 20)
+        check(True, "secnotes guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the secnotes crash: %r"
+              % out[:120])
+        open_secnotes()
+        check(True, "secnotes guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 76. Remote Desktop (isolated, delegated; the
+        #     password stays shell-side): behaviour is
+        #     verified by vnc-test.
+        def open_vnc():
+            open_launcher(b)
+            for _ in range(12):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Remote Desktop", 20)
+            b.wait_for("vnc: opened", 20)
+
+        open_vnc()
+        check(True, "vnc session started")
+        b.wait_for("vnc: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("108-vnc.ppm")
+        vnc_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    vnc_n += 1
+        check(vnc_n > 200,
+              "vnc renders in the guest (%d px)" % vnc_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo VNC_BACK")
+        check("VNC_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash vnc")
+        b.wait_for("vnc: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Remote Desktop' "
+                   "crashed", 20)
+        check(True, "vnc guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the vnc crash: %r"
+              % out[:120])
+        open_vnc()
+        check(True, "vnc guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 77. FTP Client (isolated, delegated; the
+        #     password stays shell-side): behaviour is
+        #     verified by ftp-test.
+        def open_ftp():
+            open_launcher(b)
+            for _ in range(12):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: FTP Client", 20)
+            b.wait_for("ftp: opened", 20)
+
+        open_ftp()
+        check(True, "ftp session started")
+        b.wait_for("ftp: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("109-ftp.ppm")
+        ftp_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    ftp_n += 1
+        check(ftp_n > 200,
+              "ftp renders in the guest (%d px)" % ftp_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FTP_BACK")
+        check("FTP_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash ftp")
+        b.wait_for("ftp: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'FTP Client' "
+                   "crashed", 20)
+        check(True, "ftp guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the ftp crash: %r"
+              % out[:120])
+        open_ftp()
+        check(True, "ftp guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 78. Network Speed Test (isolated, delegated):
+        #     behaviour is verified by speed-test.
+        def open_speed():
+            open_launcher(b)
+            for _ in range(12):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Network Speed Test", 20)
+            b.wait_for("speed: opened", 20)
+
+        open_speed()
+        check(True, "speed session started")
+        b.wait_for("speed: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("110-speed.ppm")
+        speed_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    speed_n += 1
+        check(speed_n > 200,
+              "speed renders in the guest (%d px)" % speed_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SPEED_BACK")
+        check("SPEED_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash speed")
+        b.wait_for("speed: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Network Speed Test' "
+                   "crashed", 20)
+        check(True, "speed guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the speed crash: %r"
+              % out[:120])
+        open_speed()
+        check(True, "speed guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 79. Port Scanner (isolated, delegated):
+        #     behaviour is verified by portscan-test.
+        def open_portscan():
+            open_launcher(b)
+            for _ in range(12):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Port Scanner", 20)
+            b.wait_for("portscan: opened", 20)
+
+        open_portscan()
+        check(True, "portscan session started")
+        b.wait_for("portscan: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("111-portscan.ppm")
+        portscan_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    portscan_n += 1
+        check(portscan_n > 200,
+              "portscan renders in the guest (%d px)" % portscan_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PORTSCAN_BACK")
+        check("PORTSCAN_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash portscan")
+        b.wait_for("portscan: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Port Scanner' "
+                   "crashed", 20)
+        check(True, "portscan guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the portscan crash: %r"
+              % out[:120])
+        open_portscan()
+        check(True, "portscan guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 80. DNS Lookup (isolated, delegated):
+        #     behaviour is verified by dnslook-test.
+        def open_dnslook():
+            open_launcher(b)
+            for _ in range(13):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: DNS Lookup", 20)
+            b.wait_for("dnslook: opened", 20)
+
+        open_dnslook()
+        check(True, "dnslook session started")
+        b.wait_for("dnslook: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("112-dnslook.ppm")
+        dnslook_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    dnslook_n += 1
+        check(dnslook_n > 200,
+              "dnslook renders in the guest (%d px)" % dnslook_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DNSLOOK_BACK")
+        check("DNSLOOK_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash dnslook")
+        b.wait_for("dnslook: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'DNS Lookup' "
+                   "crashed", 20)
+        check(True, "dnslook guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the dnslook crash: %r"
+              % out[:120])
+        open_dnslook()
+        check(True, "dnslook guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 81. Wake-on-LAN (isolated, delegated):
+        #     behaviour is verified by wol-test.
+        def open_wol():
+            open_launcher(b)
+            for _ in range(13):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Wake-on-LAN", 20)
+            b.wait_for("wol: opened", 20)
+
+        open_wol()
+        check(True, "wol session started")
+        b.wait_for("wol: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("113-wol.ppm")
+        wol_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    wol_n += 1
+        check(wol_n > 200,
+              "wol renders in the guest (%d px)" % wol_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo WOL_BACK")
+        check("WOL_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash wol")
+        b.wait_for("wol: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Wake-on-LAN' "
+                   "crashed", 20)
+        check(True, "wol guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the wol crash: %r"
+              % out[:120])
+        open_wol()
+        check(True, "wol guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 82. Shared Folder (isolated, delegated):
+        #     behaviour is verified by share-test.
+        def open_share():
+            open_launcher(b)
+            for _ in range(13):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Shared Folder", 20)
+            b.wait_for("share: opened", 20)
+
+        open_share()
+        check(True, "share session started")
+        b.wait_for("share: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("114-share.ppm")
+        share_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    share_n += 1
+        check(share_n > 200,
+              "share renders in the guest (%d px)" % share_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SHARE_BACK")
+        check("SHARE_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash share")
+        b.wait_for("share: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Shared Folder' "
+                   "crashed", 20)
+        check(True, "share guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the share crash: %r"
+              % out[:120])
+        open_share()
+        check(True, "share guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 83. Traffic Monitor (isolated, delegated):
+        #     behaviour is verified by traffic-test.
+        def open_traffic():
+            open_launcher(b)
+            for _ in range(13):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Traffic Monitor", 20)
+            b.wait_for("traffic: opened", 20)
+
+        open_traffic()
+        check(True, "traffic session started")
+        b.wait_for("traffic: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("115-traffic.ppm")
+        traffic_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    traffic_n += 1
+        check(traffic_n > 200,
+              "traffic renders in the guest (%d px)" % traffic_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TRAFFIC_BACK")
+        check("TRAFFIC_BACK" in out,
+              "Esc returned to the terminal: %r" % out[:120])
+        b.send("appisol crash traffic")
+        b.wait_for("traffic: faulting now (on purpose)", 20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Traffic Monitor' "
+                   "crashed", 20)
+        check(True, "traffic guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the traffic crash: %r"
+              % out[:120])
+        open_traffic()
+        check(True, "traffic guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 84. Download Manager (isolated, delegated):
+        #     behaviour is verified by download-test.
+        def open_download():
+            open_launcher(b)
+            for _ in range(13):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Download Manager", 20)
+            b.wait_for("download: opened", 20)
+
+        open_download()
+        check(True, "download session started")
+        b.wait_for("download: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("116-download.ppm")
+        download_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    download_n += 1
+        check(download_n > 200,
+              "download renders in the guest (%d px)"
+              % download_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DOWNLOAD_BACK")
+        check("DOWNLOAD_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash download")
+        b.wait_for("download: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Download Manager' "
+                   "crashed", 20)
+        check(True, "download guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the download crash: %r"
+              % out[:120])
+        open_download()
+        check(True, "download guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 85. Connection List (isolated, delegated):
+        #     behaviour is verified by connlist-test.
+        def open_connlist():
+            open_launcher(b)
+            for _ in range(13):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Connection List", 20)
+            b.wait_for("connlist: opened", 20)
+
+        open_connlist()
+        check(True, "connlist session started")
+        b.wait_for("connlist: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("117-connlist.ppm")
+        connlist_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    connlist_n += 1
+        check(connlist_n > 200,
+              "connlist renders in the guest (%d px)"
+              % connlist_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CONNLIST_BACK")
+        check("CONNLIST_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash connlist")
+        b.wait_for("connlist: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Connection List' "
+                   "crashed", 20)
+        check(True, "connlist guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the connlist crash: %r"
+              % out[:120])
+        open_connlist()
+        check(True, "connlist guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 86. Video Editor (isolated, pure logic):
+        #     behaviour is verified by videdit-test.
+        def open_videdit():
+            open_launcher(b)
+            for _ in range(14):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Video Editor", 20)
+            b.wait_for("videdit: opened", 20)
+
+        open_videdit()
+        check(True, "videdit session started")
+        b.wait_for("videdit: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("118-videdit.ppm")
+        videdit_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    videdit_n += 1
+        check(videdit_n > 200,
+              "videdit renders in the guest (%d px)"
+              % videdit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo VIDEDIT_BACK")
+        check("VIDEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash videdit")
+        b.wait_for("videdit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Video Editor' "
+                   "crashed", 20)
+        check(True, "videdit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the videdit crash: %r"
+              % out[:120])
+        open_videdit()
+        check(True, "videdit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 87. Audio Editor (isolated, pure logic):
+        #     behaviour is verified by audedit-test.
+        def open_audedit():
+            open_launcher(b)
+            for _ in range(14):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Audio Editor", 20)
+            b.wait_for("audedit: opened", 20)
+
+        open_audedit()
+        check(True, "audedit session started")
+        b.wait_for("audedit: isolated app started", 20)
+        time.sleep(1.0)
+        w, h, raw = b.screendump("119-audedit.ppm")
+        audedit_n = 0
+        for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+            _base = _yy * w * 3
+            for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                _i = _base + _xx * 3
+                if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                    audedit_n += 1
+        check(audedit_n > 200,
+              "audedit renders in the guest (%d px)"
+              % audedit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo AUDEDIT_BACK")
+        check("AUDEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash audedit")
+        b.wait_for("audedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Audio Editor' "
+                   "crashed", 20)
+        check(True, "audedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the audedit crash: %r"
+              % out[:120])
+        open_audedit()
+        check(True, "audedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 88. Screen Recorder (isolated, delegated):
+        #     behaviour is verified by screc-test.
+        def open_screc():
+            open_launcher(b)
+            for _ in range(14):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Screen Recorder", 20)
+            b.wait_for("screc: opened", 20)
+
+        open_screc()
+        check(True, "screc session started")
+        b.wait_for("screc: isolated app started", 20)
+        # The first composite can lag under load; retry the
+        # dump (the brightness bar itself is unchanged).
+        screc_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("120-screc.ppm")
+            screc_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        screc_n += 1
+            if screc_n > 200:
+                break
+            b.key("r", 0.5)
+        check(screc_n > 200,
+              "screc renders in the guest (%d px)"
+              % screc_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SCREC_BACK")
+        check("SCREC_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash screc")
+        b.wait_for("screc: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Screen Recorder' "
+                   "crashed", 20)
+        check(True, "screc guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the screc crash: %r"
+              % out[:120])
+        open_screc()
+        check(True, "screc guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 89. Screenshot Editor (isolated): behaviour is
+        #     verified by shotedit-test.
+        def open_shotedit():
+            open_launcher(b)
+            for _ in range(14):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Screenshot Editor", 20)
+            b.wait_for("shotedit: opened", 20)
+
+        open_shotedit()
+        check(True, "shotedit session started")
+        b.wait_for("shotedit: isolated app started", 20)
+        shotedit_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("121-shotedit.ppm")
+            shotedit_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        shotedit_n += 1
+            if shotedit_n > 200:
+                break
+            b.key("r", 0.5)
+        check(shotedit_n > 200,
+              "shotedit renders in the guest (%d px)"
+              % shotedit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SHOTEDIT_BACK")
+        check("SHOTEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash shotedit")
+        b.wait_for("shotedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Screenshot Editor' "
+                   "crashed", 20)
+        check(True, "shotedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the shotedit crash: %r"
+              % out[:120])
+        open_shotedit()
+        check(True, "shotedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 90. Image Batch Convert (isolated): behaviour is
+        #     verified by imgconv-test.
+        def open_imgconv():
+            open_launcher(b)
+            for _ in range(14):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Image Batch Convert", 20)
+            b.wait_for("imgconv: opened", 20)
+
+        open_imgconv()
+        check(True, "imgconv session started")
+        b.wait_for("imgconv: isolated app started", 20)
+        imgconv_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("122-imgconv.ppm")
+            imgconv_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        imgconv_n += 1
+            if imgconv_n > 200:
+                break
+            b.key("r", 0.5)
+        check(imgconv_n > 200,
+              "imgconv renders in the guest (%d px)"
+              % imgconv_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo IMGCONV_BACK")
+        check("IMGCONV_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash imgconv")
+        b.wait_for("imgconv: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Image Batch Convert' "
+                   "crashed", 20)
+        check(True, "imgconv guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the imgconv crash: %r"
+              % out[:120])
+        open_imgconv()
+        check(True, "imgconv guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 91. Image Compressor (isolated): behaviour is
+        #     verified by imgshrink-test.
+        def open_imgshrink():
+            open_launcher(b)
+            for _ in range(14):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Image Compressor", 20)
+            b.wait_for("imgshrink: opened", 20)
+
+        open_imgshrink()
+        check(True, "imgshrink session started")
+        b.wait_for("imgshrink: isolated app started", 20)
+        imgshrink_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("123-imgshrink.ppm")
+            imgshrink_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        imgshrink_n += 1
+            if imgshrink_n > 200:
+                break
+            b.key("r", 0.5)
+        check(imgshrink_n > 200,
+              "imgshrink renders in the guest (%d px)"
+              % imgshrink_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo IMGSHRINK_BACK")
+        check("IMGSHRINK_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash imgshrink")
+        b.wait_for("imgshrink: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Image Compressor' "
+                   "crashed", 20)
+        check(True, "imgshrink guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the imgshrink crash: %r"
+              % out[:120])
+        open_imgshrink()
+        check(True, "imgshrink guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 92. Photo Adjust (isolated): behaviour is
+        #     verified by photoedit-test.
+        def open_photoedit():
+            open_launcher(b)
+            for _ in range(15):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Photo Adjust", 20)
+            b.wait_for("photoedit: opened", 20)
+
+        open_photoedit()
+        check(True, "photoedit session started")
+        b.wait_for("photoedit: isolated app started", 20)
+        photoedit_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("124-photoedit.ppm")
+            photoedit_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        photoedit_n += 1
+            if photoedit_n > 200:
+                break
+            b.key("r", 0.5)
+        check(photoedit_n > 200,
+              "photoedit renders in the guest (%d px)"
+              % photoedit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PHOTOEDIT_BACK")
+        check("PHOTOEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash photoedit")
+        b.wait_for("photoedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Photo Adjust' "
+                   "crashed", 20)
+        check(True, "photoedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the photoedit crash: %r"
+              % out[:120])
+        open_photoedit()
+        check(True, "photoedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 93. Music Tag Editor (isolated): behaviour is
+        #     verified by tagedit-test.
+        def open_tagedit():
+            open_launcher(b)
+            for _ in range(15):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Music Tag Editor", 20)
+            b.wait_for("tagedit: opened", 20)
+
+        open_tagedit()
+        check(True, "tagedit session started")
+        b.wait_for("tagedit: isolated app started", 20)
+        tagedit_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("125-tagedit.ppm")
+            tagedit_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        tagedit_n += 1
+            if tagedit_n > 200:
+                break
+            b.key("r", 0.5)
+        check(tagedit_n > 200,
+              "tagedit renders in the guest (%d px)"
+              % tagedit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TAGEDIT_BACK")
+        check("TAGEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash tagedit")
+        b.wait_for("tagedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Music Tag Editor' "
+                   "crashed", 20)
+        check(True, "tagedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the tagedit crash: %r"
+              % out[:120])
+        open_tagedit()
+        check(True, "tagedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 94. Podcast Player (isolated): behaviour is
+        #     verified by podcast-test.
+        def open_podcast():
+            open_launcher(b)
+            for _ in range(15):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Podcast Player", 20)
+            b.wait_for("podcast: opened", 20)
+
+        open_podcast()
+        check(True, "podcast session started")
+        b.wait_for("podcast: isolated app started", 20)
+        podcast_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("126-podcast.ppm")
+            podcast_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        podcast_n += 1
+            if podcast_n > 200:
+                break
+            b.key("r", 0.5)
+        check(podcast_n > 200,
+              "podcast renders in the guest (%d px)"
+              % podcast_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PODCAST_BACK")
+        check("PODCAST_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash podcast")
+        b.wait_for("podcast: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Podcast Player' "
+                   "crashed", 20)
+        check(True, "podcast guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the podcast crash: %r"
+              % out[:120])
+        open_podcast()
+        check(True, "podcast guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 95. Media Library (isolated): behaviour is
+        #     verified by medialib-test.
+        def open_medialib():
+            open_launcher(b)
+            for _ in range(15):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Media Library", 20)
+            b.wait_for("medialib: opened", 20)
+
+        open_medialib()
+        check(True, "medialib session started")
+        b.wait_for("medialib: isolated app started", 20)
+        medialib_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("127-medialib.ppm")
+            medialib_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        medialib_n += 1
+            if medialib_n > 200:
+                break
+            b.key("r", 0.5)
+        check(medialib_n > 200,
+              "medialib renders in the guest (%d px)"
+              % medialib_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo MEDIALIB_BACK")
+        check("MEDIALIB_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash medialib")
+        b.wait_for("medialib: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Media Library' "
+                   "crashed", 20)
+        check(True, "medialib guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the medialib crash: %r"
+              % out[:120])
+        open_medialib()
+        check(True, "medialib guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 96. SVG Editor (isolated): behaviour is
+        #     verified by svgedit-test.
+        def open_svgedit():
+            open_launcher(b)
+            for _ in range(15):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: SVG Editor", 20)
+            b.wait_for("svgedit: opened", 20)
+
+        open_svgedit()
+        check(True, "svgedit session started")
+        b.wait_for("svgedit: isolated app started", 20)
+        svgedit_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("128-svgedit.ppm")
+            svgedit_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        svgedit_n += 1
+            if svgedit_n > 200:
+                break
+            b.key("r", 0.5)
+        check(svgedit_n > 200,
+              "svgedit renders in the guest (%d px)"
+              % svgedit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SVGEDIT_BACK")
+        check("SVGEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash svgedit")
+        b.wait_for("svgedit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'SVG Editor' "
+                   "crashed", 20)
+        check(True, "svgedit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the svgedit crash: %r"
+              % out[:120])
+        open_svgedit()
+        check(True, "svgedit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 97. Icon / Pixel Editor (isolated): behaviour is
+        #     verified by pixeledit-test.
+        def open_pixeledit():
+            open_launcher(b)
+            for _ in range(15):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Icon / Pixel Editor", 20)
+            b.wait_for("pixeledit: opened", 20)
+
+        open_pixeledit()
+        check(True, "pixeledit session started")
+        b.wait_for("pixeledit: isolated app started", 20)
+        pixeledit_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("129-pixeledit.ppm")
+            pixeledit_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        pixeledit_n += 1
+            if pixeledit_n > 200:
+                break
+            b.key("r", 0.5)
+        check(pixeledit_n > 200,
+              "pixeledit renders in the guest (%d px)"
+              % pixeledit_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PIXELEDIT_BACK")
+        check("PIXELEDIT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash pixeledit")
+        b.wait_for("pixeledit: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Icon / Pixel Editor' "
+                   "crashed", 20)
+        check(True, "pixeledit guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the pixeledit crash: %r"
+              % out[:120])
+        open_pixeledit()
+        check(True, "pixeledit guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 98. Color Palette (isolated): behaviour is
+        #     verified by palette-test.
+        def open_palette():
+            open_launcher(b)
+            for _ in range(16):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Color Palette", 20)
+            b.wait_for("palette: opened", 20)
+
+        open_palette()
+        check(True, "palette session started")
+        b.wait_for("palette: isolated app started", 20)
+        palette_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("130-palette.ppm")
+            palette_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        palette_n += 1
+            if palette_n > 200:
+                break
+            b.key("r", 0.5)
+        check(palette_n > 200,
+              "palette renders in the guest (%d px)"
+              % palette_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PALETTE_BACK")
+        check("PALETTE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash palette")
+        b.wait_for("palette: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Color Palette' "
+                   "crashed", 20)
+        check(True, "palette guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the palette crash: %r"
+              % out[:120])
+        open_palette()
+        check(True, "palette guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 99. Watermark (isolated): behaviour is
+        #     verified by watermark-test.
+        def open_watermark():
+            open_launcher(b)
+            for _ in range(16):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Watermark", 20)
+            b.wait_for("watermark: opened", 20)
+
+        open_watermark()
+        check(True, "watermark session started")
+        b.wait_for("watermark: isolated app started", 20)
+        watermark_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("131-watermark.ppm")
+            watermark_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        watermark_n += 1
+            if watermark_n > 200:
+                break
+            b.key("r", 0.5)
+        check(watermark_n > 200,
+              "watermark renders in the guest (%d px)"
+              % watermark_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo WATERMARK_BACK")
+        check("WATERMARK_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash watermark")
+        b.wait_for("watermark: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Watermark' "
+                   "crashed", 20)
+        check(True, "watermark guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the watermark crash: %r"
+              % out[:120])
+        open_watermark()
+        check(True, "watermark guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 100. Mosaic / Blur (isolated): behaviour is
+        #     verified by mosaic-test.
+        def open_mosaic():
+            open_launcher(b)
+            for _ in range(16):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Mosaic / Blur", 20)
+            b.wait_for("mosaic: opened", 20)
+
+        open_mosaic()
+        check(True, "mosaic session started")
+        b.wait_for("mosaic: isolated app started", 20)
+        mosaic_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("132-mosaic.ppm")
+            mosaic_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        mosaic_n += 1
+            if mosaic_n > 200:
+                break
+            b.key("r", 0.5)
+        check(mosaic_n > 200,
+              "mosaic renders in the guest (%d px)"
+              % mosaic_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo MOSAIC_BACK")
+        check("MOSAIC_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash mosaic")
+        b.wait_for("mosaic: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Mosaic / Blur' "
+                   "crashed", 20)
+        check(True, "mosaic guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the mosaic crash: %r"
+              % out[:120])
+        open_mosaic()
+        check(True, "mosaic guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 101. GIF Animator (isolated): behaviour is
+        #     verified by gifanim-test.
+        def open_gifanim():
+            open_launcher(b)
+            for _ in range(16):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: GIF Animator", 20)
+            b.wait_for("gifanim: opened", 20)
+
+        open_gifanim()
+        check(True, "gifanim session started")
+        b.wait_for("gifanim: isolated app started", 20)
+        gifanim_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("133-gifanim.ppm")
+            gifanim_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        gifanim_n += 1
+            if gifanim_n > 200:
+                break
+            b.key("r", 0.5)
+        check(gifanim_n > 200,
+              "gifanim renders in the guest (%d px)"
+              % gifanim_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo GIFANIM_BACK")
+        check("GIFANIM_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash gifanim")
+        b.wait_for("gifanim: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'GIF Animator' "
+                   "crashed", 20)
+        check(True, "gifanim guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the gifanim crash: %r"
+              % out[:120])
+        open_gifanim()
+        check(True, "gifanim guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 102. QR Code (isolated): behaviour is
+        #     verified by qrcode-test.
+        def open_qrcode():
+            open_launcher(b)
+            for _ in range(16):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: QR Code", 20)
+            b.wait_for("qrcode: opened", 20)
+
+        open_qrcode()
+        check(True, "qrcode session started")
+        b.wait_for("qrcode: isolated app started", 20)
+        qrcode_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("134-qrcode.ppm")
+            qrcode_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        qrcode_n += 1
+            if qrcode_n > 200:
+                break
+            b.key("r", 0.5)
+        check(qrcode_n > 200,
+              "qrcode renders in the guest (%d px)"
+              % qrcode_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo QRCODE_BACK")
+        check("QRCODE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash qrcode")
+        b.wait_for("qrcode: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'QR Code' "
+                   "crashed", 20)
+        check(True, "qrcode guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the qrcode crash: %r"
+              % out[:120])
+        open_qrcode()
+        check(True, "qrcode guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 103. Barcode (isolated): behaviour is
+        #     verified by barcode-test.
+        def open_barcode():
+            open_launcher(b)
+            for _ in range(16):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Barcode", 20)
+            b.wait_for("barcode: opened", 20)
+
+        open_barcode()
+        check(True, "barcode session started")
+        b.wait_for("barcode: isolated app started", 20)
+        barcode_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("135-barcode.ppm")
+            barcode_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        barcode_n += 1
+            if barcode_n > 200:
+                break
+            b.key("r", 0.5)
+        check(barcode_n > 200,
+              "barcode renders in the guest (%d px)"
+              % barcode_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo BARCODE_BACK")
+        check("BARCODE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash barcode")
+        b.wait_for("barcode: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Barcode' "
+                   "crashed", 20)
+        check(True, "barcode guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the barcode crash: %r"
+              % out[:120])
+        open_barcode()
+        check(True, "barcode guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 104. 3D Modeler (isolated): behaviour is
+        #     verified by model3d-test.
+        def open_model3d():
+            open_launcher(b)
+            for _ in range(17):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: 3D Modeler", 20)
+            b.wait_for("model3d: opened", 20)
+
+        open_model3d()
+        check(True, "model3d session started")
+        b.wait_for("model3d: isolated app started", 20)
+        model3d_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("136-model3d.ppm")
+            model3d_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        model3d_n += 1
+            if model3d_n > 200:
+                break
+            b.key("r", 0.5)
+        check(model3d_n > 200,
+              "model3d renders in the guest (%d px)"
+              % model3d_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo MODEL3D_BACK")
+        check("MODEL3D_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash model3d")
+        b.wait_for("model3d: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app '3D Modeler' "
+                   "crashed", 20)
+        check(True, "model3d guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the model3d crash: %r"
+              % out[:120])
+        open_model3d()
+        check(True, "model3d guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 105. Color Picker (isolated): behaviour is
+        #     verified by colorpick-test.
+        def open_colorpick():
+            open_launcher(b)
+            for _ in range(17):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Color Picker", 20)
+            b.wait_for("colorpick: opened", 20)
+
+        open_colorpick()
+        check(True, "colorpick session started")
+        b.wait_for("colorpick: isolated app started", 20)
+        colorpick_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("137-colorpick.ppm")
+            colorpick_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        colorpick_n += 1
+            if colorpick_n > 200:
+                break
+            b.key("r", 0.5)
+        check(colorpick_n > 200,
+              "colorpick renders in the guest (%d px)"
+              % colorpick_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo COLORPICK_BACK")
+        check("COLORPICK_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash colorpick")
+        b.wait_for("colorpick: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Color Picker' "
+                   "crashed", 20)
+        check(True, "colorpick guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the colorpick crash: %r"
+              % out[:120])
+        open_colorpick()
+        check(True, "colorpick guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 106. Dictionary (isolated): behaviour is
+        #     verified by dict-test.
+        def open_dict():
+            open_launcher(b)
+            for _ in range(17):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Dictionary", 20)
+            b.wait_for("dict: opened", 20)
+
+        open_dict()
+        check(True, "dict session started")
+        b.wait_for("dict: isolated app started", 20)
+        dict_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("138-dict.ppm")
+            dict_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        dict_n += 1
+            if dict_n > 200:
+                break
+            b.key("r", 0.5)
+        check(dict_n > 200,
+              "dict renders in the guest (%d px)"
+              % dict_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo DICT_BACK")
+        check("DICT_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash dict")
+        b.wait_for("dict: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Dictionary' "
+                   "crashed", 20)
+        check(True, "dict guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the dict crash: %r"
+              % out[:120])
+        open_dict()
+        check(True, "dict guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 107. Flashcards (isolated): behaviour is
+        #     verified by flash-test.
+        def open_flashcard():
+            open_launcher(b)
+            for _ in range(17):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Flashcards", 20)
+            b.wait_for("flashcard: opened", 20)
+
+        open_flashcard()
+        check(True, "flashcard session started")
+        b.wait_for("flashcard: isolated app started", 20)
+        flashcard_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("139-flashcard.ppm")
+            flashcard_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        flashcard_n += 1
+            if flashcard_n > 200:
+                break
+            b.key("r", 0.5)
+        check(flashcard_n > 200,
+              "flashcard renders in the guest (%d px)"
+              % flashcard_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FLASHCARD_BACK")
+        check("FLASHCARD_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash flashcard")
+        b.wait_for("flashcard: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Flashcards' "
+                   "crashed", 20)
+        check(True, "flashcard guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the flashcard crash: %r"
+              % out[:120])
+        open_flashcard()
+        check(True, "flashcard guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 108. Spaced Repetition (isolated): behaviour is
+        #     verified by srs-test.
+        def open_srs():
+            open_launcher(b)
+            for _ in range(17):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Spaced Repetition", 20)
+            b.wait_for("srs: opened", 20)
+
+        open_srs()
+        check(True, "srs session started")
+        b.wait_for("srs: isolated app started", 20)
+        srs_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("140-srs.ppm")
+            srs_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        srs_n += 1
+            if srs_n > 200:
+                break
+            b.key("r", 0.5)
+        check(srs_n > 200,
+              "srs renders in the guest (%d px)"
+              % srs_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo SRS_BACK")
+        check("SRS_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash srs")
+        b.wait_for("srs: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Spaced Repetition' "
+                   "crashed", 20)
+        check(True, "srs guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the srs crash: %r"
+              % out[:120])
+        open_srs()
+        check(True, "srs guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 109. Function Graph (isolated): behaviour is
+        #     verified by funcgraph-test.
+        def open_funcgraph():
+            open_launcher(b)
+            for _ in range(17):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Function Graph", 20)
+            b.wait_for("funcgraph: opened", 20)
+
+        open_funcgraph()
+        check(True, "funcgraph session started")
+        b.wait_for("funcgraph: isolated app started", 20)
+        funcgraph_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("141-funcgraph.ppm")
+            funcgraph_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        funcgraph_n += 1
+            if funcgraph_n > 200:
+                break
+            b.key("r", 0.5)
+        check(funcgraph_n > 200,
+              "funcgraph renders in the guest (%d px)"
+              % funcgraph_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo FUNCGRAPH_BACK")
+        check("FUNCGRAPH_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash funcgraph")
+        b.wait_for("funcgraph: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Function Graph' "
+                   "crashed", 20)
+        check(True, "funcgraph guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the funcgraph crash: %r"
+              % out[:120])
+        open_funcgraph()
+        check(True, "funcgraph guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 110. Unit Converter (isolated): behaviour is
+        #     verified by unitconv-test.
+        def open_unitconv():
+            open_launcher(b)
+            for _ in range(18):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Unit Converter", 20)
+            b.wait_for("unitconv: opened", 20)
+
+        open_unitconv()
+        check(True, "unitconv session started")
+        b.wait_for("unitconv: isolated app started", 20)
+        unitconv_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("142-unitconv.ppm")
+            unitconv_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        unitconv_n += 1
+            if unitconv_n > 200:
+                break
+            b.key("r", 0.5)
+        check(unitconv_n > 200,
+              "unitconv renders in the guest (%d px)"
+              % unitconv_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo UNITCONV_BACK")
+        check("UNITCONV_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash unitconv")
+        b.wait_for("unitconv: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Unit Converter' "
+                   "crashed", 20)
+        check(True, "unitconv guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the unitconv crash: %r"
+              % out[:120])
+        open_unitconv()
+        check(True, "unitconv guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 111. Periodic Table (isolated): behaviour is
+        #     verified by ptable-test.
+        def open_ptable():
+            open_launcher(b)
+            for _ in range(18):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Periodic Table", 20)
+            b.wait_for("ptable: opened", 20)
+
+        open_ptable()
+        check(True, "ptable session started")
+        b.wait_for("ptable: isolated app started", 20)
+        ptable_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("143-ptable.ppm")
+            ptable_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        ptable_n += 1
+            if ptable_n > 200:
+                break
+            b.key("r", 0.5)
+        check(ptable_n > 200,
+              "ptable renders in the guest (%d px)"
+              % ptable_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PTABLE_BACK")
+        check("PTABLE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash ptable")
+        b.wait_for("ptable: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Periodic Table' "
+                   "crashed", 20)
+        check(True, "ptable guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the ptable crash: %r"
+              % out[:120])
+        open_ptable()
+        check(True, "ptable guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 112. World Map (isolated): behaviour is
+        #     verified by worldmap-test.
+        def open_worldmap():
+            open_launcher(b)
+            for _ in range(18):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: World Map", 20)
+            b.wait_for("worldmap: opened", 20)
+
+        open_worldmap()
+        check(True, "worldmap session started")
+        b.wait_for("worldmap: isolated app started", 20)
+        worldmap_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("144-worldmap.ppm")
+            worldmap_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        worldmap_n += 1
+            if worldmap_n > 200:
+                break
+            b.key("r", 0.5)
+        check(worldmap_n > 200,
+              "worldmap renders in the guest (%d px)"
+              % worldmap_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo WORLDMAP_BACK")
+        check("WORLDMAP_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash worldmap")
+        b.wait_for("worldmap: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'World Map' "
+                   "crashed", 20)
+        check(True, "worldmap guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the worldmap crash: %r"
+              % out[:120])
+        open_worldmap()
+        check(True, "worldmap guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 113. Typing Practice (isolated): behaviour is
+        #     verified by typing-test.
+        def open_typing():
+            open_launcher(b)
+            for _ in range(18):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Typing Practice", 20)
+            b.wait_for("typing: opened", 20)
+
+        open_typing()
+        check(True, "typing session started")
+        b.wait_for("typing: isolated app started", 20)
+        typing_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("145-typing.ppm")
+            typing_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        typing_n += 1
+            if typing_n > 200:
+                break
+            b.key("r", 0.5)
+        check(typing_n > 200,
+              "typing renders in the guest (%d px)"
+              % typing_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TYPING_BACK")
+        check("TYPING_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash typing")
+        b.wait_for("typing: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Typing Practice' "
+                   "crashed", 20)
+        check(True, "typing guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the typing crash: %r"
+              % out[:120])
+        open_typing()
+        check(True, "typing guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 114. Programming Lessons (isolated): behaviour is
+        #     verified by proglearn-test.
+        def open_proglearn():
+            open_launcher(b)
+            for _ in range(18):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Programming Lessons", 20)
+            b.wait_for("proglearn: opened", 20)
+
+        open_proglearn()
+        check(True, "proglearn session started")
+        b.wait_for("proglearn: isolated app started", 20)
+        proglearn_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("146-proglearn.ppm")
+            proglearn_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        proglearn_n += 1
+            if proglearn_n > 200:
+                break
+            b.key("r", 0.5)
+        check(proglearn_n > 200,
+              "proglearn renders in the guest (%d px)"
+              % proglearn_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo PROGLEARN_BACK")
+        check("PROGLEARN_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash proglearn")
+        b.wait_for("proglearn: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Programming Lessons' "
+                   "crashed", 20)
+        check(True, "proglearn guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the proglearn crash: %r"
+              % out[:120])
+        open_proglearn()
+        check(True, "proglearn guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 115. Reading Log (isolated): behaviour is
+        #     verified by books-test.
+        def open_books():
+            open_launcher(b)
+            for _ in range(18):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Reading Log", 20)
+            b.wait_for("books: opened", 20)
+
+        open_books()
+        check(True, "books session started")
+        b.wait_for("books: isolated app started", 20)
+        books_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("147-books.ppm")
+            books_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        books_n += 1
+            if books_n > 200:
+                break
+            b.key("r", 0.5)
+        check(books_n > 200,
+              "books renders in the guest (%d px)"
+              % books_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo BOOKS_BACK")
+        check("BOOKS_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash books")
+        b.wait_for("books: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Reading Log' "
+                   "crashed", 20)
+        check(True, "books guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the books crash: %r"
+              % out[:120])
+        open_books()
+        check(True, "books guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 116. Screen Reader (isolated): behaviour is
+        #     verified by reader-test.
+        def open_reader():
+            open_launcher(b)
+            for _ in range(19):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Screen Reader", 20)
+            b.wait_for("reader: opened", 20)
+
+        open_reader()
+        check(True, "reader session started")
+        b.wait_for("reader: isolated app started", 20)
+        reader_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("148-reader.ppm")
+            reader_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        reader_n += 1
+            if reader_n > 200:
+                break
+            b.key("r", 0.5)
+        check(reader_n > 200,
+              "reader renders in the guest (%d px)"
+              % reader_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo READER_BACK")
+        check("READER_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash reader")
+        b.wait_for("reader: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Screen Reader' "
+                   "crashed", 20)
+        check(True, "reader guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the reader crash: %r"
+              % out[:120])
+        open_reader()
+        check(True, "reader guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 117. Magnifier (isolated): behaviour is
+        #     verified by magnify-test.
+        def open_magnify():
+            open_launcher(b)
+            for _ in range(19):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Magnifier", 20)
+            b.wait_for("magnify: opened", 20)
+
+        open_magnify()
+        check(True, "magnify session started")
+        b.wait_for("magnify: isolated app started", 20)
+        magnify_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("149-magnify.ppm")
+            magnify_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        magnify_n += 1
+            if magnify_n > 200:
+                break
+            b.key("r", 0.5)
+        check(magnify_n > 200,
+              "magnify renders in the guest (%d px)"
+              % magnify_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo MAGNIFY_BACK")
+        check("MAGNIFY_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash magnify")
+        b.wait_for("magnify: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Magnifier' "
+                   "crashed", 20)
+        check(True, "magnify guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the magnify crash: %r"
+              % out[:120])
+        open_magnify()
+        check(True, "magnify guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 118. On-Screen Keyboard (isolated): behaviour is
+        #     verified by oskapp-test.
+        def open_oskapp():
+            open_launcher(b)
+            for _ in range(19):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: On-Screen Keyboard", 20)
+            b.wait_for("oskapp: opened", 20)
+
+        open_oskapp()
+        check(True, "oskapp session started")
+        b.wait_for("oskapp: isolated app started", 20)
+        oskapp_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("150-oskapp.ppm")
+            oskapp_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        oskapp_n += 1
+            if oskapp_n > 200:
+                break
+            b.key("r", 0.5)
+        check(oskapp_n > 200,
+              "oskapp renders in the guest (%d px)"
+              % oskapp_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo OSKAPP_BACK")
+        check("OSKAPP_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash oskapp")
+        b.wait_for("oskapp: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'On-Screen Keyboard' "
+                   "crashed", 20)
+        check(True, "oskapp guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the oskapp crash: %r"
+              % out[:120])
+        open_oskapp()
+        check(True, "oskapp guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 119. Transcription (isolated): behaviour is
+        #     verified by transcribe-test.
+        def open_transcribe():
+            open_launcher(b)
+            for _ in range(19):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Transcription", 20)
+            b.wait_for("transcribe: opened", 20)
+
+        open_transcribe()
+        check(True, "transcribe session started")
+        b.wait_for("transcribe: isolated app started", 20)
+        transcribe_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("151-transcribe.ppm")
+            transcribe_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        transcribe_n += 1
+            if transcribe_n > 200:
+                break
+            b.key("r", 0.5)
+        check(transcribe_n > 200,
+              "transcribe renders in the guest (%d px)"
+              % transcribe_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo TRANSCRIBE_BACK")
+        check("TRANSCRIBE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash transcribe")
+        b.wait_for("transcribe: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Transcription' "
+                   "crashed", 20)
+        check(True, "transcribe guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the transcribe crash: %r"
+              % out[:120])
+        open_transcribe()
+        check(True, "transcribe guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 120. Key Remap (isolated): behaviour is
+        #     verified by keyremap-test.
+        def open_keyremap():
+            open_launcher(b)
+            for _ in range(19):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Key Remap", 20)
+            b.wait_for("keyremap: opened", 20)
+
+        open_keyremap()
+        check(True, "keyremap session started")
+        b.wait_for("keyremap: isolated app started", 20)
+        keyremap_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("152-keyremap.ppm")
+            keyremap_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        keyremap_n += 1
+            if keyremap_n > 200:
+                break
+            b.key("down", 0.5)
+        check(keyremap_n > 200,
+              "keyremap renders in the guest (%d px)"
+              % keyremap_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo KEYREMAP_BACK")
+        check("KEYREMAP_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash keyremap")
+        b.wait_for("keyremap: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Key Remap' "
+                   "crashed", 20)
+        check(True, "keyremap guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the keyremap crash: %r"
+              % out[:120])
+        open_keyremap()
+        check(True, "keyremap guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 121. Color Vision Simulator (isolated):
+        #     behaviour is verified by cvdsim-test.
+        def open_cvdsim():
+            open_launcher(b)
+            for _ in range(19):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Color Vision Simulator", 20)
+            b.wait_for("cvdsim: opened", 20)
+
+        open_cvdsim()
+        check(True, "cvdsim session started")
+        b.wait_for("cvdsim: isolated app started", 20)
+        cvdsim_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("153-cvdsim.ppm")
+            cvdsim_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        cvdsim_n += 1
+            if cvdsim_n > 200:
+                break
+        check(cvdsim_n > 200,
+              "cvdsim renders in the guest (%d px)"
+              % cvdsim_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CVDSIM_BACK")
+        check("CVDSIM_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash cvdsim")
+        b.wait_for("cvdsim: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Color Vision Simulator' "
+                   "crashed", 20)
+        check(True, "cvdsim guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the cvdsim crash: %r"
+              % out[:120])
+        open_cvdsim()
+        check(True, "cvdsim guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 122. Pointer Assist (isolated):
+        #     behaviour is verified by pointer-test.
+        def open_pointer():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Pointer Assist", 20)
+            b.wait_for("pointer: opened", 20)
+
+        open_pointer()
+        check(True, "pointer session started")
+        b.wait_for("pointer: isolated app started", 20)
+        b.wait_for("pointer: ready speed", 20)
+        pointer_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("154-pointer.ppm")
+            pointer_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        pointer_n += 1
+            if pointer_n > 200:
+                break
+        check(pointer_n > 200,
+              "pointer renders in the guest (%d px)"
+              % pointer_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo POINTER_BACK")
+        check("POINTER_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash pointer")
+        b.wait_for("pointer: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Pointer Assist' "
+                   "crashed", 20)
+        check(True, "pointer guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the pointer crash: %r"
+              % out[:120])
+        open_pointer()
+        check(True, "pointer guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 123. Braille Converter (isolated):
+        #     behaviour is verified by braille-test.
+        def open_braille():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Braille Converter", 20)
+            b.wait_for("braille: opened", 20)
+
+        open_braille()
+        check(True, "braille session started")
+        b.wait_for("braille: isolated app started", 20)
+        b.wait_for("braille: ready cells 12", 20)
+        braille_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("155-braille.ppm")
+            braille_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        braille_n += 1
+            if braille_n > 200:
+                break
+        check(braille_n > 200,
+              "braille renders in the guest (%d px)"
+              % braille_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo BRAILLE_BACK")
+        check("BRAILLE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash braille")
+        b.wait_for("braille: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Braille Converter' "
+                   "crashed", 20)
+        check(True, "braille guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the braille crash: %r"
+              % out[:120])
+        open_braille()
+        check(True, "braille guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 124. Caption Maker (isolated): behaviour is
+        #     verified by captions-test.
+        def open_captions():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(2):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Caption Maker", 20)
+            b.wait_for("captions: opened", 20)
+
+        open_captions()
+        check(True, "captions session started")
+        b.wait_for("captions: isolated app started", 20)
+        captions_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("156-captions.ppm")
+            captions_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        captions_n += 1
+            if captions_n > 200:
+                break
+        check(captions_n > 200,
+              "captions renders in the guest (%d px)"
+              % captions_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo CAPTIONS_BACK")
+        check("CAPTIONS_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash captions")
+        b.wait_for("captions: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Caption Maker' "
+                   "crashed", 20)
+        check(True, "captions guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the captions crash: %r"
+              % out[:120])
+        open_captions()
+        check(True, "captions guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 125. Gesture Settings (isolated): behaviour is
+        #     verified by gesture-test.
+        def open_gesture():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(3):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Gesture Settings", 20)
+            b.wait_for("gesture: opened", 20)
+
+        open_gesture()
+        check(True, "gesture session started")
+        b.wait_for("gesture: isolated app started", 20)
+        gesture_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("157-gesture.ppm")
+            gesture_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        gesture_n += 1
+            if gesture_n > 200:
+                break
+        check(gesture_n > 200,
+              "gesture renders in the guest (%d px)"
+              % gesture_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo GESTURE_BACK")
+        check("GESTURE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash gesture")
+        b.wait_for("gesture: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Gesture Settings' "
+                   "crashed", 20)
+        check(True, "gesture guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the gesture crash: %r"
+              % out[:120])
+        open_gesture()
+        check(True, "gesture guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 126. Household Ledger (isolated): behaviour is
+        #     verified by kakeibo-test.
+        def open_kakeibo():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Household Ledger", 20)
+            b.wait_for("kakeibo: opened", 20)
+
+        open_kakeibo()
+        check(True, "kakeibo session started")
+        b.wait_for("kakeibo: isolated app started", 20)
+        kakeibo_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("158-kakeibo.ppm")
+            kakeibo_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        kakeibo_n += 1
+            if kakeibo_n > 200:
+                break
+        check(kakeibo_n > 200,
+              "kakeibo renders in the guest (%d px)"
+              % kakeibo_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo KAKEIBO_BACK")
+        check("KAKEIBO_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash kakeibo")
+        b.wait_for("kakeibo: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Household Ledger' "
+                   "crashed", 20)
+        check(True, "kakeibo guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the kakeibo crash: %r"
+              % out[:120])
+        open_kakeibo()
+        check(True, "kakeibo guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 127. Health Log (isolated): behaviour is
+        #     verified by health-test.
+        def open_health():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Health Log", 20)
+            b.wait_for("health: opened", 20)
+
+        open_health()
+        check(True, "health session started")
+        b.wait_for("health: isolated app started", 20)
+        health_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("159-health.ppm")
+            health_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        health_n += 1
+            if health_n > 200:
+                break
+        check(health_n > 200,
+              "health renders in the guest (%d px)"
+              % health_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo HEALTH_BACK")
+        check("HEALTH_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash health")
+        b.wait_for("health: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Health Log' "
+                   "crashed", 20)
+        check(True, "health guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the health crash: %r"
+              % out[:120])
+        open_health()
+        check(True, "health guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 128. Recipe Manager (isolated): behaviour is
+        #     verified by recipe-test.
+        def open_recipe():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(6):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Recipe Manager", 20)
+            b.wait_for("recipe: opened", 20)
+
+        open_recipe()
+        check(True, "recipe session started")
+        b.wait_for("recipe: isolated app started", 20)
+        recipe_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("160-recipe.ppm")
+            recipe_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        recipe_n += 1
+            if recipe_n > 200:
+                break
+        check(recipe_n > 200,
+              "recipe renders in the guest (%d px)"
+              % recipe_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo RECIPE_BACK")
+        check("RECIPE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash recipe")
+        b.wait_for("recipe: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Recipe Manager' "
+                   "crashed", 20)
+        check(True, "recipe guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the recipe crash: %r"
+              % out[:120])
+        open_recipe()
+        check(True, "recipe guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 129. Weather (isolated): behaviour is
+        #     verified by weather-test.
+        def open_weather():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(7):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Weather", 20)
+            b.wait_for("weather: opened", 20)
+
+        open_weather()
+        check(True, "weather session started")
+        b.wait_for("weather: isolated app started", 20)
+        weather_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("161-weather.ppm")
+            weather_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        weather_n += 1
+            if weather_n > 200:
+                break
+        check(weather_n > 200,
+              "weather renders in the guest (%d px)"
+              % weather_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo WEATHER_BACK")
+        check("WEATHER_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash weather")
+        b.wait_for("weather: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Weather' "
+                   "crashed", 20)
+        check(True, "weather guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the weather crash: %r"
+              % out[:120])
+        open_weather()
+        check(True, "weather guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 130. Offline Map (isolated): behaviour is
+        #     verified by offmap-test.
+        def open_offmap():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(8):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Offline Map", 20)
+            b.wait_for("offmap: opened", 20)
+
+        open_offmap()
+        check(True, "offmap session started")
+        b.wait_for("offmap: isolated app started", 20)
+        offmap_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("162-offmap.ppm")
+            offmap_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        offmap_n += 1
+            if offmap_n > 200:
+                break
+        check(offmap_n > 200,
+              "offmap renders in the guest (%d px)"
+              % offmap_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo OFFMAP_BACK")
+        check("OFFMAP_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash offmap")
+        b.wait_for("offmap: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Offline Map' "
+                   "crashed", 20)
+        check(True, "offmap guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the offmap crash: %r"
+              % out[:120])
+        open_offmap()
+        check(True, "offmap guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 131. World Clock (isolated): behaviour is
+        #     verified by worldclock-test.
+        def open_worldclock():
+            open_launcher(b)
+            for _ in range(20):
+                b.key("down", 0.4)
+            for _ in range(9):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: World Clock", 20)
+            b.wait_for("worldclock: opened", 20)
+
+        open_worldclock()
+        check(True, "worldclock session started")
+        b.wait_for("worldclock: isolated app started", 20)
+        worldclock_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("163-worldclock.ppm")
+            worldclock_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        worldclock_n += 1
+            if worldclock_n > 200:
+                break
+        check(worldclock_n > 200,
+              "worldclock renders in the guest (%d px)"
+              % worldclock_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo WORLDCLOCK_BACK")
+        check("WORLDCLOCK_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash worldclock")
+        b.wait_for("worldclock: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'World Clock' "
+                   "crashed", 20)
+        check(True, "worldclock guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the worldclock crash: %r"
+              % out[:120])
+        open_worldclock()
+        check(True, "worldclock guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 132. Pomodoro Timer (isolated): behaviour is
+        #     verified by pomodoro-test.
+        def open_pomodoro():
+            open_launcher(b)
+            for _ in range(21):
+                b.key("down", 0.4)
+            for _ in range(4):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Pomodoro Timer", 20)
+            b.wait_for("pomodoro: opened", 20)
+
+        open_pomodoro()
+        check(True, "pomodoro session started")
+        b.wait_for("pomodoro: isolated app started", 20)
+        pomodoro_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("1132-pomodoro.ppm")
+            pomodoro_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        pomodoro_n += 1
+            if pomodoro_n > 200:
+                break
+        check(pomodoro_n > 200,
+              "pomodoro renders in the guest (%d px)"
+              % pomodoro_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo POMODORO_BACK")
+        check("POMODORO_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash pomodoro")
+        b.wait_for("pomodoro: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Pomodoro Timer' "
+                   "crashed", 20)
+        check(True, "pomodoro guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the pomodoro crash: %r"
+              % out[:120])
+        open_pomodoro()
+        check(True, "pomodoro guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 133. Roulette (isolated): behaviour is
+        #     verified by roulette-test.
+        def open_roulette():
+            open_launcher(b)
+            for _ in range(21):
+                b.key("down", 0.4)
+            for _ in range(5):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Roulette", 20)
+            b.wait_for("roulette: opened", 20)
+
+        open_roulette()
+        check(True, "roulette session started")
+        b.wait_for("roulette: isolated app started", 20)
+        roulette_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("1133-roulette.ppm")
+            roulette_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        roulette_n += 1
+            if roulette_n > 200:
+                break
+        check(roulette_n > 200,
+              "roulette renders in the guest (%d px)"
+              % roulette_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo ROULETTE_BACK")
+        check("ROULETTE_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash roulette")
+        b.wait_for("roulette: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Roulette' "
+                   "crashed", 20)
+        check(True, "roulette guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the roulette crash: %r"
+              % out[:120])
+        open_roulette()
+        check(True, "roulette guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 134. EPUB Reader (isolated): behaviour is
+        #     verified by epub-test.
+        def open_epub():
+            open_launcher(b)
+            for _ in range(22):
+                b.key("down", 0.4)
+            for _ in range(0):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: EPUB Reader", 20)
+            b.wait_for("epub: opened", 20)
+
+        open_epub()
+        check(True, "epub session started")
+        b.wait_for("epub: isolated app started", 20)
+        epub_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("1134-epub.ppm")
+            epub_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        epub_n += 1
+            if epub_n > 200:
+                break
+        check(epub_n > 200,
+              "epub renders in the guest (%d px)"
+              % epub_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo EPUB_BACK")
+        check("EPUB_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash epub")
+        b.wait_for("epub: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'EPUB Reader' "
+                   "crashed", 20)
+        check(True, "epub guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the epub crash: %r"
+              % out[:120])
+        open_epub()
+        check(True, "epub guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+
+        # 135. Board Games (isolated): behaviour is
+        #     verified by boardgames-test.
+        def open_boardgames():
+            open_launcher(b)
+            for _ in range(22):
+                b.key("down", 0.4)
+            for _ in range(1):
+                b.key("right", 0.4)
+            b.key("ret", 1.0)
+            b.wait_for("launcher: Board Games", 20)
+            b.wait_for("boardgames: opened", 20)
+
+        open_boardgames()
+        check(True, "boardgames session started")
+        b.wait_for("boardgames: isolated app started", 20)
+        boardgames_n = 0
+        for _try in range(15):
+            time.sleep(1.0)
+            w, h, raw = b.screendump("1135-boardgames.ppm")
+            boardgames_n = 0
+            for _yy in range(cy0 + 8, min(h, cy0 + 430)):
+                _base = _yy * w * 3
+                for _xx in range(cx0 + 8, min(w, cx0 + 900)):
+                    _i = _base + _xx * 3
+                    if raw[_i] + raw[_i + 1] + raw[_i + 2] > 330:
+                        boardgames_n += 1
+            if boardgames_n > 200:
+                break
+        check(boardgames_n > 200,
+              "boardgames renders in the guest (%d px)"
+              % boardgames_n)
+        b.key("esc", 1.0)
+        out = b.cmd_output("echo BOARDGAMES_BACK")
+        check("BOARDGAMES_BACK" in out,
+              "Esc returned to the terminal: %r"
+              % out[:120])
+        b.send("appisol crash boardgames")
+        b.wait_for("boardgames: faulting now (on purpose)",
+                   20)
+        b.wait_for("guest fault", 20)
+        b.wait_for("isolated app 'Board Games' "
+                   "crashed", 20)
+        check(True, "boardgames guest crash contained")
+        out = b.cmd_output("echo SHELL_OK")
+        check("SHELL_OK" in out,
+              "shell alive after the boardgames crash: %r"
+              % out[:120])
+        open_boardgames()
+        check(True, "boardgames guest restarted on reopen")
+        b.key("esc", 1.0)
+        time.sleep(1.0)
+
+        # 136. Back to the terminal with the app
+        #     sessions suspended. Each session holds a
+        #     full-screen surface, so at 64 apps the
+        #     self-test guest only starts by evicting
+        #     the oldest suspended session under memory
+        #     pressure (guisess logs the eviction). The
+        #     crash test must still pass.
         #    (Switching modes prints no new prompt — the shell
         #    is already waiting in its line reader.)
         b.key("f1", 1.0)

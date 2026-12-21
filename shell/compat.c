@@ -692,7 +692,11 @@ static int compat_path_protected(const char *path) {
     static const char *const names[] = {
         ".account", "settings.txt", "allowlist.txt", "audit.log",
         "remote.conf", "remote.lock", "mail.conf", "bio.db",
-        "pqkem.key", "pqsign.key",
+        "pqkem.key", "pqsign.key", "security.baseline",
+        "startup.txt", "schedule.txt", "vault.dat", "totp.dat",
+        "wol.txt",
+        "secnotes.dat",
+        "fw.txt", ".usbkeys",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (strcmp(path, names[i]) == 0) {
@@ -1534,7 +1538,7 @@ static int64_t sys_gui_audio(uint64_t ptr) {
     }
     compat_gui_audio a = *(const compat_gui_audio *)(uintptr_t)ptr;
     a.name[sizeof(a.name) - 1] = '\0';
-    if (a.op > COMPAT_GUI_AUDIO_VOLUME) {
+    if (a.op > COMPAT_GUI_AUDIO_PLAY_AT) {
         return -COMPAT_EINVAL;
     }
     if (g->audio(&a) != 0) {
@@ -1611,7 +1615,7 @@ static int64_t sys_gui_video(uint64_t ptr) {
         return -COMPAT_EFAULT;
     }
     compat_gui_video a = *(const compat_gui_video *)(uintptr_t)ptr;
-    if (a.op > COMPAT_GUI_VIDEO_DRAW_FRAME) {
+    if (a.op > COMPAT_GUI_VIDEO_LOAD_CLIP) {
         return -COMPAT_EINVAL;
     }
     if (g->video(&a) != 0) {
@@ -1957,6 +1961,741 @@ static int64_t sys_gui_auditview(uint64_t ptr) {
     return 0;
 }
 
+/* ディスク管理の委譲。実測・同期の実行・権限判定は
+ * すべてフック側 (シェル) にあり、ここは検証と
+ * 受け渡しだけを行う。 */
+static int64_t sys_gui_diskmgmt(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->diskmgmt == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_diskmgmt))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_diskmgmt a =
+        *(const compat_gui_diskmgmt *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_DISKMGMT_GET_SNAP) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->diskmgmt(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_diskmgmt *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* デバイスマネージャーの委譲。列挙と状態判定は
+ * すべてフック側 (シェル) にあり、ここは検証と
+ * 受け渡しだけを行う。 */
+static int64_t sys_gui_devmgr(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->devmgr == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_devmgr))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_devmgr a =
+        *(const compat_gui_devmgr *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_DEVMGR_KEY) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->devmgr(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_devmgr *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* パフォーマンスモニターの委譲。実測値の取得は
+ * すべてフック側 (シェル) にあり、ここは検証と
+ * 受け渡しだけを行う。 */
+static int64_t sys_gui_perfmon(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->perfmon == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_perfmon))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_perfmon a =
+        *(const compat_gui_perfmon *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_PERFMON_KEY) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->perfmon(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_perfmon *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* Prism Security の委譲。スキャン・判定・管理者判定は
+ * すべてフック側 (シェル) にあり、ここは検証と
+ * 受け渡しだけを行う。 */
+static int64_t sys_gui_prismsec(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->prismsec == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_prismsec))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_prismsec a =
+        *(const compat_gui_prismsec *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_PRISMSEC_BASELINE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->prismsec(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_prismsec *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* バックアップの委譲。実行と管理者判定はすべて
+ * フック側 (シェル) にあり、ここは検証と受け渡し
+ * だけを行う。 */
+static int64_t sys_gui_backup(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->backup == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_backup))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_backup a =
+        *(const compat_gui_backup *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_BACKUP_DELETE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->backup(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_backup *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* Prism-V の委譲。VM 本体と実行はすべてフック側
+ * (シェル) にあり、ここは検証と受け渡しだけを行う。 */
+static int64_t sys_gui_prismv(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->prismv == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_prismv))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_prismv a =
+        *(const compat_gui_prismv *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_PRISMV_CONSOLE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->prismv(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_prismv *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* アーカイブマネージャー の委譲。ZIP 操作の実行はすべてフック側
+ * (シェル) にあり、ここは検証と受け渡しだけを行う。 */
+static int64_t sys_gui_archive(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->archive == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_archive))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_archive a =
+        *(const compat_gui_archive *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_ARCHIVE_GET_PREVIEW) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->archive(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_archive *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* APIクライアントの委譲。送信の実行はフック側
+ * (シェル) にあり、ここはバッファの範囲検証と
+ * 受け渡しだけを行う。リクエストとレスポンスの
+ * バッファはゲストのメモリを指す (ブラウザの
+ * GET_LINES と同じ方式)。 */
+static int64_t sys_gui_apiclient(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->apiclient == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_apiclient))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_apiclient a =
+        *(const compat_gui_apiclient *)(uintptr_t)ptr;
+    if (a.op == COMPAT_GUI_APICLIENT_REPORT_MODE) {
+        if (a.mode > 2) {
+            return -COMPAT_EINVAL;
+        }
+        if (g->apiclient(&a) != 0) {
+            return -COMPAT_EINVAL;
+        }
+        *(compat_gui_apiclient *)(uintptr_t)ptr = a;
+        return 0;
+    }
+    if (a.op != COMPAT_GUI_APICLIENT_SEND) {
+        return -COMPAT_EINVAL;
+    }
+    if (a.req_len == 0 ||
+        a.req_len > COMPAT_GUI_APICLIENT_REQ_MAX ||
+        a.resp_cap == 0 ||
+        a.resp_cap > COMPAT_GUI_APICLIENT_RESP_MAX ||
+        a.port == 0 || a.port > 65535 || a.https > 1 ||
+        a.method > 6) {
+        return -COMPAT_EINVAL;
+    }
+    a.host[sizeof(a.host) - 1] = '\0';
+    if (a.host[0] == '\0' ||
+        !compat_ptr_ok(a.req_buf, a.req_len) ||
+        !compat_ptr_ok(a.resp_buf, a.resp_cap)) {
+        return -COMPAT_EFAULT;
+    }
+    a.resp_len = 0;
+    a.result = COMPAT_GUI_APICLIENT_ERR_REFUSED;
+    a.truncated = 0;
+    a.pin_state = 0;
+    a.error[0] = '\0';
+    if (g->apiclient(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_apiclient *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* スタートアップ管理の委譲。検証と受け渡しだけを行う。 */
+static int64_t sys_gui_startup(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->startup == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_startup))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_startup a =
+        *(const compat_gui_startup *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_STARTUP_TOGGLE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->startup(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_startup *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* アンインストーラーの委譲。検証と受け渡しだけを行う。 */
+static int64_t sys_gui_uninstaller(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->uninstaller == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_uninstaller))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_uninstaller a =
+        *(const compat_gui_uninstaller *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_UNINSTALLER_REMOVE) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->uninstaller(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_uninstaller *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* ディスク使用量の委譲。検証と受け渡しだけを行う。 */
+static int64_t sys_gui_diskusage(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->diskusage == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_diskusage))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_diskusage a =
+        *(const compat_gui_diskusage *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_DISKUSAGE_GET_BIG) {
+        return -COMPAT_EINVAL;
+    }
+    if (g->diskusage(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_diskusage *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* 高速ファイル検索の委譲。検証と受け渡しだけを行う。 */
+static int64_t sys_gui_filesearch(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->filesearch == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_filesearch))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_filesearch a =
+        *(const compat_gui_filesearch *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_FILESEARCH_OPEN) {
+        return -COMPAT_EINVAL;
+    }
+    a.query[sizeof(a.query) - 1] = '\0';
+    a.ext[sizeof(a.ext) - 1] = '\0';
+    if (g->filesearch(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_filesearch *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* 重複ファイル検索の委譲。検証と受け渡しだけを行う。 */
+static int64_t sys_gui_dupfinder(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->dupfinder == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_dupfinder))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_dupfinder a =
+        *(const compat_gui_dupfinder *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_DUPFINDER_DELETE) {
+        return -COMPAT_EINVAL;
+    }
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->dupfinder(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_dupfinder *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+/* ファイル完全消去の委譲。検証と受け渡しだけを行う。 */
+static int64_t sys_gui_shredder(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->shredder == NULL) {
+        return -COMPAT_ENOSYS;
+    }
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_shredder))) {
+        return -COMPAT_EFAULT;
+    }
+    compat_gui_shredder a =
+        *(const compat_gui_shredder *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SHREDDER_SHRED) {
+        return -COMPAT_EINVAL;
+    }
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->shredder(&a) != 0) {
+        return -COMPAT_EINVAL;
+    }
+    *(compat_gui_shredder *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_sysinfo(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->sysinfo == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_sysinfo)))
+        return -COMPAT_EFAULT;
+    compat_gui_sysinfo a = *(const compat_gui_sysinfo *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SYSINFO_GET) return -COMPAT_EINVAL;
+    if (g->sysinfo(&a) != 0) return -COMPAT_EINVAL;
+    a.line[sizeof(a.line) - 1] = '\0';
+    *(compat_gui_sysinfo *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_fontmgr(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->fontmgr == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_fontmgr)))
+        return -COMPAT_EFAULT;
+    compat_gui_fontmgr a = *(const compat_gui_fontmgr *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_FONTMGR_GET) return -COMPAT_EINVAL;
+    if (g->fontmgr(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_fontmgr *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_scheduler(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->scheduler == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_scheduler)))
+        return -COMPAT_EFAULT;
+    compat_gui_scheduler a = *(const compat_gui_scheduler *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SCHEDULER_HIST) return -COMPAT_EINVAL;
+    if (g->scheduler(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_scheduler *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_cliphist(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->cliphist == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_cliphist)))
+        return -COMPAT_EFAULT;
+    compat_gui_cliphist a = *(const compat_gui_cliphist *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_CLIPHIST_EXPIRE) return -COMPAT_EINVAL;
+    if (g->cliphist(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_cliphist *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_vault(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->vault == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_vault)))
+        return -COMPAT_EFAULT;
+    compat_gui_vault a = *(const compat_gui_vault *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_VAULT_CLEAR_SEARCH) return -COMPAT_EINVAL;
+    if (g->vault(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_vault *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_pwgen(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->pwgen == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_pwgen)))
+        return -COMPAT_EFAULT;
+    compat_gui_pwgen a = *(const compat_gui_pwgen *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_PWGEN_TOGGLE) return -COMPAT_EINVAL;
+    if (g->pwgen(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_pwgen *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_filecrypt(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->filecrypt == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_filecrypt)))
+        return -COMPAT_EFAULT;
+    compat_gui_filecrypt a = *(const compat_gui_filecrypt *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_FILECRYPT_CANCEL_PW) return -COMPAT_EINVAL;
+    if (g->filecrypt(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_filecrypt *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_totpapp(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->totpapp == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_totpapp)))
+        return -COMPAT_EFAULT;
+    compat_gui_totpapp a = *(const compat_gui_totpapp *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_TOTPAPP_LOCK) return -COMPAT_EINVAL;
+    if (g->totpapp(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_totpapp *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_firewall(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->firewall == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_firewall)))
+        return -COMPAT_EFAULT;
+    compat_gui_firewall a = *(const compat_gui_firewall *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_FIREWALL_CLEAR) return -COMPAT_EINVAL;
+    if (g->firewall(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_firewall *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_seccheck(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->seccheck == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_seccheck)))
+        return -COMPAT_EFAULT;
+    compat_gui_seccheck a = *(const compat_gui_seccheck *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SECCHECK_SAVE) return -COMPAT_EINVAL;
+    if (g->seccheck(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_seccheck *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_usbkey(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->usbkey == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_usbkey)))
+        return -COMPAT_EFAULT;
+    compat_gui_usbkey a = *(const compat_gui_usbkey *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_USBKEY_SETMODE) return -COMPAT_EINVAL;
+    /* ラベルは NUL 終端を保証してから渡す。 */
+    a.label[sizeof(a.label) - 1] = '\0';
+    if (g->usbkey(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_usbkey *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_auditreport(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->auditreport == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_auditreport)))
+        return -COMPAT_EFAULT;
+    compat_gui_auditreport a =
+        *(const compat_gui_auditreport *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_AUDITREPORT_SAVE_HTML)
+        return -COMPAT_EINVAL;
+    /* 範囲文字列は NUL 終端を保証してから渡す。 */
+    a.range_text[sizeof(a.range_text) - 1] = '\0';
+    if (g->auditreport(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_auditreport *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_secnotes(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->secnotes == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_secnotes)))
+        return -COMPAT_EFAULT;
+    compat_gui_secnotes a =
+        *(const compat_gui_secnotes *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SECNOTES_CLEAR_SEARCH)
+        return -COMPAT_EINVAL;
+    if (g->secnotes(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_secnotes *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+
+static int64_t sys_gui_vnc(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->vnc == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_vnc)))
+        return -COMPAT_EFAULT;
+    compat_gui_vnc a =
+        *(const compat_gui_vnc *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_VNC_CLEAR_PW)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->vnc(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_vnc *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_ftp(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->ftp == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_ftp)))
+        return -COMPAT_EFAULT;
+    compat_gui_ftp a =
+        *(const compat_gui_ftp *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_FTP_CLEAR_PW)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->ftp(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_ftp *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_speed(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->speed == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_speed)))
+        return -COMPAT_EFAULT;
+    compat_gui_speed a =
+        *(const compat_gui_speed *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SPEED_RUN)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->speed(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_speed *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_portscan(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->portscan == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_portscan)))
+        return -COMPAT_EFAULT;
+    compat_gui_portscan a =
+        *(const compat_gui_portscan *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_PORTSCAN_COPY)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->portscan(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_portscan *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_dnslook(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->dnslook == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_dnslook)))
+        return -COMPAT_EFAULT;
+    compat_gui_dnslook a =
+        *(const compat_gui_dnslook *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_DNSLOOK_COPY)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->dnslook(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_dnslook *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_wol(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->wol == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_wol)))
+        return -COMPAT_EFAULT;
+    compat_gui_wol a =
+        *(const compat_gui_wol *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_WOL_DELETE)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->wol(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_wol *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_share(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->share == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_share)))
+        return -COMPAT_EFAULT;
+    compat_gui_share a =
+        *(const compat_gui_share *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SHARE_COPY)
+        return -COMPAT_EINVAL;
+    a.target[sizeof(a.target) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->share(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_share *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_traffic(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->traffic == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_traffic)))
+        return -COMPAT_EFAULT;
+    compat_gui_traffic a =
+        *(const compat_gui_traffic *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_TRAFFIC_CLEAR)
+        return -COMPAT_EINVAL;
+    if (g->traffic(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_traffic *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_download(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->download == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_download)))
+        return -COMPAT_EFAULT;
+    compat_gui_download a =
+        *(const compat_gui_download *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_DOWNLOAD_CLEAR_DONE)
+        return -COMPAT_EINVAL;
+    a.url[sizeof(a.url) - 1] = '\0';
+    a.name[sizeof(a.name) - 1] = '\0';
+    if (g->download(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_download *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_connlist(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->connlist == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_connlist)))
+        return -COMPAT_EFAULT;
+    compat_gui_connlist a =
+        *(const compat_gui_connlist *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_CONNLIST_DISCONNECT)
+        return -COMPAT_EINVAL;
+    if (g->connlist(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_connlist *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_screc(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->screc == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_screc)))
+        return -COMPAT_EFAULT;
+    compat_gui_screc a =
+        *(const compat_gui_screc *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SCREC_STOP)
+        return -COMPAT_EINVAL;
+    if (g->screc(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_screc *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_shotedit(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->shotedit == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_shotedit)))
+        return -COMPAT_EFAULT;
+    compat_gui_shotedit a =
+        *(const compat_gui_shotedit *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_SHOTEDIT_CAPTURE)
+        return -COMPAT_EINVAL;
+    if (g->shotedit(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_shotedit *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_a11y(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->a11y == NULL)
+        return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_a11y)))
+        return -COMPAT_EFAULT;
+    compat_gui_a11y a =
+        *(const compat_gui_a11y *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_A11Y_RESET_GESTURE)
+        return -COMPAT_EINVAL;
+    a.text[sizeof(a.text) - 1] = '\0';
+    if (g->a11y(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_a11y *)(uintptr_t)ptr = a;
+    return 0;
+}
+
+static int64_t sys_gui_certmgr(uint64_t ptr) {
+    const compat_gui_io *g = gui_io();
+    if (g == NULL || g->certmgr == NULL) return -COMPAT_ENOSYS;
+    if (!compat_ptr_ok(ptr, sizeof(compat_gui_certmgr)))
+        return -COMPAT_EFAULT;
+    compat_gui_certmgr a = *(const compat_gui_certmgr *)(uintptr_t)ptr;
+    if (a.op > COMPAT_GUI_CERTMGR_CANCEL_DELETE) return -COMPAT_EINVAL;
+    if (g->certmgr(&a) != 0) return -COMPAT_EINVAL;
+    *(compat_gui_certmgr *)(uintptr_t)ptr = a;
+    return 0;
+}
+
 int64_t compat_syscall_dispatch_c(compat_regs *r) {
     if (r == NULL) {
         return -COMPAT_EINVAL;
@@ -2081,6 +2820,88 @@ int64_t compat_syscall_dispatch_c(compat_regs *r) {
         return sys_gui_taskmgr(r->rdi);
     case COMPAT_SYS_GUI_AUDITVIEW:
         return sys_gui_auditview(r->rdi);
+    case COMPAT_SYS_GUI_DISKMGMT:
+        return sys_gui_diskmgmt(r->rdi);
+    case COMPAT_SYS_GUI_DEVMGR:
+        return sys_gui_devmgr(r->rdi);
+    case COMPAT_SYS_GUI_PERFMON:
+        return sys_gui_perfmon(r->rdi);
+    case COMPAT_SYS_GUI_PRISMSEC:
+        return sys_gui_prismsec(r->rdi);
+    case COMPAT_SYS_GUI_BACKUP:
+        return sys_gui_backup(r->rdi);
+    case COMPAT_SYS_GUI_PRISMV:
+        return sys_gui_prismv(r->rdi);
+    case COMPAT_SYS_GUI_ARCHIVE:
+        return sys_gui_archive(r->rdi);
+    case COMPAT_SYS_GUI_APICLIENT:
+        return sys_gui_apiclient(r->rdi);
+    case COMPAT_SYS_GUI_STARTUP:
+        return sys_gui_startup(r->rdi);
+    case COMPAT_SYS_GUI_UNINSTALLER:
+        return sys_gui_uninstaller(r->rdi);
+    case COMPAT_SYS_GUI_DISKUSAGE:
+        return sys_gui_diskusage(r->rdi);
+    case COMPAT_SYS_GUI_FILESEARCH:
+        return sys_gui_filesearch(r->rdi);
+    case COMPAT_SYS_GUI_DUPFINDER:
+        return sys_gui_dupfinder(r->rdi);
+    case COMPAT_SYS_GUI_SHREDDER:
+        return sys_gui_shredder(r->rdi);
+    case COMPAT_SYS_GUI_SYSINFO:
+        return sys_gui_sysinfo(r->rdi);
+    case COMPAT_SYS_GUI_FONTMGR:
+        return sys_gui_fontmgr(r->rdi);
+    case COMPAT_SYS_GUI_SCHEDULER:
+        return sys_gui_scheduler(r->rdi);
+    case COMPAT_SYS_GUI_CLIPHIST:
+        return sys_gui_cliphist(r->rdi);
+    case COMPAT_SYS_GUI_VAULT:
+        return sys_gui_vault(r->rdi);
+    case COMPAT_SYS_GUI_PWGEN:
+        return sys_gui_pwgen(r->rdi);
+    case COMPAT_SYS_GUI_FILECRYPT:
+        return sys_gui_filecrypt(r->rdi);
+    case COMPAT_SYS_GUI_TOTPAPP:
+        return sys_gui_totpapp(r->rdi);
+    case COMPAT_SYS_GUI_CERTMGR:
+        return sys_gui_certmgr(r->rdi);
+    case COMPAT_SYS_GUI_FIREWALL:
+        return sys_gui_firewall(r->rdi);
+    case COMPAT_SYS_GUI_SECCHECK:
+        return sys_gui_seccheck(r->rdi);
+    case COMPAT_SYS_GUI_USBKEY:
+        return sys_gui_usbkey(r->rdi);
+    case COMPAT_SYS_GUI_AUDITREPORT:
+        return sys_gui_auditreport(r->rdi);
+    case COMPAT_SYS_GUI_SECNOTES:
+        return sys_gui_secnotes(r->rdi);
+    case COMPAT_SYS_GUI_VNC:
+        return sys_gui_vnc(r->rdi);
+    case COMPAT_SYS_GUI_FTP:
+        return sys_gui_ftp(r->rdi);
+    case COMPAT_SYS_GUI_SPEED:
+        return sys_gui_speed(r->rdi);
+    case COMPAT_SYS_GUI_PORTSCAN:
+        return sys_gui_portscan(r->rdi);
+    case COMPAT_SYS_GUI_DNSLOOK:
+        return sys_gui_dnslook(r->rdi);
+    case COMPAT_SYS_GUI_WOL:
+        return sys_gui_wol(r->rdi);
+    case COMPAT_SYS_GUI_SHARE:
+        return sys_gui_share(r->rdi);
+    case COMPAT_SYS_GUI_TRAFFIC:
+        return sys_gui_traffic(r->rdi);
+    case COMPAT_SYS_GUI_DOWNLOAD:
+        return sys_gui_download(r->rdi);
+    case COMPAT_SYS_GUI_CONNLIST:
+        return sys_gui_connlist(r->rdi);
+    case COMPAT_SYS_GUI_SCREC:
+        return sys_gui_screc(r->rdi);
+    case COMPAT_SYS_GUI_SHOTEDIT:
+        return sys_gui_shotedit(r->rdi);
+    case COMPAT_SYS_GUI_A11Y:
+        return sys_gui_a11y(r->rdi);
     case COMPAT_SYS_WNDPROC_RET:
         return pe_wndproc_returned(r);
     case COMPAT_SYS_THREAD_RET:

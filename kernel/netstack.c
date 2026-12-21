@@ -11,6 +11,7 @@
  * stack needs to talk to.
  */
 #include "netstack.h"
+#include "fwcore.h"
 #include "tls.h"
 
 #include "e1000.h"
@@ -26,13 +27,61 @@ static int nic_virtio;
 static const uint8_t *nic_ethaddr(void) {
     return nic_virtio ? virtio_net_ethaddr() : e1000_ethaddr();
 }
+/* 通信量カウンタ (通信量モニター用)。送受信の実経路は
+ * この 2 つだけなので、ここで数えれば全プロトコル
+ * (IPv4 / IPv6 / ARP) を漏れなく観測できる。観測のみで
+ * 通信には一切介入しない。送信はドライバが成功を返した
+ * フレーム、受信はドライバから実際に受け取った
+ * フレームだけを数える。バイト数はフレーム長
+ * (FCS・パディング除く)。 */
+static traffic_stats net_traffic;
+
+static void net_traffic_count(int is_rx, const uint8_t *frame,
+                              size_t len) {
+    int cls = traffic_classify(frame, len);
+    if (is_rx) {
+        net_traffic.rx_bytes += len;
+        net_traffic.rx_pkts++;
+        net_traffic.class_rx_bytes[cls] += len;
+        net_traffic.class_rx_pkts[cls]++;
+    } else {
+        net_traffic.tx_bytes += len;
+        net_traffic.tx_pkts++;
+        net_traffic.class_tx_bytes[cls] += len;
+        net_traffic.class_tx_pkts[cls]++;
+    }
+}
+
+void net_traffic_snapshot(traffic_stats *out) {
+    if (out != NULL) {
+        *out = net_traffic;
+    }
+}
+
+/* 接続一覧の UDP 観測 (実体は時計の後)。通信量
+ * カウンタと同じ実経路で、UDP フレームの相手と
+ * ポートだけを記録する。観測のみ。 */
+static void conn_observe_frame(int is_rx,
+                               const uint8_t *frame,
+                               size_t len);
+
 static int nic_send(const uint8_t *frame, size_t len) {
-    return nic_virtio ? virtio_net_send(frame, len)
-                      : e1000_send(frame, len);
+    int rc = nic_virtio ? virtio_net_send(frame, len)
+                        : e1000_send(frame, len);
+    if (rc == 0) {
+        net_traffic_count(0, frame, len);
+        conn_observe_frame(0, frame, len);
+    }
+    return rc;
 }
 static int nic_recv(uint8_t *buf, size_t max_len) {
-    return nic_virtio ? virtio_net_recv(buf, max_len)
-                      : e1000_recv(buf, max_len);
+    int n = nic_virtio ? virtio_net_recv(buf, max_len)
+                       : e1000_recv(buf, max_len);
+    if (n > 0) {
+        net_traffic_count(1, buf, (size_t)n);
+        conn_observe_frame(1, buf, (size_t)n);
+    }
+    return n;
 }
 static int nic_link_up(void) {
     return nic_virtio ? virtio_net_link_up() : e1000_link_up();
@@ -166,6 +215,32 @@ static uint32_t net_now_sec(void) {
     return last;
 }
 
+/* ---- 接続一覧の観測台帳 ----
+ * UDP には接続が無いため、NIC 送受信の実経路で
+ * 見えた直近の送受信先を相手・ポートごとに記録する
+ * (DHCP / DNS / NTP 等すべて実フレーム)。送信は
+ * ファイアウォール判定を通過してカードへ渡った分、
+ * 受信はカードから受け取った分 (判定前) を数える。
+ * 終了済み TCP の履歴は tcp_close が記録する。 */
+#define CONN_UDP_TABLE_MAX 8
+#define CONN_HISTORY_MAX 8
+static conn_entry conn_udp_table[CONN_UDP_TABLE_MAX];
+static int conn_udp_count;
+static conn_entry conn_history[CONN_HISTORY_MAX];
+static int conn_history_count;
+
+static void conn_observe_frame(int is_rx,
+                               const uint8_t *frame,
+                               size_t len) {
+    conn_entry obs;
+    if (conn_udp_observe(frame, len, is_rx, &obs)) {
+        conn_udp_table_update(conn_udp_table,
+                              CONN_UDP_TABLE_MAX,
+                              &conn_udp_count, &obs, is_rx,
+                              net_now_sec());
+    }
+}
+
 /* ---- small helpers ---- */
 
 static void ip_to_str(const uint8_t *ip, char *buf) {
@@ -202,60 +277,192 @@ static void log_ip(const char *label, const uint8_t *ip) {
 /* ---- raw frame send/receive ---- */
 
 
-/* ---- ファイアウォール (送信/受信の IP 遮断) ----
- * ルールは「この IP 宛・この IP からは落とす」の
- * 一覧だけ (最大 16 件)。送信は send_ip_frame の
- * 一箇所、受信は各待ちループの IP 解析直後で判定する。
- * ルールの読み込みと保存はシェル側 (fw.txt)。 */
-#define NET_FW_MAX 16
-static uint8_t fw_drop[NET_FW_MAX][4];
-static int fw_count;
+/* ---- ファイアウォール ----
+ * ルール評価の本体は fwcore.c (先勝ち・既定ポリシー・
+ * 確立済み接続・システム例外)。ここでは実パケット
+ * 経路への組み込みだけを行う:
+ *   送信: send_ip_frame / send6_packet の一箇所。
+ *   受信: 各待ちループの IP 解析直後 (wait_udp /
+ *         wait_icmp / tcp_wait_segment /
+ *         net_tcp_listen / net6_handle_frame /
+ *         net6_tcp_listen)。パケットは届いたループで
+ *         一度だけ評価される。
+ * ARP は IP ではないので対象外 (常に通る)。DHCP
+ * (UDP 67/68) と近隣探索 (ICMPv6 133-136) は
+ * アドレス取得そのものなので例外として常に通す
+ * (fwcore.h の明示仕様)。ルールの読み込みと保存は
+ * シェル側 (fw.txt)。 */
+static fw_state fw_st;
+static int fw_st_ready;
 
-static int net_fw_blocked(const uint8_t *ip) {
-    for (int i = 0; i < fw_count; i++) {
-        int same = 1;
-        for (int j = 0; j < 4; j++) {
-            if (fw_drop[i][j] != ip[j]) {
-                same = 0;
-            }
-        }
-        if (same) {
-            return 1;
-        }
+static fw_state *fw_get(void) {
+    if (!fw_st_ready) {
+        fw_init(&fw_st);
+        fw_st_ready = 1;
     }
-    return 0;
+    return &fw_st;
 }
 
+/* IP ペイロードからポート/ICMP 情報を切り出す。 */
+static void fw_fill_ports(fw_packet *pkt, const uint8_t *pl,
+                          size_t pln) {
+    pkt->sport = 0;
+    pkt->dport = 0;
+    pkt->icmp_type = 0;
+    pkt->icmp_id = 0;
+    if ((pkt->proto == FW_PROTO_TCP ||
+         pkt->proto == FW_PROTO_UDP) &&
+        pln >= 4) {
+        pkt->sport = net_read16(pl);
+        pkt->dport = net_read16(pl + 2);
+    } else if ((pkt->proto == FW_PROTO_ICMP ||
+                pkt->proto == FW_PROTO_ICMP6) &&
+               pln >= 1) {
+        pkt->icmp_type = pl[0];
+        if (pln >= 6) {
+            pkt->icmp_id = net_read16(pl + 4);
+        }
+    }
+    /* システム例外: DHCP と近隣探索。 */
+    pkt->exception = 0;
+    if (pkt->proto == FW_PROTO_UDP &&
+        ((pkt->sport == 68 && pkt->dport == 67) ||
+         (pkt->sport == 67 && pkt->dport == 68))) {
+        pkt->exception = 1;
+    }
+    if (pkt->proto == FW_PROTO_ICMP6 &&
+        pkt->icmp_type >= 133 && pkt->icmp_type <= 136) {
+        pkt->exception = 1;
+    }
+}
+
+/* IPv4 パケット 1 個を評価する。許可で 1。解析
+ * できないパケットは通さない (呼び出し側でも
+ * 落ちる)。 */
+static int fw_check_v4(int dir, const uint8_t *ip_pkt,
+                       size_t ip_len) {
+    uint8_t proto;
+    const uint8_t *pl;
+    size_t pln;
+    uint8_t sip[4], dip[4];
+    if (net_ipv4_parse(ip_pkt, ip_len, &proto, &pl, &pln,
+                       sip, dip) != 0) {
+        return 0;
+    }
+    fw_packet pkt;
+    for (size_t i = 0; i < sizeof(pkt); i++) {
+        ((uint8_t *)&pkt)[i] = 0;
+    }
+    pkt.dir = (uint8_t)dir;
+    pkt.proto = proto;
+    const uint8_t *peer = dir == FW_DIR_IN ? sip : dip;
+    for (int i = 0; i < 4; i++) {
+        pkt.peer[i] = peer[i];
+    }
+    fw_fill_ports(&pkt, pl, pln);
+    return fw_evaluate(fw_get(), &pkt, net_now_sec()) ==
+           FW_ALLOW;
+}
+
+/* IPv6 パケット 1 個を評価する。相手アドレス指定の
+ * ルールは一致せず、any ルールと既定ポリシーだけが
+ * 効く (fwcore.h)。 */
+static int fw_check_v6(int dir, const uint8_t *peer,
+                       uint8_t next, const uint8_t *pl,
+                       size_t pln) {
+    fw_packet pkt;
+    for (size_t i = 0; i < sizeof(pkt); i++) {
+        ((uint8_t *)&pkt)[i] = 0;
+    }
+    pkt.dir = (uint8_t)dir;
+    pkt.proto = next;
+    pkt.peer_v6 = 1;
+    for (int i = 0; i < 16; i++) {
+        pkt.peer[i] = peer[i];
+    }
+    fw_fill_ports(&pkt, pl, pln);
+    return fw_evaluate(fw_get(), &pkt, net_now_sec()) ==
+           FW_ALLOW;
+}
+
+/* 従来 API (シェル fw add / 設定の管理ページ用)。
+ * clear はルールと既定ポリシーの両方を初期状態
+ * (全許可) へ戻す。add_drop は両方向・全プロトコル
+ * 遮断ルールを 1 件追加する (重複は成功扱い)。 */
 void net_fw_clear(void) {
-    fw_count = 0;
+    fw_init(fw_get());
 }
 
 int net_fw_add_drop(const uint8_t *ip) {
-    if (net_fw_blocked(ip)) {
-        return 0;
+    fw_rule r;
+    for (size_t i = 0; i < sizeof(r); i++) {
+        ((uint8_t *)&r)[i] = 0;
     }
-    if (fw_count >= NET_FW_MAX) {
-        return -1;
+    r.enabled = 1;
+    r.dir = FW_DIR_BOTH;
+    r.action = FW_DENY;
+    r.proto = FW_PROTO_ANY;
+    for (int i = 0; i < 4; i++) {
+        r.peer[i] = ip[i];
     }
-    for (int j = 0; j < 4; j++) {
-        fw_drop[fw_count][j] = ip[j];
-    }
-    fw_count++;
-    return 0;
+    r.prefix = 32;
+    int rc = fw_add_rule(fw_get(), &r);
+    return rc >= 0 || rc == -3 ? 0 : -1;
 }
 
 int net_fw_count(void) {
-    return fw_count;
+    return fw_get()->count;
 }
 
 int net_fw_get(int idx, uint8_t *ip_out) {
-    if (idx < 0 || idx >= fw_count) {
+    fw_state *st = fw_get();
+    if (idx < 0 || idx >= st->count) {
         return -1;
     }
     for (int j = 0; j < 4; j++) {
-        ip_out[j] = fw_drop[idx][j];
+        ip_out[j] = st->rules[idx].peer[j];
     }
     return 0;
+}
+
+/* 新 API (ファイアウォール管理アプリ / シェル拡張)。 */
+fw_state *net_fw_state(void) {
+    return fw_get();
+}
+
+int net_fw_rule_get(int idx, fw_rule *out) {
+    fw_state *st = fw_get();
+    if (idx < 0 || idx >= st->count) {
+        return -1;
+    }
+    *out = st->rules[idx];
+    return 0;
+}
+
+int net_fw_add_rule(const fw_rule *r) {
+    return fw_add_rule(fw_get(), r);
+}
+
+int net_fw_delete_rule(int idx) {
+    return fw_delete_rule(fw_get(), idx);
+}
+
+int net_fw_set_enabled(int idx, int enabled) {
+    return fw_set_enabled(fw_get(), idx, enabled);
+}
+
+void net_fw_clear_rules(void) {
+    fw_clear_rules(fw_get());
+}
+
+int net_fw_set_default(int dir, int action) {
+    return fw_set_default(fw_get(), dir, action);
+}
+
+int net_fw_default(int dir) {
+    fw_state *st = fw_get();
+    return dir == FW_DIR_IN ? st->default_in
+                            : st->default_out;
 }
 
 static int send_ip_frame(const uint8_t *dst_hw, const uint8_t *ip_pkt,
@@ -264,7 +471,7 @@ static int send_ip_frame(const uint8_t *dst_hw, const uint8_t *ip_pkt,
     if (ip_len + 14 > NET_FRAME_MAX) {
         return -1;
     }
-    if (ip_len >= 20 && net_fw_blocked(ip_pkt + 16)) {
+    if (!fw_check_v4(FW_DIR_OUT, ip_pkt, ip_len)) {
         return -1; /* ファイアウォールで遮断 */
     }
     net_eth_build(frame, dst_hw, nic_ethaddr(), 0x0800);
@@ -402,7 +609,7 @@ static int wait_udp(uint8_t *out, size_t cap, uint16_t dst_port,
         if (net_ipv4_parse(pl, pln, &proto, &ippl, &ipln, sip, dip) != 0) {
             continue;
         }
-        if (net_fw_blocked(sip)) {
+        if (!fw_check_v4(FW_DIR_IN, pl, pln)) {
             continue;
         }
         if (proto != 17) {
@@ -496,6 +703,59 @@ int net_udp_exchange(const uint8_t *dst_ip, uint16_t dst_port,
     return n;
 }
 
+/* One-way UDP send (no reply expected). dst_ip NULL means
+ * the limited broadcast address with the broadcast MAC.
+ * Firewall evaluation happens inside send_ip_frame, as for
+ * every other outbound packet. Returns 0 on success. */
+int net_udp_send(const uint8_t *dst_ip, uint16_t dst_port,
+                 uint16_t src_port, const uint8_t *payload,
+                 size_t payload_len) {
+    if (net_ensure() != 0) {
+        return -1;
+    }
+    static const uint8_t bcast_ip[4] = {255, 255, 255, 255};
+    static const uint8_t bcast_hw[6] =
+        {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    if (dst_ip == NULL) {
+        static uint16_t bcast_id = 0x7600;
+        bcast_id++;
+        return send_udp(bcast_hw, bcast_ip, src_port,
+                        dst_port, payload, payload_len,
+                        bcast_id);
+    }
+    const uint8_t *hw = net_gw_hw;
+    uint8_t direct_hw[6];
+    int same = 1;
+    for (int i = 0; i < 4; i++) {
+        if ((net_ip[i] & net_subnet[i]) !=
+            (dst_ip[i] & net_subnet[i])) {
+            same = 0;
+        }
+    }
+    {
+        int is_router = 1;
+        for (int i = 0; i < 4; i++) {
+            if (dst_ip[i] != net_router[i]) {
+                is_router = 0;
+            }
+        }
+        if (is_router) {
+            same = 0;
+        }
+    }
+    if (same) {
+        if (arp_resolve(dst_ip, direct_hw) != 0) {
+            serial_write_line("[net] udp: ARP failed");
+            return -1;
+        }
+        hw = direct_hw;
+    }
+    static uint16_t send_id = 0x7700;
+    send_id++;
+    return send_udp(hw, dst_ip, src_port, dst_port, payload,
+                    payload_len, send_id);
+}
+
 /* ---- ICMP ping ---- */
 
 static int send_icmp(const uint8_t *dst_hw, const uint8_t *dst_ip,
@@ -587,7 +847,7 @@ static int wait_icmp(const uint8_t *src_ip, uint16_t id,
                            dip) != 0) {
             continue;
         }
-        if (net_fw_blocked(sip)) {
+        if (!fw_check_v4(FW_DIR_IN, pl, pln)) {
             continue;
         }
         if (proto != 1 || ipln < 8) {
@@ -619,8 +879,23 @@ int net_ping(const uint8_t *dst_ip, uint16_t seq,
     if (net_ensure() != 0) {
         return -1;
     }
-    if (net_fw_blocked(dst_ip)) {
-        return -2;
+    {
+        /* 遮断なら理由を分けて返す (数えない事前確認。
+         * 実際の送信でもう一度評価して数える)。 */
+        fw_packet pkt;
+        for (size_t i = 0; i < sizeof(pkt); i++) {
+            ((uint8_t *)&pkt)[i] = 0;
+        }
+        pkt.dir = FW_DIR_OUT;
+        pkt.proto = FW_PROTO_ICMP;
+        for (int i = 0; i < 4; i++) {
+            pkt.peer[i] = dst_ip[i];
+        }
+        pkt.icmp_type = 8;
+        if (fw_peek(fw_get(), &pkt, net_now_sec()) ==
+            FW_DENY) {
+            return -2;
+        }
     }
     const uint8_t *hw = net_gw_hw;
     uint8_t direct_hw[6];
@@ -941,6 +1216,9 @@ static int send6_packet(const uint8_t *dst_hw, const uint8_t *src,
     if (40 + plen + 14 > NET_FRAME_MAX) {
         return -1;
     }
+    if (!fw_check_v6(FW_DIR_OUT, dst, next, payload, plen)) {
+        return -1; /* ファイアウォールで遮断 */
+    }
     net_ipv6_build(ip6_scratch, (uint16_t)plen, next, hop_limit, src,
                    dst);
     for (size_t i = 0; i < plen; i++) {
@@ -1085,6 +1363,9 @@ static void net6_handle_frame(const uint8_t *frame, int n) {
     size_t ipln;
     uint8_t sip[16], dip[16];
     if (net_ipv6_parse(pl, pln, &next, &ipl, &ipln, sip, dip) != 0) {
+        return;
+    }
+    if (!fw_check_v6(FW_DIR_IN, sip, next, ipl, ipln)) {
         return;
     }
     if (next == 17 && net6_udp_port != 0) { /* UDP */
@@ -1721,6 +2002,7 @@ static int tcp_fold_segment(net_tcp_stream *s, const prism_tcp_hdr *h,
         s->rxbuf[s->rx_len + i] = seg[i];
     }
     s->rx_len += copy;
+    s->rx_bytes += copy;
     s->peer_seq = (uint32_t)(s->peer_seq + copy);
     (void)tcp_send_segment(s, PRISM_TCP_ACK, NULL, 0, s->peer_seq);
     if ((h->flags & PRISM_TCP_FIN) != 0 && copy == (size_t)n) {
@@ -1769,6 +2051,10 @@ static int tcp_wait_segment(net_tcp_stream *s, prism_tcp_hdr *hdr,
                 net6_handle_frame(frame, n);
                 continue;
             }
+            if (!fw_check_v6(FW_DIR_IN, sip6, next6, ippl6,
+                             ipln6)) {
+                continue;
+            }
             const uint8_t *tpl6;
             size_t tpln6;
             if (net_tcp_parse(ippl6, ipln6, hdr, &tpl6, &tpln6) != 0) {
@@ -1801,7 +2087,7 @@ static int tcp_wait_segment(net_tcp_stream *s, prism_tcp_hdr *hdr,
         if (net_ipv4_parse(pl, pln, &proto, &ippl, &ipln, sip, dip) != 0) {
             continue;
         }
-        if (net_fw_blocked(sip)) {
+        if (!fw_check_v4(FW_DIR_IN, pl, pln)) {
             continue;
         }
         if (proto != 6) {
@@ -1901,6 +2187,7 @@ static int tcp_send_reliable(net_tcp_stream *s, const uint8_t *data,
         if (!ok) {
             return -1;
         }
+        s->tx_bytes += chunk;
         off += chunk;
     }
     return 0;
@@ -1927,6 +2214,8 @@ static int tcp_handshake(net_tcp_stream *s, uint16_t peer_port) {
     s->connected = 0;
     s->peer_closed = 0;
     s->rst_seen = 0;
+    s->tx_bytes = 0;
+    s->rx_bytes = 0;
     s->rx_len = 0;
     s->rx_pos = 0;
     /* ハンドシェイクの待ち時間も、他の接続のセグメントを
@@ -2030,6 +2319,8 @@ int net_tcp_listen(uint16_t port, uint32_t timeout_sec,
     s->connected = 0;
     s->peer_closed = 0;
     s->rst_seen = 0;
+    s->tx_bytes = 0;
+    s->rx_bytes = 0;
     s->rx_len = 0;
     s->rx_pos = 0;
     uint32_t start = net_now_sec();
@@ -2055,7 +2346,7 @@ int net_tcp_listen(uint16_t port, uint32_t timeout_sec,
                            dip) != 0 || proto != 6) {
             continue;
         }
-        if (net_fw_blocked(sip)) {
+        if (!fw_check_v4(FW_DIR_IN, pl, pln)) {
             continue;
         }
         prism_tcp_hdr h;
@@ -2105,6 +2396,7 @@ int net_tcp_listen(uint16_t port, uint32_t timeout_sec,
                 s->rxbuf[i] = tmp[i];
             }
             s->rx_len = copy;
+            s->rx_bytes += copy;
             s->peer_seq = h2.seq + (uint32_t)copy;
         } else {
             s->peer_seq = h2.seq;
@@ -2142,6 +2434,8 @@ int net6_tcp_listen(uint16_t port, uint32_t timeout_sec,
     s->connected = 0;
     s->peer_closed = 0;
     s->rst_seen = 0;
+    s->tx_bytes = 0;
+    s->rx_bytes = 0;
     s->rx_len = 0;
     s->rx_pos = 0;
     uint32_t start = net_now_sec();
@@ -2173,6 +2467,9 @@ int net6_tcp_listen(uint16_t port, uint32_t timeout_sec,
         }
         if (next != 6) {
             net6_handle_frame(frame, n);
+            continue;
+        }
+        if (!fw_check_v6(FW_DIR_IN, sip, next, ippl, ipln)) {
             continue;
         }
         prism_tcp_hdr h;
@@ -2229,6 +2526,7 @@ int net6_tcp_listen(uint16_t port, uint32_t timeout_sec,
                 s->rxbuf[i] = tmp[i];
             }
             s->rx_len = copy;
+            s->rx_bytes += copy;
             s->peer_seq = h2.seq + (uint32_t)copy;
         } else {
             s->peer_seq = h2.seq;
@@ -2243,14 +2541,148 @@ int net6_tcp_listen(uint16_t port, uint32_t timeout_sec,
     return -1;
 }
 
-static void tcp_close(net_tcp_stream *s) {
+/* 終了した TCP 接続を履歴へ残す (直近分のみ、
+ * 古いものから押し出す)。確立していた接続だけが
+ * 対象で、相手・ポート・送受信バイトは実測値。 */
+static void conn_record_history(const net_tcp_stream *s,
+                                int forced) {
+    conn_entry e;
+    for (size_t i = 0; i < sizeof(e); i++) {
+        ((uint8_t *)&e)[i] = 0;
+    }
+    e.proto = CONN_PROTO_TCP;
+    e.v6 = s->v6 ? 1u : 0u;
+    e.state = CONN_ST_CLOSED;
+    e.flags = CONN_FLAG_HISTORY |
+              (forced ? CONN_FLAG_FORCED : 0u);
+    if (s->v6) {
+        for (int i = 0; i < 16; i++) {
+            e.peer[i] = s->peer_ip6[i];
+        }
+    } else {
+        for (int i = 0; i < 4; i++) {
+            e.peer[i] = s->peer_ip[i];
+        }
+    }
+    e.peer_port = s->peer_port;
+    e.local_port = s->my_port;
+    e.rx_bytes = s->rx_bytes;
+    e.tx_bytes = s->tx_bytes;
+    e.last_sec = net_now_sec();
+    if (conn_history_count == CONN_HISTORY_MAX) {
+        for (int i = 1; i < CONN_HISTORY_MAX; i++) {
+            conn_history[i - 1] = conn_history[i];
+        }
+        conn_history_count = CONN_HISTORY_MAX - 1;
+    }
+    conn_history[conn_history_count++] = e;
+}
+
+static void tcp_close_forced(net_tcp_stream *s, int forced) {
     tcp_unregister(s);
     if (!s->connected) {
         return;
     }
+    conn_record_history(s, forced);
     (void)tcp_send_segment(s, PRISM_TCP_FIN | PRISM_TCP_ACK, NULL, 0,
                            s->peer_seq);
     s->connected = 0;
+}
+
+static void tcp_close(net_tcp_stream *s) {
+    tcp_close_forced(s, 0);
+}
+
+/* 現在の TCP 接続 1 本をエントリへ写す。状態は
+ * スタックが最後に確認したもの。 */
+static void conn_entry_from_stream(const net_tcp_stream *s,
+                                   conn_entry *e) {
+    for (size_t i = 0; i < sizeof(*e); i++) {
+        ((uint8_t *)e)[i] = 0;
+    }
+    e->proto = CONN_PROTO_TCP;
+    e->v6 = s->v6 ? 1u : 0u;
+    if (!s->connected) {
+        e->state = CONN_ST_SYN_SENT;
+    } else if (s->rst_seen) {
+        e->state = CONN_ST_RESET;
+    } else if (s->peer_closed) {
+        e->state = CONN_ST_CLOSE_WAIT;
+    } else {
+        e->state = CONN_ST_ESTABLISHED;
+    }
+    e->flags = s->connected ? CONN_FLAG_DISCONNECTABLE : 0u;
+    if (s->v6) {
+        for (int i = 0; i < 16; i++) {
+            e->peer[i] = s->peer_ip6[i];
+        }
+    } else {
+        for (int i = 0; i < 4; i++) {
+            e->peer[i] = s->peer_ip[i];
+        }
+    }
+    e->peer_port = s->peer_port;
+    e->local_port = s->my_port;
+    e->rx_bytes = s->rx_bytes;
+    e->tx_bytes = s->tx_bytes;
+}
+
+int net_conn_snapshot(conn_entry *out, int cap,
+                      uint32_t *now_sec_out) {
+    if (out == NULL || cap <= 0) {
+        return 0;
+    }
+    uint32_t now = net_now_sec();
+    if (now_sec_out != NULL) {
+        *now_sec_out = now;
+    }
+    int n = 0;
+    for (int i = 0; i < NET_TCP_MAX_STREAMS && n < cap;
+         i++) {
+        net_tcp_stream *s = tcp_streams[i];
+        if (s == NULL || s->peer_port == 0) {
+            continue;
+        }
+        conn_entry_from_stream(s, &out[n]);
+        out[n].last_sec = now;
+        n++;
+    }
+    for (int i = 0; i < conn_udp_count && n < cap; i++) {
+        out[n] = conn_udp_table[i];
+        out[n].age_sec = now >= out[n].last_sec
+                             ? now - out[n].last_sec
+                             : 0;
+        n++;
+    }
+    for (int i = 0; i < conn_history_count && n < cap;
+         i++) {
+        out[n] = conn_history[i];
+        out[n].age_sec = now >= out[n].last_sec
+                             ? now - out[n].last_sec
+                             : 0;
+        n++;
+    }
+    conn_sort(out, n);
+    return n;
+}
+
+int net_conn_close(const conn_entry *key) {
+    if (key == NULL || key->proto != CONN_PROTO_TCP) {
+        return -1;
+    }
+    for (int i = 0; i < NET_TCP_MAX_STREAMS; i++) {
+        net_tcp_stream *s = tcp_streams[i];
+        if (s == NULL || !s->connected) {
+            continue;
+        }
+        conn_entry cur;
+        conn_entry_from_stream(s, &cur);
+        if (conn_key_equal(&cur, key)) {
+            tcp_close_forced(s, 1);
+            return 0;
+        }
+    }
+    return -1;
 }
 
 /* Resolve a host name: a dotted decimal address is used

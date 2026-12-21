@@ -25,12 +25,55 @@
 #include "vinput.h"
 #include "net.h"
 #include "netstack.h"
+#include "apicore.h"
+#include "startcore.h"
+#include "uninstcore.h"
+#include "diskcore.h"
+#include "searchcore.h"
+#include "dupcore.h"
+#include "shredcore.h"
+#include "syscore.h"
+#include "fontcore.h"
+#include "schedcore.h"
+#include "clipcore.h"
+#include "seccore.h"
+#include "totpcore.h"
+#include "certcore.h"
+#include "seccheckcore.h"
+#include "usbkey.h"
+#include "auditreportcore.h"
+#include "secnotescore.h"
+#include "vnccore.h"
+#include "ftpcore.h"
+#include "speedcore.h"
+#include "portscancore.h"
+#include "dnslookcore.h"
+#include "wolcore.h"
+#include "sharecore.h"
+#include "trafficcore.h"
+#include "dlcore.h"
+#include "conncore.h"
+#include "videditcore.h"
+#include "imgcore.h"
+#include "remapcore.h"
+#include "ptrassistcore.h"
+#include "gestcore.h"
+#include "../shell/pq_key.h"
+#include "tls.h"
 #include "persist.h"
+#include "block.h"
+#include "pci.h"
+#include "smp.h"
+#include "uhci.h"
+#include "ehci.h"
+#include "xhci.h"
+#include "entropy_hw.h"
 #include "wifi.h"
 #include "rtc.h"
 #include "sb16.h"
 #include "search.h"
 #include "security.h"
+#include "prismv.h"
 #include "drvload.h"
 #include "serial.h"
 #include "settings.h"
@@ -54,6 +97,7 @@
 #include "../shell/mail.h"
 #include "../shell/sheet.h"
 #include "../shell/vfs.h"
+#include "../shell/zip.h"
 #include "../shell/storepkg.h"
 #include "../shell/pdf.h"
 #include "../shell/charset.h"
@@ -123,10 +167,226 @@ typedef enum {
     /* 110 本プログラム第 2 弾: タスクマネージャー。 */
     DESK_TASKMGR = 25,
     /* 110 本プログラム第 3 弾: 監査ログビューアー。 */
-    DESK_AUDITVIEW = 26
+    DESK_AUDITVIEW = 26,
+    /* 110 本プログラム第 4 弾: ディスク管理。 */
+    DESK_DISKMGMT = 27,
+    /* 110 本プログラム第 5 弾: デバイスマネージャー。 */
+    DESK_DEVMGR = 28,
+    /* 110 本プログラム第 6 弾: パフォーマンスモニター。 */
+    DESK_PERFMON = 29,
+    /* 110 本プログラム第 7 弾: Prism Security。 */
+    DESK_PRISMSEC = 30,
+    /* 110 本プログラム第 8 弾: 電卓。 */
+    DESK_CALCULATOR = 31,
+    /* 110 本プログラム第 9 弾: バックアップ。 */
+    DESK_BACKUP = 32,
+    /* 110 本プログラム第 10 弾: Prism-V。 */
+    DESK_PRISMV = 33,
+    /* 110 本プログラム第 11 弾: アーカイブマネージャー。 */
+    DESK_ARCHIVE = 34,
+    /* 110 本プログラム第 12 弾: タスク管理。 */
+    DESK_TODO = 35,
+    /* 110 本プログラム第 13 弾: タイムトラッカー。 */
+    DESK_TIMETRACKER = 36,
+    /* 110 本プログラム第 14 弾: ガントチャート。 */
+    DESK_GANTT = 37,
+    /* 110 本プログラム第 15 弾: マインドマップ。 */
+    DESK_MINDMAP = 38,
+    /* 110 本プログラム第 16 弾: ダイアグラム。 */
+    DESK_DIAGRAM = 39,
+    /* 110 本プログラム第 17 弾: 名刺管理。 */
+    DESK_BIZCARD = 40,
+    /* 110 本プログラム第 18 弾: 請求書作成。 */
+    DESK_INVOICE = 41,
+    /* 110 本プログラム第 19 弾: PDF ビューアー。 */
+    DESK_PDFVIEW = 42,
+    /* 110 本プログラム第 20 弾: PDF 編集。 */
+    DESK_PDFEDIT = 43,
+    /* 110 本プログラム第 21 弾: コードエディター。 */
+    DESK_CODEEDIT = 44,
+    /* 110 本プログラム第 22 弾: 正規表現テスター。 */
+    DESK_REGEX = 45,
+    /* 110 本プログラム第 23 弾: JSON・XMLビューアー。 */
+    DESK_JSONXML = 46,
+    /* 110 本プログラム第 24 弾: 16進エディター。 */
+    DESK_HEXEDIT = 47,
+    /* 110 本プログラム第 25 弾: 差分ビューアー。 */
+    DESK_DIFFVIEW = 48,
+    /* 110 本プログラム第 26 弾: エンコード変換。 */
+    DESK_ENCODE = 49,
+    /* 110 本プログラム第 27 弾: APIクライアント。 */
+    DESK_APICLIENT = 50,
+    /* 110 本プログラム第 28 弾: データベースブラウザー。 */
+    DESK_DBBROWSER = 51,
+    /* 110 本プログラム第 29 弾: Gitクライアント。 */
+    DESK_GITCLIENT = 52,
+    /* 110 本プログラム第 30 弾: パケット解析。 */
+    DESK_PCAPVIEW = 53,
+    /* 110 本プログラム第 31 弾: スタートアップ管理。 */
+    DESK_STARTUP = 54,
+    /* 110 本プログラム第 32 弾: アンインストーラー。 */
+    DESK_UNINSTALLER = 55,
+    /* 110 本プログラム第 33 弾: ディスク使用量。 */
+    DESK_DISKUSAGE = 56,
+    /* 110 本プログラム第 34 弾: 高速ファイル検索。 */
+    DESK_FILESEARCH = 57,
+    /* 110 本プログラム第 35 弾: 重複ファイル検索。 */
+    DESK_DUPFINDER = 58,
+    /* 110 本プログラム第 36 弾: ファイル完全消去。 */
+    DESK_SHREDDER = 59,
+    /* 110 本プログラム第 37 弾: システム情報。 */
+    DESK_SYSINFO = 60,
+    /* 110 本プログラム第 37 弾: フォント管理。 */
+    DESK_FONTMGR = 61,
+    /* 110 本プログラム第 37 弾: タスクスケジューラ。 */
+    DESK_SCHEDULER = 62,
+    /* 110 本プログラム第 37 弾: クリップボード履歴。 */
+    DESK_CLIPHIST = 63,
+    /* 110 本プログラム第 38 弾: パスワードマネージャー。 */
+    DESK_VAULT = 64,
+    /* 110 本プログラム第 38 弾: パスワード生成器。 */
+    DESK_PWGEN = 65,
+    /* 110 本プログラム第 38 弾: ファイル暗号化。 */
+    DESK_FILECRYPT = 66,
+    /* 110 本プログラム第 39 弾: 認証アプリ。 */
+    DESK_TOTPAPP = 67,
+    /* 110 本プログラム第 39 弾: 証明書マネージャー。 */
+    DESK_CERTMGR = 68,
+    /* 110 本プログラム第 39 弾: ファイアウォール管理。 */
+    DESK_FIREWALL = 69,
+    /* 110 本プログラム第 40 弾: セキュリティ診断。 */
+    DESK_SECCHECK = 70,
+    /* 110 本プログラム第 40 弾: USB認証キー管理。 */
+    DESK_USBKEY = 71,
+    /* 110 本プログラム第 40 弾: 監査レポート生成。 */
+    DESK_AUDITREPORT = 72,
+    /* 110 本プログラム第 40 弾: 秘密メモ。 */
+    DESK_SECNOTES = 73,
+    /* 110 本プログラム第 41 弾: リモートデスクトップ。 */
+    DESK_VNC = 74,
+    /* 110 本プログラム第 41 弾: FTPクライアント。 */
+    DESK_FTP = 75,
+    /* 110 本プログラム第 41 弾: ネットワーク速度測定。 */
+    DESK_SPEED = 76,
+    /* 110 本プログラム第 42 弾: ポートスキャナー。 */
+    DESK_PORTSCAN = 77,
+    /* 110 本プログラム第 42 弾: DNSルックアップ。 */
+    DESK_DNSLOOK = 78,
+    /* 110 本プログラム第 42 弾: Wake-on-LAN。 */
+    DESK_WOL = 79,
+    /* 110 本プログラム第 42 弾: 共有フォルダー。 */
+    DESK_SHARE = 80,
+    /* 110 本プログラム第 43 弾: 通信量モニター。 */
+    DESK_TRAFFIC = 81,
+    /* 110 本プログラム第 43 弾: ダウンロード
+     * マネージャー。 */
+    DESK_DOWNLOAD = 82,
+    /* 110 本プログラム第 43 弾: ネットワーク
+     * 接続一覧。 */
+    DESK_CONNLIST = 83,
+    /* 110 本プログラム第 44 弾: 動画編集。 */
+    DESK_VIDEDIT = 84,
+    /* 110 本プログラム第 44 弾: 音声編集。 */
+    DESK_AUDEDIT = 85,
+    /* 110 本プログラム第 44 弾: 画面録画。 */
+    DESK_SCREC = 86,
+    /* 110 本プログラム第 45 弾: スクリーンショット編集。 */
+    DESK_SHOTEDIT = 87,
+    /* 110 本プログラム第 45 弾: 画像一括変換。 */
+    DESK_IMGCONV = 88,
+    /* 110 本プログラム第 45 弾: 画像圧縮。 */
+    DESK_IMGSHRINK = 89,
+    /* 110 本プログラム第 45 弾: 写真調整。 */
+    DESK_PHOTOEDIT = 90,
+    /* 110 本プログラム第 46 弾: 音楽タグ編集。 */
+    DESK_TAGEDIT = 91,
+    /* 110 本プログラム第 46 弾: ポッドキャスト。 */
+    DESK_PODCAST = 92,
+    /* 110 本プログラム第 46 弾: メディアライブラリ。 */
+    DESK_MEDIALIB = 93,
+    /* 110 本プログラム第 47 弾: SVGエディター。 */
+    DESK_SVGEDIT = 94,
+    /* 110 本プログラム第 47 弾: アイコン/ピクセルエディター。 */
+    DESK_PIXELEDIT = 95,
+    /* 110 本プログラム第 47 弾: カラーパレット。 */
+    DESK_PALETTE = 96,
+    /* 110 本プログラム第 47 弾: 透かし入れ。 */
+    DESK_WATERMARK = 97,
+    /* 110 本プログラム第 48 弾: モザイク/ぼかし。 */
+    DESK_MOSAIC = 98,
+    /* 110 本プログラム第 48 弾: GIFアニメ作成。 */
+    DESK_GIFANIM = 99,
+    /* 110 本プログラム第 48 弾: QRコード。 */
+    DESK_QRCODE = 100,
+    /* 110 本プログラム第 48 弾: バーコード。 */
+    DESK_BARCODE = 101,
+    /* 110 本プログラム第 49 弾: 3Dモデリング。 */
+    DESK_MODEL3D = 102,
+    /* 110 本プログラム第 49 弾: カラーピッカー。 */
+    DESK_COLORPICK = 103,
+    /* 110 本プログラム第 49 弾: 辞書。 */
+    DESK_DICT = 104,
+    /* 110 本プログラム第 49 弾: フラッシュカード。 */
+    DESK_FLASHCARD = 105,
+    /* 110 本プログラム第 50 弾: 間隔反復学習。 */
+    DESK_SRS = 106,
+    /* 110 本プログラム第 50 弾: 関数グラフ。 */
+    DESK_FUNCGRAPH = 107,
+    /* 110 本プログラム第 50 弾: 単位変換。 */
+    DESK_UNITCONV = 108,
+    /* 110 本プログラム第 50 弾: 周期表。 */
+    DESK_PTABLE = 109,
+    /* 110 本プログラム第 51 弾: 世界地図。 */
+    DESK_WORLDMAP = 110,
+    /* 110 本プログラム第 51 弾: タイピング練習。 */
+    DESK_TYPING = 111,
+    /* 110 本プログラム第 51 弾: プログラミング学習。 */
+    DESK_PROGLEARN = 112,
+    /* 110 本プログラム第 51 弾: 読書管理。 */
+    DESK_BOOKS = 113,
+    /* 110 本プログラム第 52 弾: スクリーンリーダー。 */
+    DESK_READER = 114,
+    /* 110 本プログラム第 52 弾: 拡大鏡。 */
+    DESK_MAGNIFY = 115,
+    /* 110 本プログラム第 52 弾: 画面キーボード。 */
+    DESK_OSKAPP = 116,
+    /* 110 本プログラム第 52 弾: 音声文字起こし。 */
+    DESK_TRANSCRIBE = 117,
+    /* 110 本プログラム第 53 弾: キーリマップ。 */
+    DESK_KEYREMAP = 118,
+    /* 110 本プログラム第 53 弾: 色覚シミュレーション。 */
+    DESK_CVDSIM = 119,
+    /* 110 本プログラム第 53 弾: ポインター支援。 */
+    DESK_POINTER = 120,
+    /* 110 本プログラム第 53 弾: 点字変換。 */
+    DESK_BRAILLE = 121,
+    /* 110 本プログラム第 54 弾: 字幕生成。 */
+    DESK_CAPTIONS = 122,
+    /* 110 本プログラム第 54 弾: ジェスチャー設定。 */
+    DESK_GESTURE = 123,
+    /* 110 本プログラム第 54 弾: 家計簿。 */
+    DESK_KAKEIBO = 124,
+    /* 110 本プログラム第 54 弾: 健康記録。 */
+    DESK_HEALTH = 125,
+    /* 110 本プログラム第 55 弾: レシピ管理。 */
+    DESK_RECIPE = 126,
+    /* 110 本プログラム第 55 弾: 天気。 */
+    DESK_WEATHER = 127,
+    /* 110 本プログラム第 55 弾: オフライン地図。 */
+    DESK_OFFMAP = 128,
+    /* 110 本プログラム第 55 弾: 世界時計。 */
+    DESK_WORLDCLOCK = 129,
+    /* 110 本プログラム第 56 弾: ポモドーロタイマー。 */
+    DESK_POMODORO = 130,
+    /* 110 本プログラム第 56 弾: 抽選ルーレット。 */
+    DESK_ROULETTE = 131,
+    /* 110 本プログラム第 56 弾: EPUBリーダー。 */
+    DESK_EPUB = 132,
+    /* 110 本プログラム第 56 弾: ボードゲーム。 */
+    DESK_BOARDGAMES = 133
 } desktop_mode;
 
-#define DESK_APP_COUNT 27
+#define DESK_APP_COUNT 134
 
 /* Which apps the Dock shows. A minimal install (settings
  * install_profile=minimal) shows only the terminal, the file
@@ -140,6 +400,16 @@ static const desktop_mode desk_standard_apps[DESK_APP_COUNT] = {
     DESK_CONTACTS, DESK_EDITOR, DESK_PAINT, DESK_STORE,
     DESK_NOTIF, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
     DESK_POLICY, DESK_TASKMGR, DESK_AUDITVIEW,
+    DESK_DISKMGMT, DESK_DEVMGR, DESK_PERFMON, DESK_PRISMSEC,
+    DESK_CALCULATOR, DESK_BACKUP, DESK_PRISMV, DESK_ARCHIVE,
+    DESK_TODO, DESK_TIMETRACKER, DESK_GANTT,
+    DESK_MINDMAP, DESK_DIAGRAM, DESK_BIZCARD,
+    DESK_INVOICE, DESK_PDFVIEW, DESK_PDFEDIT,
+    DESK_CODEEDIT, DESK_REGEX, DESK_JSONXML,
+    DESK_HEXEDIT, DESK_DIFFVIEW, DESK_ENCODE,
+    DESK_APICLIENT, DESK_DBBROWSER, DESK_GITCLIENT,
+    DESK_PCAPVIEW, DESK_STARTUP, DESK_UNINSTALLER, DESK_DISKUSAGE,
+    DESK_FILESEARCH, DESK_DUPFINDER, DESK_SHREDDER, DESK_SYSINFO, DESK_FONTMGR, DESK_SCHEDULER, DESK_CLIPHIST, DESK_VAULT, DESK_PWGEN, DESK_FILECRYPT, DESK_TOTPAPP, DESK_CERTMGR, DESK_FIREWALL, DESK_SECCHECK, DESK_USBKEY, DESK_AUDITREPORT, DESK_SECNOTES, DESK_VNC, DESK_FTP, DESK_SPEED, DESK_PORTSCAN, DESK_DNSLOOK, DESK_WOL, DESK_SHARE, DESK_TRAFFIC, DESK_DOWNLOAD, DESK_CONNLIST, DESK_VIDEDIT, DESK_AUDEDIT, DESK_SCREC, DESK_SHOTEDIT, DESK_IMGCONV, DESK_IMGSHRINK, DESK_PHOTOEDIT, DESK_TAGEDIT, DESK_PODCAST, DESK_MEDIALIB, DESK_SVGEDIT, DESK_PIXELEDIT, DESK_PALETTE, DESK_WATERMARK, DESK_MOSAIC, DESK_GIFANIM, DESK_QRCODE, DESK_BARCODE, DESK_MODEL3D, DESK_COLORPICK, DESK_DICT, DESK_FLASHCARD, DESK_SRS, DESK_FUNCGRAPH, DESK_UNITCONV, DESK_PTABLE, DESK_WORLDMAP, DESK_TYPING, DESK_PROGLEARN, DESK_BOOKS, DESK_READER, DESK_MAGNIFY, DESK_OSKAPP, DESK_TRANSCRIBE, DESK_KEYREMAP, DESK_CVDSIM, DESK_POINTER, DESK_BRAILLE, DESK_CAPTIONS, DESK_GESTURE, DESK_KAKEIBO, DESK_HEALTH, DESK_RECIPE, DESK_WEATHER, DESK_OFFMAP, DESK_WORLDCLOCK, DESK_POMODORO, DESK_ROULETTE, DESK_EPUB, DESK_BOARDGAMES,
 };
 static const desktop_mode desk_minimal_apps[4] = {
     DESK_TERMINAL, DESK_FILES, DESK_SETTINGS, DESK_BROWSER,
@@ -486,6 +756,11 @@ static int music_checked;
 static int music_play_state;
 static char music_track[64];
 static uint32_t music_rate;
+static uint32_t music_offset; /* 位置指定再生の開始位置 */
+static uint32_t music_total_full;
+static uint32_t music_chunk; /* DMA 1回分のサンプル数 */
+static uint32_t music_base_pos; /* 時間計測の基準位置 */
+static uint64_t music_start_ms;
 static int music_btn_x[3];
 static int music_vol_x[2]; /* 音量 -/+ ボタン (B8) */
 static int music_vol_w[2];
@@ -694,6 +969,7 @@ static int video_calibrated;
 static uint16_t video_pixels[PV1_MAX_PIXELS];
 static uint8_t video_scratch[PV1_MAX_PIXELS * 2];
 static int video_is_pv1;
+static char video_clip[16] = "vid"; /* 現在のクリップ接頭辞 */
 static int video_decoded_frame; /* frame in video_pixels (-1 = none) */
 static uint16_t video_pv1_w;
 static uint16_t video_pv1_h;
@@ -1016,15 +1292,40 @@ static uint64_t dock_y(void) {
 static int dock_strip_h(void) {
     return desk_settings.dock_size ? DOCK_H + 12 : DOCK_H;
 }
+/* Dock のボタン間隔。57 アプリでは間隔 4px のまま
+ * ボタン幅を下限 24px まで縮めても合計が画面幅を
+ * 超えて両端がはみ出すため、収まらないときは間隔を
+ * 2px へ狭める (描画・当たり判定・配置で共用)。 */
+static int dock_gap(void) {
+    int count = desk_visible_count();
+    if (desk_settings.dock_pos != 1 && count > 98) {
+        /* 99 アプリ以上は間隔 0px。間隔 1px・幅 12px
+         * では 99*12+98=1286px で画面幅を超える。 */
+        return 0;
+    }
+    if (desk_settings.dock_pos != 1 && count > 63) {
+        return 1; /* 64 アプリ以上は間隔 1px で収める */
+    }
+    if (desk_settings.dock_pos != 1 && count > 0 &&
+        count * 24 + (count - 1) * 4 > (int)fb_width() - 16) {
+        return 2;
+    }
+    return 4;
+}
 static int dock_btn_w(void) {
     int want = desk_settings.dock_size ? 92 : 76;
     /* アプリが増えて画面幅に収まらないときは、ボタン幅を
      * 縮めて全アプリが画面内に収まるようにする。 */
     int count = desk_visible_count();
     if (count > 0 && desk_settings.dock_pos != 1) {
-        int fit = ((int)fb_width() - 16 - (count - 1) * 4) / count;
+        int fit = ((int)fb_width() - 16 -
+                   (count - 1) * dock_gap()) /
+                  count;
         if (fit < want) {
-            want = fit < 40 ? 40 : fit;
+            /* 下限は 8px。99 アプリ以上は間隔 0px で
+             * fit=12 になり、128 アプリでも fit=9 で
+             * 画面内に収まる。 */
+            want = fit < 8 ? 8 : fit;
         }
     }
     return want;
@@ -1053,7 +1354,7 @@ static int dock_visible_now(void) {
  * (cross, start). Returns the visible app count. */
 static int dock_layout(int64_t *start, int64_t *cross) {
     int count = desk_visible_count();
-    int gap = 4;
+    int gap = dock_gap();
     if (desk_settings.dock_pos == 1) {
         *cross = desk_settings.taskbar_side == 1 ? TASKBAR_W + 6 : 6;
         *start = (int64_t)(desk_settings.taskbar_top ? TASKBAR_H : 0) + 8;
@@ -1560,6 +1861,333 @@ static const char *mode_name(desktop_mode m) {
     }
     if (m == DESK_AUDITVIEW) {
         return L("Audit Log Viewer", "監査ログビューアー");
+    }
+    if (m == DESK_DISKMGMT) {
+        return L("Disk Management", "ディスク管理");
+    }
+    if (m == DESK_DEVMGR) {
+        return L("Device Manager", "デバイスマネージャー");
+    }
+    if (m == DESK_PERFMON) {
+        return L("Performance Monitor",
+                 "パフォーマンスモニター");
+    }
+    if (m == DESK_PRISMSEC) {
+        return L("Prism Security", "Prism Security");
+    }
+    if (m == DESK_CALCULATOR) {
+        return L("Calculator", "電卓");
+    }
+    if (m == DESK_BACKUP) {
+        return L("Backup", "バックアップ");
+    }
+    if (m == DESK_PRISMV) {
+        return L("Prism-V", "Prism-V");
+    }
+    if (m == DESK_ARCHIVE) {
+        return L("Archive Manager", "アーカイブマネージャー");
+    }
+    if (m == DESK_TODO) {
+        return L("ToDo", "タスク管理");
+    }
+    if (m == DESK_TIMETRACKER) {
+        return L("Time Tracker", "タイムトラッカー");
+    }
+    if (m == DESK_GANTT) {
+        return L("Gantt Chart", "ガントチャート");
+    }
+    if (m == DESK_MINDMAP) {
+        return L("Mind Map", "マインドマップ");
+    }
+    if (m == DESK_DIAGRAM) {
+        return L("Diagram", "ダイアグラム");
+    }
+    if (m == DESK_BIZCARD) {
+        return L("Business Cards", "名刺管理");
+    }
+    if (m == DESK_INVOICE) {
+        return L("Invoicing", "請求書作成");
+    }
+    if (m == DESK_PDFVIEW) {
+        return L("PDF Viewer", "PDFビューアー");
+    }
+    if (m == DESK_PDFEDIT) {
+        return L("PDF Editor", "PDF編集");
+    }
+    if (m == DESK_CODEEDIT) {
+        return L("Code Editor", "コードエディター");
+    }
+    if (m == DESK_REGEX) {
+        return L("Regex Tester", "正規表現テスター");
+    }
+    if (m == DESK_JSONXML) {
+        return L("JSON/XML Viewer", "JSON・XMLビューアー");
+    }
+    if (m == DESK_HEXEDIT) {
+        return L("Hex Editor", "16進エディター");
+    }
+    if (m == DESK_DIFFVIEW) {
+        return L("Diff Viewer", "差分ビューアー");
+    }
+    if (m == DESK_ENCODE) {
+        return L("Encoding Converter", "エンコード変換");
+    }
+    if (m == DESK_APICLIENT) {
+        return L("API Client", "APIクライアント");
+    }
+    if (m == DESK_DBBROWSER) {
+        return L("Database Browser",
+                 "データベースブラウザー");
+    }
+    if (m == DESK_GITCLIENT) {
+        return L("Git Client", "Gitクライアント");
+    }
+    if (m == DESK_PCAPVIEW) {
+        return L("Packet Analyzer",
+                 "パケット解析ビューアー");
+    }
+        if (m == DESK_STARTUP) {
+        return L("Startup Manager", "スタートアップ管理");
+    }
+        if (m == DESK_UNINSTALLER) {
+        return L("Uninstaller", "アンインストーラー");
+    }
+        if (m == DESK_DISKUSAGE) {
+        return L("Disk Usage", "ディスク使用量");
+    }
+        if (m == DESK_FILESEARCH) {
+        return L("File Search", "高速ファイル検索");
+    }
+        if (m == DESK_DUPFINDER) {
+        return L("Duplicate Finder", "重複ファイル検索");
+    }
+        if (m == DESK_SHREDDER) {
+        return L("File Shredder", "ファイル完全消去");
+    }
+        if (m == DESK_SYSINFO) {
+        return L("System Information", "システム情報");
+    }
+        if (m == DESK_FONTMGR) {
+        return L("Font Manager", "フォント管理");
+    }
+        if (m == DESK_SCHEDULER) {
+        return L("Task Scheduler", "タスクスケジューラ");
+    }
+        if (m == DESK_CLIPHIST) {
+        return L("Clipboard History", "クリップボード履歴");
+    }
+        if (m == DESK_VAULT) {
+        return L("Password Manager", "パスワードマネージャー");
+    }
+        if (m == DESK_PWGEN) {
+        return L("Password Generator", "パスワード生成器");
+    }
+        if (m == DESK_FILECRYPT) {
+        return L("File Encryption", "ファイル暗号化");
+    }
+        if (m == DESK_TOTPAPP) {
+        return L("Authenticator", "認証アプリ");
+    }
+        if (m == DESK_CERTMGR) {
+        return L("Certificate Manager", "証明書マネージャー");
+    }
+        if (m == DESK_FIREWALL) {
+        return L("Firewall Manager", "ファイアウォール管理");
+    }
+        if (m == DESK_SECCHECK) {
+        return L("Security Check", "セキュリティ診断");
+    }
+        if (m == DESK_USBKEY) {
+        return L("USB Key Manager", "USB認証キー管理");
+    }
+        if (m == DESK_AUDITREPORT) {
+        return L("Audit Report", "監査レポート生成");
+    }
+        if (m == DESK_SECNOTES) {
+        return L("Secret Notes", "秘密メモ");
+    }
+        if (m == DESK_VNC) {
+        return L("Remote Desktop", "リモートデスクトップ");
+    }
+        if (m == DESK_FTP) {
+        return L("FTP Client", "FTPクライアント");
+    }
+        if (m == DESK_SPEED) {
+        return L("Network Speed Test", "ネットワーク速度測定");
+    }
+        if (m == DESK_PORTSCAN) {
+        return L("Port Scanner", "ポートスキャナー");
+    }
+        if (m == DESK_DNSLOOK) {
+        return L("DNS Lookup", "DNSルックアップ");
+    }
+        if (m == DESK_WOL) {
+        return L("Wake-on-LAN", "Wake-on-LAN");
+    }
+        if (m == DESK_SHARE) {
+        return L("Shared Folder", "共有フォルダー");
+    }
+        if (m == DESK_TRAFFIC) {
+        return L("Traffic Monitor", "通信量モニター");
+    }
+        if (m == DESK_DOWNLOAD) {
+        return L("Download Manager",
+                 "ダウンロードマネージャー");
+    }
+        if (m == DESK_CONNLIST) {
+        return L("Connection List",
+                 "ネットワーク接続一覧");
+    }
+        if (m == DESK_VIDEDIT) {
+        return L("Video Editor", "動画編集");
+    }
+    if (m == DESK_AUDEDIT) {
+        return L("Audio Editor", "音声編集");
+    }
+    if (m == DESK_SCREC) {
+        return L("Screen Recorder", "画面録画");
+    }
+    if (m == DESK_SHOTEDIT) {
+        return L("Screenshot Editor", "スクリーンショット編集");
+    }
+    if (m == DESK_IMGCONV) {
+        return L("Image Batch Convert", "画像一括変換");
+    }
+    if (m == DESK_IMGSHRINK) {
+        return L("Image Compressor", "画像圧縮");
+    }
+    if (m == DESK_PHOTOEDIT) {
+        return L("Photo Adjust", "写真調整");
+    }
+    if (m == DESK_TAGEDIT) {
+        return L("Music Tag Editor", "音楽タグ編集");
+    }
+    if (m == DESK_PODCAST) {
+        return L("Podcast Player", "ポッドキャスト");
+    }
+    if (m == DESK_MEDIALIB) {
+        return L("Media Library", "メディアライブラリ");
+    }
+    if (m == DESK_SVGEDIT) {
+        return L("SVG Editor", "SVGエディター");
+    }
+    if (m == DESK_PIXELEDIT) {
+        return L("Icon / Pixel Editor", "アイコン/ピクセルエディター");
+    }
+    if (m == DESK_PALETTE) {
+        return L("Color Palette", "カラーパレット");
+    }
+    if (m == DESK_WATERMARK) {
+        return L("Watermark", "透かし入れ");
+    }
+    if (m == DESK_MOSAIC) {
+        return L("Mosaic / Blur", "モザイク/ぼかし");
+    }
+    if (m == DESK_GIFANIM) {
+        return L("GIF Animator", "GIFアニメ作成");
+    }
+    if (m == DESK_QRCODE) {
+        return L("QR Code", "QRコード");
+    }
+    if (m == DESK_BARCODE) {
+        return L("Barcode", "バーコード");
+    }
+    if (m == DESK_MODEL3D) {
+        return L("3D Modeler", "3Dモデリング");
+    }
+    if (m == DESK_COLORPICK) {
+        return L("Color Picker", "カラーピッカー");
+    }
+    if (m == DESK_DICT) {
+        return L("Dictionary", "辞書");
+    }
+    if (m == DESK_FLASHCARD) {
+        return L("Flashcards", "フラッシュカード");
+    }
+    if (m == DESK_SRS) {
+        return L("Spaced Repetition", "間隔反復学習");
+    }
+    if (m == DESK_FUNCGRAPH) {
+        return L("Function Graph", "関数グラフ");
+    }
+    if (m == DESK_UNITCONV) {
+        return L("Unit Converter", "単位変換");
+    }
+    if (m == DESK_PTABLE) {
+        return L("Periodic Table", "周期表");
+    }
+    if (m == DESK_WORLDMAP) {
+        return L("World Map", "世界地図");
+    }
+    if (m == DESK_TYPING) {
+        return L("Typing Practice", "タイピング練習");
+    }
+    if (m == DESK_PROGLEARN) {
+        return L("Programming Lessons", "プログラミング学習");
+    }
+    if (m == DESK_BOOKS) {
+        return L("Reading Log", "読書管理");
+    }
+    if (m == DESK_READER) {
+        return L("Screen Reader", "スクリーンリーダー");
+    }
+    if (m == DESK_MAGNIFY) {
+        return L("Magnifier", "拡大鏡");
+    }
+    if (m == DESK_OSKAPP) {
+        return L("On-Screen Keyboard", "画面キーボード");
+    }
+    if (m == DESK_TRANSCRIBE) {
+        return L("Transcription", "音声文字起こし");
+    }
+    if (m == DESK_KEYREMAP) {
+        return L("Key Remap", "キーリマップ");
+    }
+    if (m == DESK_CVDSIM) {
+        return L("Color Vision Simulator",
+                 "色覚シミュレーション");
+    }
+    if (m == DESK_POINTER) {
+        return L("Pointer Assist", "ポインター支援");
+    }
+    if (m == DESK_BRAILLE) {
+        return L("Braille Converter", "点字変換");
+    }
+    if (m == DESK_CAPTIONS) {
+        return L("Caption Maker", "字幕生成");
+    }
+    if (m == DESK_GESTURE) {
+        return L("Gesture Settings", "ジェスチャー設定");
+    }
+    if (m == DESK_KAKEIBO) {
+        return L("Household Ledger", "家計簿");
+    }
+    if (m == DESK_HEALTH) {
+        return L("Health Log", "健康記録");
+    }
+    if (m == DESK_RECIPE) {
+        return L("Recipe Manager", "レシピ管理");
+    }
+    if (m == DESK_WEATHER) {
+        return L("Weather", "天気");
+    }
+    if (m == DESK_OFFMAP) {
+        return L("Offline Map", "オフライン地図");
+    }
+    if (m == DESK_WORLDCLOCK) {
+        return L("World Clock", "世界時計");
+    }
+    if (m == DESK_POMODORO) {
+        return L("Pomodoro Timer", "ポモドーロタイマー");
+    }
+    if (m == DESK_ROULETTE) {
+        return L("Roulette", "抽選ルーレット");
+    }
+    if (m == DESK_EPUB) {
+        return L("EPUB Reader", "EPUBリーダー");
+    }
+    if (m == DESK_BOARDGAMES) {
+        return L("Board Games", "ボードゲーム");
     }
     return L("Terminal", "ターミナル");
 }
@@ -3040,6 +3668,265 @@ static int sess_deliver(desktop_mode m,
 static void draw_policy_unavailable(void);
 static void draw_taskmgr_unavailable(void);
 static void draw_auditview_unavailable(void);
+static void draw_diskmgmt_unavailable(void);
+static void draw_devmgr_unavailable(void);
+static void draw_perfmon_unavailable(void);
+static void draw_prismsec_unavailable(void);
+static void draw_calculator_unavailable(void);
+static void draw_backup_unavailable(void);
+static void draw_prismv_unavailable(void);
+static void draw_archive_unavailable(void);
+static void draw_todo_unavailable(void);
+static void draw_timetracker_unavailable(void);
+static void draw_gantt_unavailable(void);
+static void draw_mindmap_unavailable(void);
+static void draw_diagram_unavailable(void);
+static void draw_bizcard_unavailable(void);
+static void draw_invoice_unavailable(void);
+static void draw_pdfview_unavailable(void);
+static void draw_pdfedit_unavailable(void);
+static void draw_codeedit_unavailable(void);
+static void draw_regex_unavailable(void);
+static void draw_jsonxml_unavailable(void);
+static void draw_hexedit_unavailable(void);
+static void draw_diffview_unavailable(void);
+static void draw_encode_unavailable(void);
+static void draw_apiclient_unavailable(void);
+static void draw_dbbrowser_unavailable(void);
+static void draw_gitclient_unavailable(void);
+static void draw_pcapview_unavailable(void);
+static void draw_startup_unavailable(void);
+static void draw_uninstaller_unavailable(void);
+static void draw_diskusage_unavailable(void);
+static void draw_filesearch_unavailable(void);
+static void draw_dupfinder_unavailable(void);
+static void draw_shredder_unavailable(void);
+static void draw_sysinfo_unavailable(void);
+static void draw_fontmgr_unavailable(void);
+static void draw_scheduler_unavailable(void);
+static void draw_cliphist_unavailable(void);
+static void draw_vault_unavailable(void);
+static void draw_pwgen_unavailable(void);
+static void draw_filecrypt_unavailable(void);
+static int filecrypt_secret_key(int c);
+static void draw_totpapp_unavailable(void);
+static void draw_certmgr_unavailable(void);
+static void draw_firewall_unavailable(void);
+static void draw_seccheck_unavailable(void);
+static void draw_usbkey_unavailable(void);
+static void draw_auditreport_unavailable(void);
+static void draw_secnotes_unavailable(void);
+static void draw_vnc_unavailable(void);
+static void draw_ftp_unavailable(void);
+static void draw_speed_unavailable(void);
+static void draw_portscan_unavailable(void);
+static void draw_dnslook_unavailable(void);
+static void draw_wol_unavailable(void);
+static void draw_share_unavailable(void);
+static void share_enter(void);
+static int sess_share_io(compat_gui_share *a);
+static void share_draw_overlay(void);
+static void draw_traffic_unavailable(void);
+static void traffic_enter(void);
+static int sess_traffic_io(compat_gui_traffic *a);
+static void traffic_draw_overlay(void);
+static void draw_download_unavailable(void);
+static void download_enter(void);
+static int sess_download_io(compat_gui_download *a);
+static void download_draw_overlay(void);
+static void draw_connlist_unavailable(void);
+static void connlist_enter(void);
+static int sess_connlist_io(compat_gui_connlist *a);
+static void connlist_draw_overlay(void);
+static void draw_videdit_unavailable(void);
+static void videdit_enter(void);
+static void videdit_draw_overlay(void);
+static void draw_audedit_unavailable(void);
+static void audedit_enter(void);
+static void audedit_draw_overlay(void);
+static void draw_screc_unavailable(void);
+static void screc_enter(void);
+static int sess_screc_io(compat_gui_screc *a);
+static void screc_draw_overlay(void);
+static void draw_shotedit_unavailable(void);
+static void shotedit_enter(void);
+static void shotedit_draw_overlay(void);
+static void draw_imgconv_unavailable(void);
+static void imgconv_enter(void);
+static void imgconv_draw_overlay(void);
+static void draw_imgshrink_unavailable(void);
+static void imgshrink_enter(void);
+static void imgshrink_draw_overlay(void);
+static void draw_photoedit_unavailable(void);
+static void photoedit_enter(void);
+static void photoedit_draw_overlay(void);
+static int sess_shotedit_io(compat_gui_shotedit *a);
+static void screc_tick(void);
+static void draw_screc_indicator(void);
+static void draw_screc_unavailable(void);
+static void screc_enter(void);
+static void screc_draw_overlay(void);
+static void wol_enter(void);
+static int sess_wol_io(compat_gui_wol *a);
+static void wol_draw_overlay(void);
+static void dnslook_enter(void);
+static int sess_dnslook_io(compat_gui_dnslook *a);
+static void dnslook_draw_overlay(void);
+static void portscan_enter(void);
+static int sess_portscan_io(compat_gui_portscan *a);
+static void portscan_draw_overlay(void);
+static void speed_enter(void);
+static int sess_speed_io(compat_gui_speed *a);
+static void speed_draw_overlay(void);
+static void ftp_enter(void);
+static int sess_ftp_io(compat_gui_ftp *a);
+static void ftp_draw_overlay(void);
+static void vnc_enter(void);
+static int sess_vnc_io(compat_gui_vnc *a);
+static void vnc_draw_overlay(void);
+static int secnotes_secret_key(int c);
+static void secnotes_draw_overlay(void);
+static void secnotes_lock_now(void);
+static void usbkey_draw_overlay(void);
+static int usbkey_overlay_key(int c);
+static int totpapp_secret_key(int c);
+static void totpapp_draw_overlay(void);
+static void totpapp_poll(void);
+static void totpapp_lock_now(void);
+static void pwgen_draw_overlay(void);
+static void vault_draw_overlay(void);
+static void draw_tagedit_unavailable(void);
+static void tagedit_enter(void);
+static void tagedit_draw_overlay(void);
+static void draw_podcast_unavailable(void);
+static void podcast_enter(void);
+static void podcast_draw_overlay(void);
+static void draw_medialib_unavailable(void);
+static void medialib_enter(void);
+static void medialib_draw_overlay(void);
+static void draw_svgedit_unavailable(void);
+static void svgedit_enter(void);
+static void svgedit_draw_overlay(void);
+static void draw_pixeledit_unavailable(void);
+static void pixeledit_enter(void);
+static void pixeledit_draw_overlay(void);
+static void draw_palette_unavailable(void);
+static void palette_enter(void);
+static void palette_draw_overlay(void);
+static void draw_watermark_unavailable(void);
+static void watermark_enter(void);
+static void watermark_draw_overlay(void);
+static void draw_mosaic_unavailable(void);
+static void mosaic_enter(void);
+static void mosaic_draw_overlay(void);
+static void draw_gifanim_unavailable(void);
+static void gifanim_enter(void);
+static void gifanim_draw_overlay(void);
+static void draw_qrcode_unavailable(void);
+static void qrcode_enter(void);
+static void qrcode_draw_overlay(void);
+static void draw_barcode_unavailable(void);
+static void barcode_enter(void);
+static void barcode_draw_overlay(void);
+static void draw_model3d_unavailable(void);
+static void model3d_enter(void);
+static void model3d_draw_overlay(void);
+static void draw_colorpick_unavailable(void);
+static void colorpick_enter(void);
+static void colorpick_draw_overlay(void);
+static void draw_dict_unavailable(void);
+static void dict_enter(void);
+static void dict_draw_overlay(void);
+static void draw_flashcard_unavailable(void);
+static void flashcard_enter(void);
+static void flashcard_draw_overlay(void);
+static void draw_srs_unavailable(void);
+static void srs_enter(void);
+static void srs_draw_overlay(void);
+static void draw_funcgraph_unavailable(void);
+static void funcgraph_enter(void);
+static void funcgraph_draw_overlay(void);
+static void draw_unitconv_unavailable(void);
+static void unitconv_enter(void);
+static void unitconv_draw_overlay(void);
+static void draw_ptable_unavailable(void);
+static void ptable_enter(void);
+static void ptable_draw_overlay(void);
+static void draw_worldmap_unavailable(void);
+static void worldmap_enter(void);
+static void worldmap_draw_overlay(void);
+static void draw_typing_unavailable(void);
+static void typing_enter(void);
+static void typing_draw_overlay(void);
+static void draw_proglearn_unavailable(void);
+static void proglearn_enter(void);
+static void proglearn_draw_overlay(void);
+static void draw_books_unavailable(void);
+static void books_enter(void);
+static void books_draw_overlay(void);
+static void draw_reader_unavailable(void);
+static void reader_enter(void);
+static void reader_draw_overlay(void);
+static void draw_magnify_unavailable(void);
+static void magnify_enter(void);
+static void magnify_draw_overlay(void);
+static void draw_oskapp_unavailable(void);
+static void oskapp_enter(void);
+static void oskapp_draw_overlay(void);
+static void draw_transcribe_unavailable(void);
+static void transcribe_enter(void);
+static void transcribe_draw_overlay(void);
+static void draw_keyremap_unavailable(void);
+static void keyremap_enter(void);
+static void keyremap_draw_overlay(void);
+static void draw_cvdsim_unavailable(void);
+static void cvdsim_enter(void);
+static void cvdsim_draw_overlay(void);
+static void draw_pointer_unavailable(void);
+static void pointer_enter(void);
+static void pointer_draw_overlay(void);
+static void draw_braille_unavailable(void);
+static void braille_enter(void);
+static void braille_draw_overlay(void);
+static void draw_captions_unavailable(void);
+static void captions_enter(void);
+static void captions_draw_overlay(void);
+static void draw_gesture_unavailable(void);
+static void gesture_enter(void);
+static void gesture_draw_overlay(void);
+static void draw_kakeibo_unavailable(void);
+static void kakeibo_enter(void);
+static void kakeibo_draw_overlay(void);
+static void draw_health_unavailable(void);
+static void health_enter(void);
+static void health_draw_overlay(void);
+static void draw_recipe_unavailable(void);
+static void recipe_enter(void);
+static void recipe_draw_overlay(void);
+static void draw_weather_unavailable(void);
+static void weather_enter(void);
+static void weather_draw_overlay(void);
+static void draw_offmap_unavailable(void);
+static void offmap_enter(void);
+static void offmap_draw_overlay(void);
+static void draw_worldclock_unavailable(void);
+static void worldclock_enter(void);
+static void worldclock_draw_overlay(void);
+static void draw_pomodoro_unavailable(void);
+static void pomodoro_enter(void);
+static void pomodoro_draw_overlay(void);
+static void draw_roulette_unavailable(void);
+static void roulette_enter(void);
+static void roulette_draw_overlay(void);
+static void draw_epub_unavailable(void);
+static void epub_enter(void);
+static void epub_draw_overlay(void);
+static void draw_boardgames_unavailable(void);
+static void boardgames_enter(void);
+static void boardgames_draw_overlay(void);
+static int vault_secret_key(int c);
+static void startup_launch(void);
+static void prismv_tick(void);
 /* 端末ゲストへの出力同期 (世代が進んでいたら再描画)。 */
 static void sess_term_sync(void);
 /* 設定のキー処理本体 (内蔵版と分離版フックで共用)。 */
@@ -3762,7 +4649,17 @@ static const char *bind_action_name(int i) {
         DESK_VIDEO, DESK_INSTALLER, DESK_MAIL, DESK_DOCS,
         DESK_SLIDES, DESK_CONTACTS, DESK_EDITOR, DESK_PAINT,
         DESK_STORE, DESK_CLOCK, DESK_RECORDER, DESK_CAMERA,
-        DESK_POLICY, DESK_TASKMGR, DESK_AUDITVIEW};
+        DESK_POLICY, DESK_TASKMGR, DESK_AUDITVIEW,
+        DESK_DISKMGMT, DESK_DEVMGR, DESK_PERFMON,
+        DESK_PRISMSEC, DESK_CALCULATOR, DESK_BACKUP,
+        DESK_PRISMV, DESK_ARCHIVE, DESK_TODO,
+        DESK_TIMETRACKER, DESK_GANTT, DESK_MINDMAP,
+        DESK_DIAGRAM, DESK_BIZCARD, DESK_INVOICE,
+        DESK_PDFVIEW, DESK_PDFEDIT, DESK_CODEEDIT,
+        DESK_REGEX, DESK_JSONXML, DESK_HEXEDIT,
+        DESK_DIFFVIEW, DESK_ENCODE, DESK_APICLIENT,
+        DESK_DBBROWSER, DESK_GITCLIENT, DESK_PCAPVIEW,
+        DESK_STARTUP, DESK_UNINSTALLER, DESK_DISKUSAGE, DESK_FILESEARCH, DESK_DUPFINDER, DESK_SHREDDER, DESK_SYSINFO, DESK_FONTMGR, DESK_SCHEDULER, DESK_CLIPHIST, DESK_VAULT, DESK_PWGEN, DESK_FILECRYPT, DESK_TOTPAPP, DESK_CERTMGR, DESK_FIREWALL, DESK_SECCHECK, DESK_USBKEY, DESK_AUDITREPORT, DESK_SECNOTES, DESK_VNC, DESK_FTP, DESK_SPEED, DESK_PORTSCAN, DESK_DNSLOOK, DESK_WOL, DESK_SHARE, DESK_TRAFFIC, DESK_DOWNLOAD, DESK_CONNLIST, DESK_VIDEDIT, DESK_AUDEDIT, DESK_SCREC, DESK_SHOTEDIT, DESK_IMGCONV, DESK_IMGSHRINK, DESK_PHOTOEDIT, DESK_TAGEDIT, DESK_PODCAST, DESK_MEDIALIB, DESK_SVGEDIT, DESK_PIXELEDIT, DESK_PALETTE, DESK_WATERMARK, DESK_MOSAIC, DESK_GIFANIM, DESK_QRCODE, DESK_BARCODE, DESK_MODEL3D, DESK_COLORPICK, DESK_DICT, DESK_FLASHCARD, DESK_SRS, DESK_FUNCGRAPH, DESK_UNITCONV, DESK_PTABLE, DESK_WORLDMAP, DESK_TYPING, DESK_PROGLEARN, DESK_BOOKS, DESK_READER, DESK_MAGNIFY, DESK_OSKAPP, DESK_TRANSCRIBE, DESK_KEYREMAP, DESK_CVDSIM, DESK_POINTER, DESK_BRAILLE, DESK_CAPTIONS, DESK_GESTURE, DESK_KAKEIBO, DESK_HEALTH, DESK_RECIPE, DESK_WEATHER, DESK_OFFMAP, DESK_WORLDCLOCK, DESK_POMODORO, DESK_ROULETTE, DESK_EPUB, DESK_BOARDGAMES};
     if (i == PRISM_ACT_SEARCH) {
         return L("Search", "検索");
     }
@@ -4425,7 +5322,7 @@ static int sec_do_allow(void) {
     const char *text = vfs_read_ptr("allowlist.txt", &len);
     allowlist_parse(text, len, allowed);
     allowed[sec_pin_app] = sec_pin_allow;
-    char buf[256];
+    char buf[2048] /* 全アプリ名が入る大きさ (103アプリで約900バイト) */;
     size_t m = allowlist_serialize(allowed, buf, sizeof(buf));
     if (vfs_write("allowlist.txt", buf, m) != 0) {
         set_page_status(L("Could not save allowlist.txt.",
@@ -7113,6 +8010,7 @@ static void adm_do_fw_add(void) {
         return;
     }
     shell_fw_save();
+    audit_log_event("fw-add", adm_fw_ip);
     serial_write("settings: firewall drop added ");
     serial_write_line(adm_fw_ip);
     adm_fw_len = 0;
@@ -7121,26 +8019,17 @@ static void adm_do_fw_add(void) {
 }
 
 static void adm_do_fw_remove(void) {
-    int n = net_fw_count();
-    if (adm_fw_target < 0 || adm_fw_target >= n) {
+    fw_rule r;
+    if (net_fw_rule_get(adm_fw_target, &r) != 0) {
         return;
     }
-    uint8_t keep[16][4]; /* NET_FW_MAX は netstack 内部で 16 */
-    int kn = 0;
-    for (int i = 0; i < n; i++) {
-        uint8_t ip[4];
-        if (i != adm_fw_target && net_fw_get(i, ip) == 0) {
-            for (int k = 0; k < 4; k++) {
-                keep[kn][k] = ip[k];
-            }
-            kn++;
-        }
-    }
-    net_fw_clear();
-    for (int i = 0; i < kn; i++) {
-        net_fw_add_drop(keep[i]);
-    }
+    net_fw_delete_rule(adm_fw_target);
     shell_fw_save();
+    {
+        char line[96];
+        fw_format_rule(&r, line, sizeof(line));
+        audit_log_event("fw-delete", line);
+    }
     serial_write_line("settings: firewall rule removed");
     adm_set_status("Rule removed", "ルールを削除しました");
     if (adm_selected >= adm_row_count()) {
@@ -7152,6 +8041,7 @@ static void adm_do_fw_remove(void) {
 static void adm_do_fw_clear(void) {
     net_fw_clear();
     shell_fw_save();
+    audit_log_event("fw-clear", "rules and defaults reset");
     serial_write_line("settings: firewall cleared");
     adm_set_status("All rules cleared", "全ルールを消去しました");
     adm_selected = 0;
@@ -7783,30 +8673,12 @@ static void draw_settings_admin(void) {
     } else {
         int n = net_fw_count();
         for (int i = 0; i < n; i++) {
-            uint8_t ip[4];
-            if (net_fw_get(i, ip) != 0) {
+            fw_rule r;
+            if (net_fw_rule_get(i, &r) != 0) {
                 continue;
             }
-            char line[48];
-            size_t p = 0;
-            const char *pre = "drop ";
-            while (*pre != '\0') {
-                line[p++] = *pre++;
-            }
-            for (int part = 0; part < 4; part++) {
-                if (part > 0) {
-                    line[p++] = '.';
-                }
-                int v = ip[part];
-                if (v >= 100) {
-                    line[p++] = (char)('0' + v / 100);
-                }
-                if (v >= 10) {
-                    line[p++] = (char)('0' + (v / 10) % 10);
-                }
-                line[p++] = (char)('0' + v % 10);
-            }
-            line[p] = '\0';
+            char line[96];
+            fw_format_rule(&r, line, sizeof(line));
             adm_card(i, line, NULL, adm_selected == i, 0);
         }
         if (n == 0) {
@@ -7833,8 +8705,10 @@ static void draw_settings_admin(void) {
         }
         adm_card(n + 1, L("Clear all rules", "全ルールを消去"),
                  NULL, adm_selected == n + 1, 0);
-        adm_note(L("Enter on a rule = remove it",
-                   "ルールで Enter = そのルールを削除"));
+        adm_note(L("Enter on a rule = remove it. Full "
+                   "management: Firewall Manager app",
+                   "ルールで Enter = 削除。詳細な管理は"
+                   "ファイアウォール管理アプリで"));
     }
     adm_list_end();
     if (!shell_current_user_is_admin()) {
@@ -14156,7 +15030,19 @@ static int music_list(int *out, int max) {
     return count;
 }
 
-static void music_play_selected(void) {
+static uint32_t music_played_now(void) {
+    if (music_play_state != 1 || music_rate == 0) {
+        return music_base_pos;
+    }
+    uint64_t el = ui_now_ms() - music_start_ms;
+    uint64_t pos = music_base_pos + el * music_rate / 1000;
+    if (music_total_full && pos > music_total_full) {
+        pos = music_total_full;
+    }
+    return (uint32_t)pos;
+}
+
+static void music_play_selected_at(uint32_t offset) {
     int list[PRISM_VFS_MAX_FILES];
     int count = music_list(list, PRISM_VFS_MAX_FILES);
     if (count == 0 || music_selected < 0 || music_selected >= count) {
@@ -14181,9 +15067,16 @@ static void music_play_selected(void) {
         serial_write_line("music: no audio device (SB16 not found)");
         return;
     }
+    if (offset >= info.sample_count) {
+        offset = 0;
+    }
     serial_write("music: playing ");
     serial_write_line(name);
-    if (sb16_start_8bit(info.samples, info.sample_count,
+    uint32_t chunk = (uint32_t)(info.sample_count - offset);
+    if (chunk > 4096u) {
+        chunk = 4096u; /* DMA バッファ分ずつ送る */
+    }
+    if (sb16_start_8bit(info.samples + offset, chunk,
                         info.sample_rate) != 0) {
         music_state = -1;
         music_play_state = 0;
@@ -14192,6 +15085,11 @@ static void music_play_selected(void) {
         music_state = 0;
         music_play_state = 1;
         music_rate = info.sample_rate;
+        music_offset = offset;
+        music_total_full = (uint32_t)info.sample_count;
+        music_chunk = chunk;
+        music_base_pos = offset;
+        music_start_ms = ui_now_ms();
         size_t tn = 0;
         while (name[tn] != '\0' && tn + 1 < sizeof(music_track)) {
             music_track[tn] = name[tn];
@@ -14201,9 +15099,30 @@ static void music_play_selected(void) {
     }
 }
 
+static void music_play_selected(void) {
+    music_play_selected_at(0);
+}
+
 /* 再生の終わりを desktop_tick から見る (C8)。 */
 static void music_poll(void) {
-    if (music_play_state == 1 && !sb16_is_playing()) {
+    if (music_play_state == 1 &&
+        (music_played_now() >= music_offset + music_chunk ||
+         !sb16_is_playing())) {
+        if (music_offset + music_chunk < music_total_full) {
+            /* 次の DMA チャンクへ進む (長い曲・エピソード) */
+            int list[PRISM_VFS_MAX_FILES];
+            int count = music_list(list, PRISM_VFS_MAX_FILES);
+            for (int i = 0; i < count; i++) {
+                const char *nm = vfs_file_name(list[i]);
+                if (nm != NULL &&
+                    strcmp(nm, music_track) == 0) {
+                    music_selected = i;
+                    break;
+                }
+            }
+            music_play_selected_at(music_offset + music_chunk);
+            return;
+        }
         sb16_stop();
         music_play_state = 0;
         music_state = 1;
@@ -14225,10 +15144,12 @@ static void music_stop(void) {
 
 static void music_pause_toggle(void) {
     if (music_play_state == 1) {
+        music_base_pos = music_played_now();
         sb16_pause();
         music_play_state = 2;
         serial_write_line("music: paused");
     } else if (music_play_state == 2) {
+        music_start_ms = ui_now_ms();
         sb16_resume();
         music_play_state = 1;
         serial_write_line("music: resumed");
@@ -17246,8 +18167,40 @@ static void video_rebuild(void) {
     for (int i = 0; i < n && m < PRISM_VFS_MAX_FILES; i++) {
         names[m++] = vfs_file_name(i);
     }
+    /* クリップ一覧から現在の接頭辞を決める (無ければ
+     * 先頭 = vid 優先)。動画編集の edit-* や画面録画の
+     * rec-* もここで再生対象になる。 */
+    char clips[VIDEO_CLIP_MAX][16];
+    int clip_count = video_list_clips(names, m, clips,
+                                      VIDEO_CLIP_MAX);
+    int clip_ok = 0;
+    for (int i = 0; i < clip_count; i++) {
+        int same = 1;
+        for (int j = 0; j < 16; j++) {
+            if (clips[i][j] != video_clip[j]) {
+                same = 0;
+                break;
+            }
+            if (video_clip[j] == '\0') {
+                break;
+            }
+        }
+        if (same) {
+            clip_ok = 1;
+            break;
+        }
+    }
+    if (!clip_ok && clip_count > 0) {
+        for (int j = 0; j < 16; j++) {
+            video_clip[j] = clips[0][j];
+            if (clips[0][j] == '\0') {
+                break;
+            }
+        }
+    }
     int idx[VIDEO_MAX_FRAMES];
-    int found = video_collect_pv1(names, m, idx, VIDEO_MAX_FRAMES);
+    int found = video_collect_clip(names, m, video_clip, idx,
+                                   VIDEO_MAX_FRAMES);
     video_is_pv1 = 1;
     if (found <= 0) {
         /* No compressed frames: fall back to the old BMP
@@ -17266,7 +18219,9 @@ static void video_rebuild(void) {
     }
     video_init(&video_player_state, found);
     if (found > 0) {
-        serial_write("video: ");
+        serial_write("video: clip ");
+        serial_write(video_clip);
+        serial_write(" ");
         char num[21];
         int ni = 0;
         int v = found;
@@ -21782,6 +22737,620 @@ static void draw_window(void) {
         if (!sess_draw(DESK_AUDITVIEW)) {
             draw_auditview_unavailable();
         }
+    } else if (desk_mode == DESK_DISKMGMT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_DISKMGMT)) {
+            draw_diskmgmt_unavailable();
+        }
+    } else if (desk_mode == DESK_DEVMGR) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_DEVMGR)) {
+            draw_devmgr_unavailable();
+        }
+    } else if (desk_mode == DESK_PERFMON) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_PERFMON)) {
+            draw_perfmon_unavailable();
+        }
+    } else if (desk_mode == DESK_PRISMSEC) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_PRISMSEC)) {
+            draw_prismsec_unavailable();
+        }
+    } else if (desk_mode == DESK_CALCULATOR) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_CALCULATOR)) {
+            draw_calculator_unavailable();
+        }
+    } else if (desk_mode == DESK_BACKUP) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_BACKUP)) {
+            draw_backup_unavailable();
+        }
+    } else if (desk_mode == DESK_PRISMV) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_PRISMV)) {
+            draw_prismv_unavailable();
+        }
+    } else if (desk_mode == DESK_ARCHIVE) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_ARCHIVE)) {
+            draw_archive_unavailable();
+        }
+    } else if (desk_mode == DESK_TODO) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_TODO)) {
+            draw_todo_unavailable();
+        }
+    } else if (desk_mode == DESK_TIMETRACKER) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_TIMETRACKER)) {
+            draw_timetracker_unavailable();
+        }
+    } else if (desk_mode == DESK_GANTT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_GANTT)) {
+            draw_gantt_unavailable();
+        }
+    } else if (desk_mode == DESK_MINDMAP) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_MINDMAP)) {
+            draw_mindmap_unavailable();
+        }
+    } else if (desk_mode == DESK_DIAGRAM) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_DIAGRAM)) {
+            draw_diagram_unavailable();
+        }
+    } else if (desk_mode == DESK_BIZCARD) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_BIZCARD)) {
+            draw_bizcard_unavailable();
+        }
+    } else if (desk_mode == DESK_INVOICE) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_INVOICE)) {
+            draw_invoice_unavailable();
+        }
+    } else if (desk_mode == DESK_PDFVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_PDFVIEW)) {
+            draw_pdfview_unavailable();
+        }
+    } else if (desk_mode == DESK_PDFEDIT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_PDFEDIT)) {
+            draw_pdfedit_unavailable();
+        }
+    } else if (desk_mode == DESK_CODEEDIT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_CODEEDIT)) {
+            draw_codeedit_unavailable();
+        }
+    } else if (desk_mode == DESK_REGEX) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_REGEX)) {
+            draw_regex_unavailable();
+        }
+    } else if (desk_mode == DESK_JSONXML) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_JSONXML)) {
+            draw_jsonxml_unavailable();
+        }
+    } else if (desk_mode == DESK_HEXEDIT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_HEXEDIT)) {
+            draw_hexedit_unavailable();
+        }
+    } else if (desk_mode == DESK_DIFFVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_DIFFVIEW)) {
+            draw_diffview_unavailable();
+        }
+    } else if (desk_mode == DESK_ENCODE) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_ENCODE)) {
+            draw_encode_unavailable();
+        }
+    } else if (desk_mode == DESK_APICLIENT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_APICLIENT)) {
+            draw_apiclient_unavailable();
+        }
+    } else if (desk_mode == DESK_DBBROWSER) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_DBBROWSER)) {
+            draw_dbbrowser_unavailable();
+        }
+    } else if (desk_mode == DESK_GITCLIENT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_GITCLIENT)) {
+            draw_gitclient_unavailable();
+        }
+    } else if (desk_mode == DESK_PCAPVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_PCAPVIEW)) {
+            draw_pcapview_unavailable();
+        }
+    } else if (desk_mode == DESK_STARTUP) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 開けない旨だけ出す (内蔵版は無い)。 */
+        if (!sess_draw(DESK_STARTUP)) {
+            draw_startup_unavailable();
+        }
+    } else if (desk_mode == DESK_UNINSTALLER) {
+        if (!sess_draw(DESK_UNINSTALLER)) {
+            draw_uninstaller_unavailable();
+        }
+    } else if (desk_mode == DESK_DISKUSAGE) {
+        if (!sess_draw(DESK_DISKUSAGE)) {
+            draw_diskusage_unavailable();
+        }
+    } else if (desk_mode == DESK_FILESEARCH) {
+        if (!sess_draw(DESK_FILESEARCH)) {
+            draw_filesearch_unavailable();
+        }
+    } else if (desk_mode == DESK_DUPFINDER) {
+        if (!sess_draw(DESK_DUPFINDER)) {
+            draw_dupfinder_unavailable();
+        }
+    } else if (desk_mode == DESK_SHREDDER) {
+        if (!sess_draw(DESK_SHREDDER)) {
+            draw_shredder_unavailable();
+        }
+    } else if (desk_mode == DESK_SYSINFO) {
+        if (!sess_draw(DESK_SYSINFO)) {
+            draw_sysinfo_unavailable();
+        }
+    } else if (desk_mode == DESK_FONTMGR) {
+        if (!sess_draw(DESK_FONTMGR)) {
+            draw_fontmgr_unavailable();
+        }
+    } else if (desk_mode == DESK_SCHEDULER) {
+        if (!sess_draw(DESK_SCHEDULER)) {
+            draw_scheduler_unavailable();
+        }
+    } else if (desk_mode == DESK_CLIPHIST) {
+        if (!sess_draw(DESK_CLIPHIST)) {
+            draw_cliphist_unavailable();
+        }
+    } else if (desk_mode == DESK_VAULT) {
+        if (!sess_draw(DESK_VAULT)) {
+            draw_vault_unavailable();
+        } else {
+            vault_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PWGEN) {
+        if (!sess_draw(DESK_PWGEN)) {
+            draw_pwgen_unavailable();
+        } else {
+            pwgen_draw_overlay();
+        }
+    } else if (desk_mode == DESK_FILECRYPT) {
+        if (!sess_draw(DESK_FILECRYPT)) {
+            draw_filecrypt_unavailable();
+        }
+    } else if (desk_mode == DESK_TOTPAPP) {
+        if (!sess_draw(DESK_TOTPAPP)) {
+            draw_totpapp_unavailable();
+        } else {
+            totpapp_draw_overlay();
+        }
+    } else if (desk_mode == DESK_CERTMGR) {
+        if (!sess_draw(DESK_CERTMGR)) {
+            draw_certmgr_unavailable();
+        }
+    } else if (desk_mode == DESK_FIREWALL) {
+        if (!sess_draw(DESK_FIREWALL)) {
+            draw_firewall_unavailable();
+        }
+    } else if (desk_mode == DESK_SECCHECK) {
+        if (!sess_draw(DESK_SECCHECK)) {
+            draw_seccheck_unavailable();
+        }
+    } else if (desk_mode == DESK_USBKEY) {
+        if (!sess_draw(DESK_USBKEY)) {
+            draw_usbkey_unavailable();
+        } else {
+            usbkey_draw_overlay();
+        }
+    } else if (desk_mode == DESK_AUDITREPORT) {
+        if (!sess_draw(DESK_AUDITREPORT)) {
+            draw_auditreport_unavailable();
+        }
+    } else if (desk_mode == DESK_TRAFFIC) {
+        if (!sess_draw(DESK_TRAFFIC)) {
+            draw_traffic_unavailable();
+        } else {
+            traffic_draw_overlay();
+        }
+    } else if (desk_mode == DESK_DOWNLOAD) {
+        if (!sess_draw(DESK_DOWNLOAD)) {
+            draw_download_unavailable();
+        } else {
+            download_draw_overlay();
+        }
+    } else if (desk_mode == DESK_CONNLIST) {
+        if (!sess_draw(DESK_CONNLIST)) {
+            draw_connlist_unavailable();
+        } else {
+            connlist_draw_overlay();
+        }
+    } else if (desk_mode == DESK_VIDEDIT) {
+        if (!sess_draw(DESK_VIDEDIT)) {
+            draw_videdit_unavailable();
+        } else {
+            videdit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_AUDEDIT) {
+        if (!sess_draw(DESK_AUDEDIT)) {
+            draw_audedit_unavailable();
+        } else {
+            audedit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SCREC) {
+        if (!sess_draw(DESK_SCREC)) {
+            draw_screc_unavailable();
+        } else {
+            screc_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SHOTEDIT) {
+        if (!sess_draw(DESK_SHOTEDIT)) {
+            draw_shotedit_unavailable();
+        } else {
+            shotedit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_IMGCONV) {
+        if (!sess_draw(DESK_IMGCONV)) {
+            draw_imgconv_unavailable();
+        } else {
+            imgconv_draw_overlay();
+        }
+    } else if (desk_mode == DESK_IMGSHRINK) {
+        if (!sess_draw(DESK_IMGSHRINK)) {
+            draw_imgshrink_unavailable();
+        } else {
+            imgshrink_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PHOTOEDIT) {
+        if (!sess_draw(DESK_PHOTOEDIT)) {
+            draw_photoedit_unavailable();
+        } else {
+            photoedit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_TAGEDIT) {
+        if (!sess_draw(DESK_TAGEDIT)) {
+            draw_tagedit_unavailable();
+        } else {
+            tagedit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PODCAST) {
+        if (!sess_draw(DESK_PODCAST)) {
+            draw_podcast_unavailable();
+        } else {
+            podcast_draw_overlay();
+        }
+    } else if (desk_mode == DESK_MEDIALIB) {
+        if (!sess_draw(DESK_MEDIALIB)) {
+            draw_medialib_unavailable();
+        } else {
+            medialib_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SVGEDIT) {
+        if (!sess_draw(DESK_SVGEDIT)) {
+            draw_svgedit_unavailable();
+        } else {
+            svgedit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PIXELEDIT) {
+        if (!sess_draw(DESK_PIXELEDIT)) {
+            draw_pixeledit_unavailable();
+        } else {
+            pixeledit_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PALETTE) {
+        if (!sess_draw(DESK_PALETTE)) {
+            draw_palette_unavailable();
+        } else {
+            palette_draw_overlay();
+        }
+    } else if (desk_mode == DESK_WATERMARK) {
+        if (!sess_draw(DESK_WATERMARK)) {
+            draw_watermark_unavailable();
+        } else {
+            watermark_draw_overlay();
+        }
+    } else if (desk_mode == DESK_MOSAIC) {
+        if (!sess_draw(DESK_MOSAIC)) {
+            draw_mosaic_unavailable();
+        } else {
+            mosaic_draw_overlay();
+        }
+    } else if (desk_mode == DESK_GIFANIM) {
+        if (!sess_draw(DESK_GIFANIM)) {
+            draw_gifanim_unavailable();
+        } else {
+            gifanim_draw_overlay();
+        }
+    } else if (desk_mode == DESK_QRCODE) {
+        if (!sess_draw(DESK_QRCODE)) {
+            draw_qrcode_unavailable();
+        } else {
+            qrcode_draw_overlay();
+        }
+    } else if (desk_mode == DESK_BARCODE) {
+        if (!sess_draw(DESK_BARCODE)) {
+            draw_barcode_unavailable();
+        } else {
+            barcode_draw_overlay();
+        }
+    } else if (desk_mode == DESK_MODEL3D) {
+        if (!sess_draw(DESK_MODEL3D)) {
+            draw_model3d_unavailable();
+        } else {
+            model3d_draw_overlay();
+        }
+    } else if (desk_mode == DESK_COLORPICK) {
+        if (!sess_draw(DESK_COLORPICK)) {
+            draw_colorpick_unavailable();
+        } else {
+            colorpick_draw_overlay();
+        }
+    } else if (desk_mode == DESK_DICT) {
+        if (!sess_draw(DESK_DICT)) {
+            draw_dict_unavailable();
+        } else {
+            dict_draw_overlay();
+        }
+    } else if (desk_mode == DESK_FLASHCARD) {
+        if (!sess_draw(DESK_FLASHCARD)) {
+            draw_flashcard_unavailable();
+        } else {
+            flashcard_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SRS) {
+        if (!sess_draw(DESK_SRS)) {
+            draw_srs_unavailable();
+        } else {
+            srs_draw_overlay();
+        }
+    } else if (desk_mode == DESK_FUNCGRAPH) {
+        if (!sess_draw(DESK_FUNCGRAPH)) {
+            draw_funcgraph_unavailable();
+        } else {
+            funcgraph_draw_overlay();
+        }
+    } else if (desk_mode == DESK_UNITCONV) {
+        if (!sess_draw(DESK_UNITCONV)) {
+            draw_unitconv_unavailable();
+        } else {
+            unitconv_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PTABLE) {
+        if (!sess_draw(DESK_PTABLE)) {
+            draw_ptable_unavailable();
+        } else {
+            ptable_draw_overlay();
+        }
+    } else if (desk_mode == DESK_WORLDMAP) {
+        if (!sess_draw(DESK_WORLDMAP)) {
+            draw_worldmap_unavailable();
+        } else {
+            worldmap_draw_overlay();
+        }
+    } else if (desk_mode == DESK_TYPING) {
+        if (!sess_draw(DESK_TYPING)) {
+            draw_typing_unavailable();
+        } else {
+            typing_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PROGLEARN) {
+        if (!sess_draw(DESK_PROGLEARN)) {
+            draw_proglearn_unavailable();
+        } else {
+            proglearn_draw_overlay();
+        }
+    } else if (desk_mode == DESK_BOOKS) {
+        if (!sess_draw(DESK_BOOKS)) {
+            draw_books_unavailable();
+        } else {
+            books_draw_overlay();
+        }
+    } else if (desk_mode == DESK_READER) {
+        if (!sess_draw(DESK_READER)) {
+            draw_reader_unavailable();
+        } else {
+            reader_draw_overlay();
+        }
+    } else if (desk_mode == DESK_MAGNIFY) {
+        if (!sess_draw(DESK_MAGNIFY)) {
+            draw_magnify_unavailable();
+        } else {
+            magnify_draw_overlay();
+        }
+    } else if (desk_mode == DESK_OSKAPP) {
+        if (!sess_draw(DESK_OSKAPP)) {
+            draw_oskapp_unavailable();
+        } else {
+            oskapp_draw_overlay();
+        }
+    } else if (desk_mode == DESK_TRANSCRIBE) {
+        if (!sess_draw(DESK_TRANSCRIBE)) {
+            draw_transcribe_unavailable();
+        } else {
+            transcribe_draw_overlay();
+        }
+    } else if (desk_mode == DESK_KEYREMAP) {
+        if (!sess_draw(DESK_KEYREMAP)) {
+            draw_keyremap_unavailable();
+        } else {
+            keyremap_draw_overlay();
+        }
+    } else if (desk_mode == DESK_CVDSIM) {
+        if (!sess_draw(DESK_CVDSIM)) {
+            draw_cvdsim_unavailable();
+        } else {
+            cvdsim_draw_overlay();
+        }
+    } else if (desk_mode == DESK_POINTER) {
+        if (!sess_draw(DESK_POINTER)) {
+            draw_pointer_unavailable();
+        } else {
+            pointer_draw_overlay();
+        }
+    } else if (desk_mode == DESK_BRAILLE) {
+        if (!sess_draw(DESK_BRAILLE)) {
+            draw_braille_unavailable();
+        } else {
+            braille_draw_overlay();
+        }
+    } else if (desk_mode == DESK_CAPTIONS) {
+        if (!sess_draw(DESK_CAPTIONS)) {
+            draw_captions_unavailable();
+        } else {
+            captions_draw_overlay();
+        }
+    } else if (desk_mode == DESK_GESTURE) {
+        if (!sess_draw(DESK_GESTURE)) {
+            draw_gesture_unavailable();
+        } else {
+            gesture_draw_overlay();
+        }
+    } else if (desk_mode == DESK_KAKEIBO) {
+        if (!sess_draw(DESK_KAKEIBO)) {
+            draw_kakeibo_unavailable();
+        } else {
+            kakeibo_draw_overlay();
+        }
+    } else if (desk_mode == DESK_HEALTH) {
+        if (!sess_draw(DESK_HEALTH)) {
+            draw_health_unavailable();
+        } else {
+            health_draw_overlay();
+        }
+    } else if (desk_mode == DESK_RECIPE) {
+        if (!sess_draw(DESK_RECIPE)) {
+            draw_recipe_unavailable();
+        } else {
+            recipe_draw_overlay();
+        }
+    } else if (desk_mode == DESK_WEATHER) {
+        if (!sess_draw(DESK_WEATHER)) {
+            draw_weather_unavailable();
+        } else {
+            weather_draw_overlay();
+        }
+    } else if (desk_mode == DESK_OFFMAP) {
+        if (!sess_draw(DESK_OFFMAP)) {
+            draw_offmap_unavailable();
+        } else {
+            offmap_draw_overlay();
+        }
+    } else if (desk_mode == DESK_WORLDCLOCK) {
+        if (!sess_draw(DESK_WORLDCLOCK)) {
+            draw_worldclock_unavailable();
+        } else {
+            worldclock_draw_overlay();
+        }
+    } else if (desk_mode == DESK_POMODORO) {
+        if (!sess_draw(DESK_POMODORO)) {
+            draw_pomodoro_unavailable();
+        } else {
+            pomodoro_draw_overlay();
+        }
+    } else if (desk_mode == DESK_ROULETTE) {
+        if (!sess_draw(DESK_ROULETTE)) {
+            draw_roulette_unavailable();
+        } else {
+            roulette_draw_overlay();
+        }
+    } else if (desk_mode == DESK_EPUB) {
+        if (!sess_draw(DESK_EPUB)) {
+            draw_epub_unavailable();
+        } else {
+            epub_draw_overlay();
+        }
+    } else if (desk_mode == DESK_BOARDGAMES) {
+        if (!sess_draw(DESK_BOARDGAMES)) {
+            draw_boardgames_unavailable();
+        } else {
+            boardgames_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SHARE) {
+        if (!sess_draw(DESK_SHARE)) {
+            draw_share_unavailable();
+        } else {
+            share_draw_overlay();
+        }
+    } else if (desk_mode == DESK_WOL) {
+        if (!sess_draw(DESK_WOL)) {
+            draw_wol_unavailable();
+        } else {
+            wol_draw_overlay();
+        }
+    } else if (desk_mode == DESK_DNSLOOK) {
+        if (!sess_draw(DESK_DNSLOOK)) {
+            draw_dnslook_unavailable();
+        } else {
+            dnslook_draw_overlay();
+        }
+    } else if (desk_mode == DESK_PORTSCAN) {
+        if (!sess_draw(DESK_PORTSCAN)) {
+            draw_portscan_unavailable();
+        } else {
+            portscan_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SPEED) {
+        if (!sess_draw(DESK_SPEED)) {
+            draw_speed_unavailable();
+        } else {
+            speed_draw_overlay();
+        }
+    } else if (desk_mode == DESK_FTP) {
+        if (!sess_draw(DESK_FTP)) {
+            draw_ftp_unavailable();
+        } else {
+            ftp_draw_overlay();
+        }
+    } else if (desk_mode == DESK_VNC) {
+        if (!sess_draw(DESK_VNC)) {
+            draw_vnc_unavailable();
+        } else {
+            vnc_draw_overlay();
+        }
+    } else if (desk_mode == DESK_SECNOTES) {
+        if (!sess_draw(DESK_SECNOTES)) {
+            draw_secnotes_unavailable();
+        } else {
+            secnotes_draw_overlay();
+        }
     } else if (desk_mode == DESK_SETTINGS) {
         if (!sess_draw(DESK_SETTINGS)) {
             draw_settings();
@@ -22338,6 +23907,2049 @@ static const char *const APP_ICONS[DESK_APP_COUNT + 10][16] = {
         "................",
         "................",
     },
+    /* DESK_DISKMGMT: 筐体の中の円盤とアーム
+     * (ハードディスク)。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        "..KddddddddddK..",
+        "..KdKKKKKKKKdK..",
+        "..KdKggggggKdK..",
+        "..KdKgbbbbgKdK..",
+        "..KdKgbKKbgKdK..",
+        "..KdKgbKKbgKdK..",
+        "..KdKgbbbbgKddK.",
+        "..KdKggggggKdKK.",
+        "..KdKKKKKKKKdK..",
+        "..KddddddddddK..",
+        "..KddGGddddddK..",
+        "..KKKKKKKKKKKK..",
+        "................",
+        "................",
+    },
+    /* DESK_DEVMGR: ピン付きのチップ (デバイス)。 */
+    {
+        "................",
+        "...K..K..K..K...",
+        "..KKKKKKKKKKKK..",
+        "...KddddddddK...",
+        "KK.KdKKKKKKdK.KK",
+        "...KdKbbbbKdK...",
+        "KK.KdKbKKbKdK.KK",
+        "...KdKbKKbKdK...",
+        "KK.KdKbbbbKdK.KK",
+        "...KdKKKKKKdK...",
+        "KK.KddddddddK.KK",
+        "..KKKKKKKKKKKK..",
+        "...K..K..K..K...",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PERFMON: 棒グラフ (性能の推移)。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        "..KddddddddddK..",
+        "..Kd......b.K..",
+        "..Kd.....bb.K..",
+        "..Kd....bbb.K..",
+        "..Kd...bbbb.K..",
+        "..Kd..bbbbb.K..",
+        "..Kd.bbbbbb.K..",
+        "..Kdbbbbbbb.K..",
+        "..KddddddddddK..",
+        "..KKKKKKKKKKKK..",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PRISMSEC: 盾 (保護)。 */
+    {
+        "................",
+        "...KKKKKKKKKK...",
+        "..KBBBBBBBBBBK..",
+        "..KBBBBBBBBBBK..",
+        "..KBBWBBBBBBBK..",
+        "..KBBBWBBBBBBK..",
+        "..KBBBWWBBBBBK..",
+        "..KBBBBWWBBBBK..",
+        "...KBBBWWBBBK...",
+        "...KBBBBWBBBK...",
+        "....KBBBBBBK....",
+        ".....KBBBBK.....",
+        "......KBBK......",
+        ".......KK.......",
+        "................",
+        "................",
+    },
+    /* DESK_CALCULATOR: 電卓 (表示部 + ボタン格子)。 */
+    {
+        "................",
+        "...KKKKKKKKKK...",
+        "..KddddddddddK..",
+        "..KdWWWWWWWWdK..",
+        "..KdWWWWWWWWdK..",
+        "..KddddddddddK..",
+        "..KdKK.KK.KKdK..",
+        "..KddddddddddK..",
+        "..KdKK.KK.KKdK..",
+        "..KddddddddddK..",
+        "..KdKK.KK.KKdK..",
+        "..KddddddddddK..",
+        "...KKKKKKKKKK...",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_BACKUP: 保管箱 (蓋 + 取っ手 + ラベル)。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        "..KddddddddddK..",
+        "..KKKKKKKKKKKK..",
+        "...K........K...",
+        "...K..KKKK..K...",
+        "...K.KWWWWK.K...",
+        "...K.KWWWWK.K...",
+        "...K..KKKK..K...",
+        "...K........K...",
+        "...KKKKKKKKKK...",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PRISMV: 入れ子ウィンドウ (VM の画面)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKK..",
+        ".KdddddddddddK..",
+        ".KdeeeeeeeeeeK..",
+        ".Kde.KKKKKKK.K..",
+        ".Kde.KWWWWWK.K..",
+        ".Kde.KW..VWK.K..",
+        ".Kde.KWWWWWK.K..",
+        ".Kde.KKKKKKK.K..",
+        ".KdeeeeeeeeeeK..",
+        ".KdddddddddddK..",
+        ".KKKKKKKKKKKKK..",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_ARCHIVE: 圧縮ファイル (ジッパー付きの箱)。 */
+    {
+        "................",
+        "...KKKKKKKKKK...",
+        "..KeeeeeeeeeeK..",
+        "..KeKKKKKKKKeK..",
+        "..KeK.K..K.KeK..",
+        "..KeKKKKKKKKeK..",
+        "..KeK.K..K.KeK..",
+        "..KeKKKKKKKKeK..",
+        "..KeK.K..K.KeK..",
+        "..KeKKKKKKKKeK..",
+        "..KeeeeeeeeeeK..",
+        "...KKKKKKKKKK...",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_TODO: チェックリスト (板 + チェック行)。 */
+    {
+        "................",
+        ".....KKKKKK.....",
+        "....KeeeeeeK....",
+        "...KeeeeeeeeK...",
+        "...KeGGeeeeeK...",
+        "...KeGeeeeeeK...",
+        "...KeeeeeeeeK...",
+        "...KeGGeeeeeK...",
+        "...KeGeeeeeeK...",
+        "...KeeeeeeeeK...",
+        "...KeKKKKKKKK...",
+        "...KeeeeeeeeK...",
+        "...KKKKKKKKKK...",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_TIMETRACKER: ストップウォッチ (丸 + 針)。 */
+    {
+        "................",
+        ".......KK.......",
+        "......KRRK......",
+        ".......KK.......",
+        "....KKKKKKKK....",
+        "...KeeeeeeeeK...",
+        "..KeeeeKeeeeeK..",
+        "..KeeeeKeeeeeK..",
+        "..KeeeeKKKKeeK..",
+        "..KeeeeeeeeeeK..",
+        "...KeeeeeeeeK...",
+        "....KKKKKKKK....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_GANTT: 横棒チャート (板 + 3 本の棒 + 今日の線)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KeeeeeeeeeeeeK.",
+        ".KeBBBeeeeeReeK.",
+        ".KeBBBeeeeeReeK.",
+        ".KeeeeeGGGGReeK.",
+        ".KeeeeeGGGGReeK.",
+        ".KeOOOOOOeeReeK.",
+        ".KeOOOOOOeeReeK.",
+        ".KeeeeeeeeeReeK.",
+        ".KeeeeeeeeeeeeK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_MINDMAP: 中心ノードから 3 つの子へ枝分かれ。 */
+    {
+        "................",
+        ".........KKKKK..",
+        ".........KGGGGK.",
+        ".........KGGGGK.",
+        ".........KKKKK..",
+        ".......KK.......",
+        "..KKKKKK.KKKKK..",
+        ".KBBBBBK.KOOOOK.",
+        ".KBBBBBK.KOOOOK.",
+        "..KKKKKK.KKKKK..",
+        ".......KK.......",
+        ".........KKKKK..",
+        ".........KPPPPK.",
+        ".........KPPPPK.",
+        ".........KKKKK..",
+        "................",
+    },
+    /* DESK_DIAGRAM: 楕円からひし形、矩形へ矢印でつなぐ。 */
+    {
+        "................",
+        "....KKKKKKKK....",
+        "...KBBBBBBBBK...",
+        "...KBBBBBBBBK...",
+        "....KKKKKKKK....",
+        ".......KK.......",
+        ".......KK.......",
+        "......KGGK......",
+        ".....KGGGGK.....",
+        "....KGGGGGGK....",
+        ".....KGGGGK.....",
+        "......KGGK......",
+        ".......KK.......",
+        "..KKKKKKKKKKKK..",
+        "..KOOOOOOOOOOK..",
+        "..KKKKKKKKKKKK..",
+    },
+    /* DESK_BIZCARD: 名刺 (顔写真と名前の行)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKWWWWWWWK.",
+        ".KWKBBKWWKKKKWK.",
+        ".KWKBBKWWWWWWWK.",
+        ".KWKKKKWWKKKKWK.",
+        ".KWKBBBWWWWWWWK.",
+        ".KWBBBBBWWKKKWK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKKKKKKKWK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKKKKWWWWK.",
+        ".KWWWWWWWWWWWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+    },
+    /* DESK_INVOICE: 請求書 (書類と金額の行)。 */
+    {
+        "................",
+        "...KKKKKKKKKK...",
+        "...KWWWWWWWWK...",
+        "...KWKKKKKKWK...",
+        "...KWWWWWWWWK...",
+        "...KWKKKKWWWK...",
+        "...KWWWWWWWWK...",
+        "...KWKKKKKKWK...",
+        "...KWWWWWWWWK...",
+        "...KWWKKKKWWK...",
+        "...KWKOOOOKWK...",
+        "...KWKOWWOKWK...",
+        "...KWKOOOOKWK...",
+        "...KWWWWWWWWK...",
+        "...KKKKKKKKKK...",
+        "................",
+    },
+    /* DESK_PDFVIEW: PDF ビューアー (折れた角の書類)。 */
+    {
+        "................",
+        "...KKKKKKKK.....",
+        "...KWWWWWWKK....",
+        "...KWWWWWKWK....",
+        "...KWWWWKKKK....",
+        "...KWWWWWWWK....",
+        "...KWRRRWWWK....",
+        "...KWRWRWWWK....",
+        "...KWRRRWWWK....",
+        "...KWRWWWWWK....",
+        "...KWRWWWWWK....",
+        "...KWWWWWWWK....",
+        "...KWWKKKKWK....",
+        "...KWWWWWWWK....",
+        "...KKKKKKKKK....",
+        "................",
+    },
+    /* DESK_PDFEDIT: PDF 編集 (書類と鉛筆)。 */
+    {
+        "................",
+        "...KKKKKKKK.....",
+        "...KWWWWWWKK....",
+        "...KWWWWWKWK....",
+        "...KWWWWKKKK....",
+        "...KWWWWWWWK....",
+        "...KWWWWWWWK....",
+        "...KWWKKKWWK....",
+        "...KWWWWWWWK....",
+        "...KWWWWWWKKK...",
+        "...KWWWWWKKRRK..",
+        "...KWWWWKRRRK...",
+        "...KWWWKRRK.....",
+        "...KKKKKKK......",
+        "................",
+        "................",
+    },
+    /* DESK_CODEEDIT: コードエディター (暗い窓と括弧)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KBBBBBBBBBBBBK.",
+        ".KKKKKKKKKKKKKK.",
+        ".KKBBKKKKKKBBKK.",
+        ".KBKKKKKKKKKKBK.",
+        ".KKBBKKGGGGKKKK.",
+        ".KKKKBBKKKKKKKK.",
+        ".KKKKBBKKOOOKKK.",
+        ".KKBBKKKKKKKKKK.",
+        ".KBKKKKKKKKKKBK.",
+        ".KKBBKKKKKKBBKK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_REGEX: 正規表現テスター (虫眼鏡と *). */
+    {
+        "................",
+        "...KKKKKKK......",
+        ".KKbbbbbbbKK....",
+        ".KbbbObObbbK....",
+        ".KbbbbObbbbK....",
+        ".KbbOOOOObbK....",
+        ".KbbbbObbbbK....",
+        ".KbbbObObbbK....",
+        ".KKbbbbbbbKK....",
+        "...KKKKKKK.KK...",
+        "..........KKK...",
+        "...........KKK..",
+        "............KK..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_JSONXML: JSON・XMLビューアー ({ } と </>)。 */
+    {
+        "................",
+        "..KKK....KKK....",
+        ".KbbbK..KbbbK...",
+        ".KbObK..KbObK...",
+        "..KbK....KbK....",
+        "..KbK....KbK....",
+        ".KbObK..KbObK...",
+        ".KbbbK..KbbbK...",
+        "..KKK....KKK....",
+        "....KKKKKKKK....",
+        "....KbbbbbbK....",
+        "....KbOOOObK....",
+        "....KbbbbbbK....",
+        "....KKKKKKKK....",
+        "................",
+        "................",
+    },
+    /* DESK_HEXEDIT: 16進エディター (バイト列の格子)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KbbbbbbbbbbbbK.",
+        ".KbWWbOObWWbbK..",
+        ".KbbbbbbbbbbbbK.",
+        ".KbOObWWbOObbK..",
+        ".KbbbbbbbbbbbbK.",
+        ".KbWWbOObWWbbK..",
+        ".KbbbbbbbbbbbbK.",
+        ".KbOObWWbOObbK..",
+        ".KbbbbbbbbbbbbK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_DIFFVIEW: 差分ビューアー (左右の紙と
+     * 削除の赤・追加の緑)。 */
+    {
+        "................",
+        "................",
+        "................",
+        ".KKKKKK..KKKKKK.",
+        ".KeeeeK..KeeeeK.",
+        ".KeRRRK..KeGGGK.",
+        ".KeeeeK..KeeGeK.",
+        ".KedddK..KedddK.",
+        ".KeeeeK..KeeeeK.",
+        ".KeRRRK..KeGGGK.",
+        ".KeeeeK..KeeGeK.",
+        ".KedddK..KedddK.",
+        ".KKKKKK..KKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_ENCODE: エンコード変換 (左右の紙と
+     * 変換の矢印)。 */
+    {
+        "................",
+        "................",
+        ".KKKKKK..KKKKKK.",
+        ".KBBBBK..KCCCCK.",
+        ".KBWWBK..KCWCCK.",
+        ".KBWBWKGGKCWWCK.",
+        ".KBWWBKGGKCWCCK.",
+        ".KBBBBK..KCCCCK.",
+        ".KKKKKK..KKKKKK.",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_APICLIENT: APIクライアント (左右の
+     * 端末と往復の矢印)。 */
+    {
+        "................",
+        "................",
+        ".KKKK....KKKK...",
+        ".KCCCK..KGGGK...",
+        ".KCWCKGGKCWGK...",
+        ".KCCCK..KGGGK...",
+        "...KK....KK.....",
+        "..KKK....KKK....",
+        ".KBBBK..KYYYK...",
+        ".KBWBKYYKBWBK...",
+        ".KBBBK..KYYYK...",
+        "...KK....KK.....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_DBBROWSER: データベースブラウザー
+     * (円柱のデータベースと表の行)。 */
+    {
+        "................",
+        "................",
+        "...KKKKKKKKK....",
+        "..KCCCCCCCCCK...",
+        "..KCWCCCCCCCK...",
+        "..KCCCCCCCCCK...",
+        "..KKKKKKKKKKK...",
+        "..KBBBBBBBBBK...",
+        "..KBWWBWWBWBK...",
+        "..KBBBBBBBBBK...",
+        "..KKKKKKKKKKK...",
+        "...KKKKKKKKK....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_GITCLIENT: Gitクライアント
+     * (枝分かれとコミットの丸)。 */
+    {
+        "................",
+        "................",
+        "..KK............",
+        ".KWWK...KK......",
+        ".KWOK..KWWK.....",
+        "..KK..KWOK......",
+        "..K....KK.......",
+        "..K...K.........",
+        "..K..K..........",
+        ".KWWK...........",
+        ".KWOK...KK......",
+        "..KK...KWWK.....",
+        ".......KWOK.....",
+        "........KK......",
+        "................",
+        "................",
+    },
+    /* DESK_PCAPVIEW: パケット解析
+     * (波形と虫眼鏡)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKK..",
+        ".KWWWWWWWWWWWK..",
+        ".KWBBKWGGKWRRK..",
+        ".KWBBKWGGKWRRK..",
+        ".KWWWWWWWWWWWK..",
+        ".KWGGKWRRKWBBK..",
+        ".KWGGKWRRKWBBK..",
+        ".KWWWWWWWWWWWK..",
+        ".KKKKKKKKKKKKK..",
+        "..........KK....",
+        ".........KCCK...",
+        ".........KCCK...",
+        "..........KK....",
+        "................",
+        "................",
+    },
+    /* DESK_STARTUP: スタートアップ管理。 */
+    {
+        "................",
+        ".......KK.......",
+        "......KAAK......",
+        ".....KAAAAK.....",
+        "....KAAKKAAK....",
+        "...KAAK..KAAK...",
+        "..KAAK....KAAK..",
+        "..KAAK....KAAK..",
+        "...KAAK..KAAK...",
+        "....KAAKKAAK....",
+        ".....KAAAAK.....",
+        "......KAAK......",
+        ".......KK.......",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_UNINSTALLER: アンインストーラー。 */
+    {
+        "................",
+        "..KKKKKKKKKK....",
+        "..KWWWWWWWWK....",
+        "..KWRRRRRRWK....",
+        "..KWWWWWWWWK....",
+        "..KWRRRRRRWK....",
+        "..KWWWWWWWWK....",
+        "..KKKKKKKKKK....",
+        ".......KK.......",
+        "......KRRK......",
+        ".....KRRRRK.....",
+        "....KRRRRRRK....",
+        ".....KRRRRK.....",
+        "......KRRK......",
+        "................",
+        "................",
+    },
+    /* DESK_DISKUSAGE: ディスク使用量。 */
+    {
+        "................",
+        "....KKKKKKKK....",
+        "..KKWWWWWWWWKK..",
+        ".KWWKKKKKKKKWWK.",
+        ".KWKRRRRRRRRKWK.",
+        "KWKRRRRRRRRRRKWK",
+        "KWKRWWWWWWWWWRWK",
+        "KWKRWKKKKKKKWRWK",
+        "KWKRWKRRRRKWRWK.",
+        ".KWKRRRRRRRRKWK.",
+        ".KWWKKKKKKKKWWK.",
+        "..KKWWWWWWWWKK..",
+        "....KKKKKKKK....",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_FILESEARCH: 高速ファイル検索。 */
+    {
+        "................",
+        "....KKKKKKKK....",
+        "..KKWWWWWWWWKK..",
+        ".KWWKKKKKKKKWWK.",
+        ".KWK........KWK.",
+        "KWK..KKKK....KWK",
+        "KWK.KWWWWK...KWK",
+        "KWK.KWKKWK...KWK",
+        ".KWK.KWWK...KWK.",
+        ".KWWK..KK.KWK...",
+        "..KKWWWWWWKK....",
+        "....KKKKKK.KK...",
+        ".........KRRK...",
+        "..........KK....",
+        "................",
+        "................",
+    },
+    /* DESK_DUPFINDER: 重複ファイル検索。 */
+    {
+        "................",
+        "..KKKKKKKK......",
+        ".KWWWWWWWWK.....",
+        ".KWKKKKKKWK.KKK.",
+        ".KWK....KWKKWWWK",
+        ".KWK....KWKWKKWK",
+        ".KWK....KWKWKKWK",
+        ".KWWWWWWWWKWKKWK",
+        "..KKKKKKKK.KWWWK",
+        "...........KKKK.",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SHREDDER: ファイル完全消去。 */
+    {
+        "................",
+        "..KKKKKKKKKK....",
+        ".KWWWWWWWWWWK...",
+        ".KWKKKKKKKKWK...",
+        ".KWK.K..K.KWK...",
+        ".KWK..KK..KWK...",
+        ".KWK.K..K.KWK...",
+        ".KWKKKKKKKKWK...",
+        ".KWWWWWWWWWWK...",
+        "..KKKKKKKKKK....",
+        "....K....K......",
+        "....K....K......",
+        "...KK....KK.....",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SYSINFO: システム情報。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKKKKKKKWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKKK.KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKK...KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKK..KWK.",
+        ".KWK........KWK.",
+        ".KWWWWWWWWWWWWK.",
+        "..KKKKKKKKKKKK..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_FONTMGR: フォント管理。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKKKKKKKWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKKK.KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKK...KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKK..KWK.",
+        ".KWK........KWK.",
+        ".KWWWWWWWWWWWWK.",
+        "..KKKKKKKKKKKK..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SCHEDULER: タスクスケジューラ。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKKKKKKKWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKKK.KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKK...KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKK..KWK.",
+        ".KWK........KWK.",
+        ".KWWWWWWWWWWWWK.",
+        "..KKKKKKKKKKKK..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_CLIPHIST: クリップボード履歴。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        ".KWWWWWWWWWWWWK.",
+        ".KWKKKKKKKKKKWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKKK.KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKK...KWK.",
+        ".KWK........KWK.",
+        ".KWK.KKKKK..KWK.",
+        ".KWK........KWK.",
+        ".KWWWWWWWWWWWWK.",
+        "..KKKKKKKKKKKK..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_VAULT: パスワードマネージャー。 */
+    {
+        "................",
+        ".....KKKKKK.....",
+        "....K......K....",
+        "....K.KKKK.K....",
+        "...KKKKKKKKKK...",
+        "...KWWWWWWWWK...",
+        "...KWKKKKKKWK...",
+        "...KWK.KK.KWK...",
+        "...KWK.KK.KWK...",
+        "...KWKKKKKKWK...",
+        "...KWWWWWWWWK...",
+        "...KKKKKKKKKK...",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PWGEN: パスワード生成器。 */
+    {
+        "................",
+        "..KKKKKK........",
+        ".K......K.......",
+        ".K.KKKK.K.KKKK..",
+        ".K.K..K.K....K..",
+        ".K.KKKK.K.KKKK..",
+        ".K......K....K..",
+        "..KKKKKK..KKKK..",
+        "................",
+        "...K.K.K.K.K....",
+        "..KKKKKKKKKKK...",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_FILECRYPT: ファイル暗号化。 */
+    {
+        "................",
+        "...KKKKKKKK.....",
+        "...KWWWWWWK.K...",
+        "...KWKKKKWK.KK..",
+        "...KWWWWWWK.....",
+        "...KWKKKKWK.....",
+        "...KWWWWWWK.....",
+        "...KWKKKKWK.....",
+        "...KWWWWWWK.....",
+        "...KKKKKKKK.....",
+        ".....KKKK.......",
+        "....K.KK.K......",
+        ".....KKKK.......",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_TOTPAPP: 認証アプリ (鍵と時計)。 */
+    {
+        "................",
+        ".....KKKKKK.....",
+        "....K......K....",
+        "...K...KK...K...",
+        "...K...KK...K...",
+        "...K...KKKK.K...",
+        "....K......K....",
+        ".....KKKKKK.....",
+        ".......KK.......",
+        "...KKKKKKKKKK...",
+        "...KWWWWWWWWK...",
+        "...KWKKKKKKWK...",
+        "...KWWWWWWWWK...",
+        "...KKKKKKKKKK...",
+        "................",
+        "................",
+    },
+    /* DESK_CERTMGR: 証明書マネージャー (証明書と印)。 */
+    {
+        "................",
+        "..KKKKKKKKKK....",
+        "..KWWWWWWWWK....",
+        "..KWKKKKKKWK....",
+        "..KWWWWWWWWK....",
+        "..KWKKKKWWWK....",
+        "..KWWWWWWWWK....",
+        "..KWKKK.KKKK....",
+        "..KWWWW.KRRK....",
+        "..KKKKKKRRRRK...",
+        ".......KRRRRK...",
+        ".......KK.KK....",
+        "......KK...KK...",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_FIREWALL: ファイアウォール管理 (レンガ壁と炎)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KRRRKRRRKRRRRK.",
+        ".KKKKKKKKKKKKKK.",
+        ".KRRKRRRKRRRK...",
+        ".KKKKKKKKKKKK...",
+        ".KRRRKRRRKRRK...",
+        ".KKKKKKKKKKKK...",
+        ".KRRKRRRKRRRK...",
+        ".KKKKKKKKKKKK...",
+        ".......KK.......",
+        "......KYYK......",
+        ".....KYRRYK.....",
+        "......KRRK......",
+        ".......KK.......",
+        "................",
+    },
+    /* DESK_SECCHECK: セキュリティ診断 (盾とチェック)。 */
+    {
+        "................",
+        "..KKKKKKKKKKKK..",
+        ".KBBBBBBBBBBBBK.",
+        ".KBBBBBBBBBBBBK.",
+        ".KBBBWWKBBBBBBK.",
+        ".KBBWWWKBBBBBBK.",
+        ".KBWWKBBBBBBBBK.",
+        ".KBBWKBBBBBBBBK.",
+        ".KBBBKKBBBBBBBK.",
+        ".KBBBBBBBBBBBBK.",
+        "..KBBBBBBBBBBK..",
+        "...KBBBBBBBBK...",
+        "....KBBBBBBK....",
+        ".....KBBBBK.....",
+        "......KKKK......",
+        "................",
+    },
+    /* DESK_USBKEY: USB認証キー管理 (USBメモリと鍵)。 */
+    {
+        "................",
+        ".....KKKK.......",
+        "....KWWWWK..KK..",
+        "....KWKKWK.KYYK.",
+        "....KWWWWK.KYYK.",
+        "....KKKKKK..KK..",
+        "....KBBBBK......",
+        "....KBBBBK.KKK..",
+        "....KBBBBK.K.K..",
+        "....KBBBBKKKK...",
+        "....KBBBBK......",
+        "....KBBBBK......",
+        ".....KKKK.......",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_AUDITREPORT: 台帳のページ + 棒グラフ
+     * (監査レポートの集計)。 */
+    {
+        "................",
+        "...KKKKKKKKK....",
+        "...KBBBBBBBK....",
+        "...KWWWWWWWK....",
+        "...KWKWWKWK....",
+        "...KWKWWKWK....",
+        "...KWKWKKWK....",
+        "...KWKWKKWK....",
+        "...KWWWWWWWK....",
+        "...KWgggggWK....",
+        "...KWWWWWWWK....",
+        "...KBBBBBBBK....",
+        "...KKKKKKKKK....",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SECNOTES: 鍵穴付きのノート (秘密メモ)。 */
+    {
+        "................",
+        "...KKKKKKKKK....",
+        "...KWWWWWWWK....",
+        "...KWKKKKKWK....",
+        "...KWK...KWK....",
+        "...KWK.K.KWK....",
+        "...KWKKKKKWK....",
+        "...KWWK.KWWK....",
+        "...KWWKKKWWK....",
+        "...KWWWWWWWK....",
+        "...KWgggggWK....",
+        "...KWWWWWWWK....",
+        "...KKKKKKKKK....",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_VNC: リモートデスクトップ。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KBBBBBBBBBBBBK.",
+        ".KBWWWWWWWWWWBK.",
+        ".KBWKKKKKKKKWBK.",
+        ".KBWKggggggKWBK.",
+        ".KBWKgKKKKgKWBK.",
+        ".KBWKgKWWKgKWBK.",
+        ".KBWKgKKKKgKWBK.",
+        ".KBWKggggggKWBK.",
+        ".KBWKKKKKKKKWBK.",
+        ".KBWWWWWWWWWWBK.",
+        ".KBBBBBBBBBBBBK.",
+        ".KKKKKKKKKKKKKK.",
+        ".......KK.......",
+        "......KKKK......",
+    },
+    /* DESK_FTP: FTPクライアント。 */
+    {
+        "................",
+        "...KKKKKKKKKK...",
+        "..KBBBBBBBBBBK..",
+        "..KBWWWWWWWWBK..",
+        "..KBWKKKKKKWBK..",
+        "..KBWKggggKWBK..",
+        "..KBWKgKKgKWBK..",
+        "..KBWKgKKgKWBK..",
+        "..KBWKggggKWBK..",
+        "..KBWKKKKKKWBK..",
+        "..KBWWWWWWWWBK..",
+        "..KBBBBBBBBBBK..",
+        "...KKKKKKKKKK...",
+        ".......KK.......",
+        "......KBBK......",
+        ".....KBBBBK.....",
+    },
+    /* DESK_SPEED: ネットワーク速度測定。 */
+    {
+        "................",
+        ".....KKKKKK.....",
+        "...KKBBBBBBKK...",
+        "..KBBWWWWWWBBK..",
+        ".KBWWKKKKKKWWBK.",
+        ".KBWK......KWBK.",
+        "KBWK...RR...KWBK",
+        "KBWK....RR..KWBK",
+        "KBWK.....RR.KWBK",
+        ".KBWK......KWBK.",
+        ".KBWWKKKKKKWWBK.",
+        "..KBBWWWWWWBBK..",
+        "...KKBBBBBBKK...",
+        ".....KKKKKK.....",
+        "................",
+        "................",
+    },
+    /* DESK_PORTSCAN: ポートスキャナー。 */
+    {
+        "................",
+        "..##########....",
+        "..#........#....",
+        "..#.##..##.#....",
+        "..#........#....",
+        "..#.##..##.#....",
+        "..#........#....",
+        "..#.##..##.#....",
+        "..#........#....",
+        "..##########....",
+        ".......##.......",
+        "......####......",
+        ".....######.....",
+        "....########....",
+        "...##########...",
+        "................",
+    },
+    /* DESK_DNSLOOK: DNSルックアップ。 */
+    {
+        "................",
+        ".....######.....",
+        "...##......##...",
+        "..#..######..#..",
+        "..#.#......#.#..",
+        "..#.#.####.#.#..",
+        "..#.#.#..#.#.#..",
+        "..#.#.####.#.#..",
+        "..#.#......#.#..",
+        "..#..######..#..",
+        "...##......##...",
+        ".....######.....",
+        "................",
+        "....########....",
+        "...#........#...",
+        "................",
+    },
+    /* DESK_WOL: Wake-on-LAN。 */
+    {
+        "................",
+        ".......##.......",
+        "......####......",
+        ".....##..##.....",
+        "....##....##....",
+        "....#......#....",
+        "....#..##..#....",
+        "....#..##..#....",
+        "....#..##..#....",
+        "....#......#....",
+        ".....#....#.....",
+        "......####......",
+        ".......##.......",
+        "................",
+        "....########....",
+        "................",
+    },
+    /* DESK_SHARE: 共有フォルダー。 */
+    {
+        "................",
+        "................",
+        "..##########....",
+        "..#........#....",
+        "..#..####..#....",
+        "..#.#....#.#....",
+        "..#.#.##.#.#....",
+        "..#.#....#.#....",
+        "..#..####..#....",
+        "..#........#....",
+        "..##########....",
+        ".......##.......",
+        "......####......",
+        ".....######.....",
+        "................",
+        "................",
+    },
+    /* DESK_TRAFFIC: 通信量モニター (上下矢印と棒グラフ)。 */
+    {
+        "................",
+        ".....##.........",
+        "....####........",
+        "...######.......",
+        ".....##....#....",
+        ".....##....#....",
+        ".....##...##....",
+        ".....##...##....",
+        ".....##..###....",
+        "..##.##..###....",
+        "...####.####....",
+        "....##..####....",
+        "........####....",
+        "..############..",
+        "................",
+        "................",
+    },
+    /* DESK_DOWNLOAD: ダウンロードマネージャー
+     * (下矢印と受け皿)。 */
+    {
+        "................",
+        ".......##.......",
+        ".......##.......",
+        ".......##.......",
+        ".......##.......",
+        "...#...##...#...",
+        "....#..##..#....",
+        ".....#.##.#.....",
+        "......####......",
+        ".......##.......",
+        "................",
+        "..#..........#..",
+        "..#..........#..",
+        "..############..",
+        "................",
+        "................",
+    },
+    /* DESK_CONNLIST: ネットワーク接続一覧
+     * (ノードと接続線の一覧)。 */
+    {
+        "................",
+        "..##............",
+        ".####....######.",
+        "..##............",
+        "..##............",
+        "..##....######..",
+        ".####...........",
+        "..##............",
+        "..##............",
+        "..##....######..",
+        ".####...........",
+        "..##............",
+        "..##....######..",
+        ".####...........",
+        "................",
+        "................",
+    },
+    /* DESK_VIDEDIT: 動画編集 (フィルムと再生三角)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKeBBBBeKKKK.",
+        ".KWWKeBBBBBeWWK.",
+        ".KWWKeBBBeeKWWK.",
+        ".KKKKeBBeeeKKKK.",
+        ".KWWKeBeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKeRRRReKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+    },
+    /* DESK_AUDEDIT: 音声編集。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKe..G..eKWWK.",
+        ".KWWKe..G..eKWWK.",
+        ".KWWKe.GGG.eKWWK.",
+        ".KWWKeGGGGG.eKWWK.",
+        ".KWWKeGGGGG.eKWWK.",
+        ".KWWKe.GGG.eKWWK.",
+        ".KWWKe..G..eKWWK.",
+        ".KWWKe..G..eKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SCREC: 画面録画。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeRRReeKWWK.",
+        ".KWWKeRRRRReKWWK.",
+        ".KWWKeRRRRReKWWK.",
+        ".KWWKeRRRRReKWWK.",
+        ".KWWKeeRRReeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SHOTEDIT: スクリーンショット編集。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeRRRRRReKWWK.",
+        ".KWWKeR....ReKWWK.",
+        ".KWWKeR....ReKWWK.",
+        ".KWWKeR....ReKWWK.",
+        ".KWWKeR....ReKWWK.",
+        ".KWWKeRRRRRReKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_IMGCONV: 画像一括変換。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeBBBBBBeKWWK.",
+        ".KWWKeB....BeKWWK.",
+        ".KWWKeB....BeKWWK.",
+        ".KWWKeB....BeKWWK.",
+        ".KWWKeB....BeKWWK.",
+        ".KWWKeBBBBBBeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_IMGSHRINK: 画像圧縮。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeGGGGGGeKWWK.",
+        ".KWWKeG....GeKWWK.",
+        ".KWWKeG....GeKWWK.",
+        ".KWWKeG....GeKWWK.",
+        ".KWWKeG....GeKWWK.",
+        ".KWWKeGGGGGGeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PHOTOEDIT: 写真調整。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_TAGEDIT: 音楽タグ編集。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeY.KK.YeKWWK.",
+        ".KWWKeY.KK.YeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PODCAST: ポッドキャスト。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeY.KK.YeKWWK.",
+        ".KWWKeY.KK.YeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_MEDIALIB: メディアライブラリ。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKKK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeY.KK.YeKWWK.",
+        ".KWWKeY.KK.YeKWWK.",
+        ".KWWKeY....YeKWWK.",
+        ".KWWKeYYYYYYeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KWWKeeeeeeKWWK.",
+        ".KKKKKKKKKKKKKK.",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SVGEDIT: SVGエディター。 */
+    {
+        "................",
+        "..############..",
+        "..#..........#..",
+        "..#..######..#..",
+        "..#..#....#..#..",
+        "..#..#....#..#..",
+        "..#..######..#..",
+        "..#..........#..",
+        "..#....##....#..",
+        "..#...####...#..",
+        "..#....##....#..",
+        "..#..........#..",
+        "..############..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PIXELEDIT: アイコン/ピクセルエディター。 */
+    {
+        "................",
+        "..####..####....",
+        "..####..####....",
+        "........####....",
+        "..####..........",
+        "..####..####....",
+        "........####....",
+        "..####..####....",
+        "..####..........",
+        "........####....",
+        "..####..####....",
+        "..####..####....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PALETTE: カラーパレット。 */
+    {
+        "................",
+        "....########....",
+        "..##........##..",
+        ".#..##....##..#.",
+        ".#............#.",
+        "#....##..##....#",
+        "#..............#",
+        "#......##......#",
+        ".#............#.",
+        ".#....####....#.",
+        "..##........##..",
+        "....########....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_WATERMARK: 透かし入れ。 */
+    {
+        "................",
+        "..############..",
+        "..#..........#..",
+        "..#..........#..",
+        "..#..........#..",
+        "..#..........#..",
+        "..#..........#..",
+        "..#....##....#..",
+        "..#...####...#..",
+        "..#..######..#..",
+        "..#..........#..",
+        "..#..........#..",
+        "..############..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_MOSAIC: モザイク/ぼかし。 */
+    {
+        "................",
+        ".####.####.####.",
+        ".#..#.#..#.#..#.",
+        ".####.####.####.",
+        "................",
+        ".####.####.####.",
+        ".#..#.#..#.#..#.",
+        ".####.####.####.",
+        "................",
+        ".####.####.####.",
+        ".#..#.#..#.#..#.",
+        ".####.####.####.",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_GIFANIM: GIFアニメ作成。 */
+    {
+        "................",
+        "..############..",
+        "..#..........#..",
+        "..#..##......#..",
+        "..#..###.....#..",
+        "..#..####....#..",
+        "..#..###.....#..",
+        "..#..##......#..",
+        "..#..........#..",
+        "..############..",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_QRCODE: QRコード。 */
+    {
+        "................",
+        ".#####...#####..",
+        ".#...#...#...#..",
+        ".#.#.#.#.#.#.#..",
+        ".#...#...#...#..",
+        ".#####.#.#####..",
+        ".......#........",
+        ".##.#.###.##.#..",
+        "..#..#...#..#...",
+        ".#.###.#.###.#..",
+        ".#####...#..#...",
+        ".#...#.#.##.#...",
+        ".#.#.#...#...#..",
+        ".#...#.###.##...",
+        ".#####.#.#..###..",
+        "................",
+    },
+    /* DESK_BARCODE: バーコード。 */
+    {
+        "................",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        ".#.#..#.#..#.#..",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_MODEL3D: 3Dモデリング。 */
+    {
+        "................",
+        ".....######.....",
+        "....#......#....",
+        "...#........#...",
+        "..############..",
+        "..#....#.....#..",
+        "..#.....#....#..",
+        "..#......#...#..",
+        "..#.......#..#..",
+        "..#........#.#..",
+        "..#........###..",
+        "..#..........#..",
+        "..############..",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_COLORPICK: カラーピッカー。 */
+    {
+        "................",
+        "...........##...",
+        "..........####..",
+        ".........##.#...",
+        "........##......",
+        ".......##.......",
+        "......##........",
+        ".....##.........",
+        "....##..........",
+        "...##...........",
+        "..####..........",
+        "..####..........",
+        "...##...........",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_DICT: 辞書。 */
+    {
+        "................",
+        "...##########...",
+        "...#........#...",
+        "...#..####..#...",
+        "...#........#...",
+        "...#..####..#...",
+        "...#........#...",
+        "...#..####..#...",
+        "...#........#...",
+        "...#..##....#...",
+        "...#........#...",
+        "...##########...",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_FLASHCARD: フラッシュカード。 */
+    {
+        "................",
+        "....#########...",
+        "....#.......#...",
+        "..#########.#...",
+        "..#.......#.#...",
+        "..#..###..#.#...",
+        "..#.......###...",
+        "..#..#####......",
+        "..#.......#.....",
+        "..#..###..#.....",
+        "..#.......#.....",
+        "..#########.....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_SRS: 間隔反復学習。 */
+    {
+        "................",
+        "..############..",
+        "..#..........#..",
+        "..#.##....##.#..",
+        "..#..........#..",
+        "..#...####...#..",
+        "..#..........#..",
+        "..#.##....##.#..",
+        "..#..........#..",
+        "..#...####...#..",
+        "..#..........#..",
+        "..############..",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_FUNCGRAPH: 関数グラフ。 */
+    {
+        "................",
+        "..#.............",
+        "..#.........##..",
+        "..#........#..#.",
+        "..#.......#.....",
+        "..#......#......",
+        "..#.....#.......",
+        "..############..",
+        "..#...#.........",
+        "..#..#..........",
+        "..#.#...........",
+        "..##............",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_UNITCONV: 単位変換。 */
+    {
+        "................",
+        "..#####..#####..",
+        "..#...#..#...#..",
+        "..#...#..#...#..",
+        "..#####..#####..",
+        "....#......#....",
+        "...###....###...",
+        "..#.#.#..#.#.#..",
+        "...###....###...",
+        "....#......#....",
+        "..#####..#####..",
+        "..#...#..#...#..",
+        "..#...#..#...#..",
+        "..#####..#####..",
+        "................",
+        "................",
+    },
+    /* DESK_PTABLE: 周期表。 */
+    {
+        "................",
+        ".##..........##.",
+        ".##..........##.",
+        ".##.##.##.##.##.",
+        ".##.##.##.##.##.",
+        ".##############.",
+        ".##############.",
+        ".##############.",
+        ".##############.",
+        ".##############.",
+        "....########....",
+        "....########....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_WORLDMAP: 世界地図。 */
+    {
+        "................",
+        "....########....",
+        "..##........##..",
+        ".#..##....##..#.",
+        ".#....####....#.",
+        "#......##......#",
+        "#...##....##...#",
+        "#......##......#",
+        ".#....####....#.",
+        ".#..##....##..#.",
+        "..##........##..",
+        "....########....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_TYPING: タイピング練習。 */
+    {
+        "................",
+        ".##############.",
+        ".#............#.",
+        ".#.##.##.##.#.#.",
+        ".#............#.",
+        ".#.##.##.##.#.#.",
+        ".#............#.",
+        ".#..########..#.",
+        ".#............#.",
+        ".##############.",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_PROGLEARN: プログラミング学習。 */
+    {
+        "................",
+        ".##############.",
+        ".#............#.",
+        ".#.##.........#.",
+        ".#..##........#.",
+        ".#...##.......#.",
+        ".#..##........#.",
+        ".#.##....##...#.",
+        ".#............#.",
+        ".##############.",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_BOOKS: 読書管理。 */
+    {
+        "................",
+        ".#######.#######",
+        ".#.....#.#.....#",
+        ".#.###.#.#.###.#",
+        ".#.....#.#.....#",
+        ".#.###.#.#.###.#",
+        ".#.....#.#.....#",
+        ".#.###.#.#.###.#",
+        ".#.....#.#.....#",
+        ".#######.#######",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_READER: スクリーンリーダー。 */
+    {
+        "................",
+        "....########....",
+        "...#........#...",
+        "..#..######..#..",
+        ".#..#......#..#.",
+        ".#..#..##..#..#.",
+        "..#..#....#..#..",
+        "...#..####..#...",
+        "....########....",
+        ".......##.......",
+        "......#..#......",
+        ".....#....#.....",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_MAGNIFY: 拡大鏡。 */
+    {
+        "................",
+        "...########.....",
+        "..#........#....",
+        ".#...####...#...",
+        ".#..#....#..#...",
+        ".#..#....#..#...",
+        "..#..####..#....",
+        "...########.....",
+        "........##......",
+        ".........##.....",
+        "..........##....",
+        "...........##...",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_OSKAPP: 画面キーボード。 */
+    {
+        "................",
+        ".##############.",
+        ".#..#..#..#..#..",
+        ".##############.",
+        ".#..#..#..#..#..",
+        ".##############.",
+        ".#....####....#.",
+        ".##############.",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_TRANSCRIBE: 音声文字起こし。 */
+    {
+        "................",
+        ".......#........",
+        "......###.......",
+        "......###.......",
+        "......###.......",
+        ".....#####......",
+        "..#..#####..#...",
+        "...#.#####.#....",
+        "....#######.....",
+        ".......#........",
+        "....#######.....",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_KEYREMAP: キーリマップ。 */
+    {
+        "................",
+        ".KKKKKK..KKKKK..",
+        ".K....K..K...K..",
+        ".K.CC.K..K.C.K..",
+        ".K....K..K...K..",
+        ".KKKKKK..KKKKK..",
+        ".....##.........",
+        "....####........",
+        "...##..##.......",
+        "..##....##......",
+        ".KKKKKK..KKKKK..",
+        ".K....K..K...K..",
+        ".K.CC.K..K.C.K..",
+        ".K....K..K...K..",
+        ".KKKKKK..KKKKK..",
+        "................",
+    },
+    /* DESK_CVDSIM: 色覚シミュレーション。 */
+    {
+        "................",
+        ".KKKKKKKKKKKKK..",
+        ".KRRRGGGBBBK....",
+        ".KRRRGGGBBBK....",
+        ".KRRRGGGBBBK....",
+        ".KYYYCCCMMMK....",
+        ".KYYYCCCMMMK....",
+        ".KWWW...KKKK....",
+        ".KWWW...K..K....",
+        ".KKKKKKKKKKKK...",
+        ".....##.........",
+        "....####........",
+        "...##..##.......",
+        "..##....##......",
+        "................",
+        "................",
+    },
+    /* DESK_POINTER: ポインター支援 (矢印と滞留リング)。 */
+    {
+        "................",
+        ".KK.............",
+        ".KWWK...........",
+        ".KWWWK....CCC...",
+        ".KWWWWK..C...C..",
+        ".KWWWWWK.C.....C",
+        ".KWWWWWWKC.....C",
+        ".KWWWWK..C.....C",
+        ".KWWKWWK..C...C..",
+        ".KWK.KWWK..CCC...",
+        ".KK...KWWK......",
+        ".......KK.......",
+        "................",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_BRAILLE: 点字変換 (6 点セル)。 */
+    {
+        "................",
+        ".KKKKKKKKKKKK...",
+        ".KWW..WWK.......",
+        ".KWW..KKK.......",
+        ".KKK..WWK.......",
+        ".KWW..KKK.......",
+        ".KKK..WWK.......",
+        ".KKKKKKKKKKK....",
+        "................",
+        ".....KKKK.......",
+        "....K....K......",
+        "....K.KK.K......",
+        ".....KKKK.......",
+        "................",
+        "................",
+        "................",
+    },
+    /* DESK_CAPTIONS: 字幕生成。 */
+    {
+"................",
+".KKKKKKKKKKKKKK.",
+".KWWWWWWWWWWWWK.",
+".KWKKKKKKKKKKWK.",
+".KWKWWWWWWWWKWK.",
+".KWKKKKKKKKKKWK.",
+".KWWWWWWWWWWWWK.",
+".KKKKKKKKKKKKKK.",
+"................",
+"..KKKKKKKKKK....",
+"..KWWWWWWWWK....",
+"................",
+"...KKKKKKKK.....",
+"...KWWWWWWK.....",
+"................",
+"................",
+    },
+    /* DESK_GESTURE: ジェスチャー設定。 */
+    {
+"................",
+".....KKKK.......",
+"....KWWWWK......",
+"....KWKKWK......",
+"....KWKKWK......",
+"....KWWWWK......",
+".....KKKK.......",
+".......K........",
+".......K........",
+".......KKKKKK...",
+"............K...",
+"............K...",
+".......KKKKKK...",
+".......K........",
+".......K........",
+"................",
+    },
+    /* DESK_KAKEIBO: 家計簿。 */
+    {
+"................",
+"..KKKKKKKKKK....",
+"..KWWWWWWWWK....",
+"..KWKKKKKKWK....",
+"..KWWWWWWWWK....",
+"..KWKKKKKWWK....",
+"..KWWWWWWWWK....",
+"..KWKKKKKKWK....",
+"..KWWWWWWWWK....",
+"..KKKKKKKKKK....",
+".....K..K.......",
+"....KK..KK......",
+"...K......K.....",
+"..KK......KK....",
+"................",
+"................",
+    },
+    /* DESK_HEALTH: 健康記録。 */
+    {
+"................",
+".......KK.......",
+"......KWWK......",
+"......KWWK......",
+"..KKKKKWWKKKKK..",
+".KWWWWWWWWWWWWK.",
+".KWWWWWWWWWWWWK.",
+"..KKKKKWWKKKKK..",
+"......KWWK......",
+"......KWWK......",
+".......KK.......",
+"................",
+"..KKKKKKKKKK....",
+"..KWWWWWWWWK....",
+"................",
+"................",
+    },
+    /* DESK_RECIPE: レシピ管理。 */
+    {
+"................",
+"....KKKKKKKK....",
+"...KWWWWWWWWK...",
+"...KWKKKKKKWK...",
+"...KWK....KWK...",
+"...KWK.KK.KWK...",
+"...KWK....KWK...",
+"...KWKKKKKKWK...",
+"...KWWWWWWWWK...",
+"....KKKKKKKK....",
+"..KK........KK..",
+".KWWK......KWWK.",
+".KWWK......KWWK.",
+"..KK........KK..",
+"................",
+"................",
+    },
+    /* DESK_WEATHER: 天気。 */
+    {
+"................",
+".....KKKK.......",
+"....KWWWWK..K...",
+"...KWWWWWWK.K.K.",
+"...KWWWWWWKK....",
+"....KKKKKK......",
+"..KKKKKKKKKK....",
+".KWWWWWWWWWWK...",
+"KWWWWWWWWWWWWK..",
+".KKKKKKKKKKKK...",
+"...K..K..K......",
+"..K..K..K.......",
+"...K..K..K......",
+"................",
+"................",
+"................",
+    },
+    /* DESK_OFFMAP: オフライン地図。 */
+    {
+"................",
+".KKKKKKKKKKKKKK.",
+".KWWK....KWWWWK.",
+".KWK.KK...KWK.K.",
+".K...KWWK....K..",
+".K.KK..KWKKK.K..",
+".KWK....K...KK..",
+".K.KKKK.K.KK.K..",
+".K....KWK..K.K..",
+".KKKK.K.KKKK.K..",
+".KWWK...KWWK.K..",
+".KWWK.KK....K...",
+".KKKKKKKKKKKKKK.",
+"................",
+"................",
+"................",
+    },
+    /* DESK_WORLDCLOCK: 世界時計。 */
+    {
+"................",
+".....KKKKKK.....",
+"...KKWWWWWWKK...",
+"..KWWWWKWWWWK...",
+".KWWWWWWKWWWWK..",
+".KWWWWWWKWWWK...",
+"KWWWWWWWWKWWWK..",
+"KWWWWWWWWKKWWK..",
+"KWWWWWWWWWWWWK..",
+".KWWWWWWWWWWK...",
+".KWWWWWWWWWWK...",
+"..KWWWWWWWWK....",
+"...KKWWWWKK.....",
+".....KKKKKK.....",
+"................",
+"................",
+    },
+    /* DESK_POMODORO: ポモドーロタイマー。 */
+    {
+"................",
+".....KKKKKK.....",
+"...KKWWWWWWKK...",
+"..KWWWWWWWWWWK..",
+".KWWKKKKKKKKWWK.",
+".KWKWWWWWWWWKWK.",
+"KWKWWKKKKKKWWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWKWWKKWWKWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWWKKKKKKWWKWK",
+".KWKWWWWWWWWKWK.",
+".KWWKKKKKKKKWWK.",
+"..KWWWWWWWWWWK..",
+"...KKWWWWWWKK...",
+".....KKKKKK.....",
+    },
+    /* DESK_ROULETTE: 抽選ルーレット。 */
+    {
+"................",
+".....KKKKKK.....",
+"...KKWWWWWWKK...",
+"..KWWWWWWWWWWK..",
+".KWWKKKKKKKKWWK.",
+".KWKWWWWWWWWKWK.",
+"KWKWWKKKKKKWWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWKWWKKWWKWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWWKKKKKKWWKWK",
+".KWKWWWWWWWWKWK.",
+".KWWKKKKKKKKWWK.",
+"..KWWWWWWWWWWK..",
+"...KKWWWWWWKK...",
+".....KKKKKK.....",
+    },
+    /* DESK_EPUB: EPUBリーダー。 */
+    {
+"................",
+".....KKKKKK.....",
+"...KKWWWWWWKK...",
+"..KWWWWWWWWWWK..",
+".KWWKKKKKKKKWWK.",
+".KWKWWWWWWWWKWK.",
+"KWKWWKKKKKKWWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWKWWKKWWKWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWWKKKKKKWWKWK",
+".KWKWWWWWWWWKWK.",
+".KWWKKKKKKKKWWK.",
+"..KWWWWWWWWWWK..",
+"...KKWWWWWWKK...",
+".....KKKKKK.....",
+    },
+    /* DESK_BOARDGAMES: ボードゲーム。 */
+    {
+"................",
+".....KKKKKK.....",
+"...KKWWWWWWKK...",
+"..KWWWWWWWWWWK..",
+".KWWKKKKKKKKWWK.",
+".KWKWWWWWWWWKWK.",
+"KWKWWKKKKKKWWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWKWWKKWWKWKWK",
+"KWKWKWWWWWWKWKWK",
+"KWKWWKKKKKKWWKWK",
+".KWKWWWWWWWWKWK.",
+".KWWKKKKKKKKWWK.",
+"..KWWWWWWWWWWK..",
+"...KKWWWWWWKK...",
+".....KKKKKK.....",
+    },
     /* generic window */
     {
         ".KKKKKKKKKKKKKK.",
@@ -22612,7 +26224,7 @@ static void draw_dock(void) {
     uint32_t acc = col_accent();
     const int bw = dock_btn_w();
     const int bh = dock_btn_h();
-    const int gap = 4;
+    const int gap = dock_gap();
     int64_t start = 0;
     int64_t cross = 0;
     int count = dock_layout(&start, &cross);
@@ -22969,16 +26581,33 @@ static const char *CURSOR_SHAPE[16] = {
 static void draw_cursor(void) {
     uint32_t white = rgb(0xFFFFFF);
     uint32_t black = rgb(0x000000);
+    /* ポインター支援のカーソル拡大 (1-3)。1 のときは
+     * 従来描画と完全に同じ。拡大時は各ドットを
+     * scale x scale のブロックで描き、影のずれも
+     * scale 分にする。 */
+    int scale = ptr_clamp_cursor(desk_settings.cursor_size);
     /* Shadow first (offset by one pixel), then the arrow. */
     for (int pass = 0; pass < 2; pass++) {
         uint32_t colour = pass == 0 ? black : white;
-        int ox = pass == 0 ? 1 : 0;
-        int oy = pass == 0 ? 1 : 0;
+        int ox = pass == 0 ? scale : 0;
+        int oy = pass == 0 ? scale : 0;
         for (int row = 0; row < 16; row++) {
             for (int col = 0; col < 12; col++) {
                 if (CURSOR_SHAPE[row][col] == 'X') {
-                    fb_put_pixel((uint64_t)(mouse_x + col + ox),
-                                 (uint64_t)(mouse_y + row + oy), colour);
+                    if (scale == 1) {
+                        fb_put_pixel(
+                            (uint64_t)(mouse_x + col + ox),
+                            (uint64_t)(mouse_y + row + oy),
+                            colour);
+                    } else {
+                        fb_fill_rect(
+                            (uint64_t)(mouse_x + col * scale +
+                                       ox),
+                            (uint64_t)(mouse_y + row * scale +
+                                       oy),
+                            (uint64_t)scale, (uint64_t)scale,
+                            colour);
+                    }
                 }
             }
         }
@@ -24495,7 +28124,9 @@ static int clock_timer_left(void) {
     return clock_timer_set;
 }
 
+static void sched_poll(void);
 static void clock_poll(void) {
+    sched_poll();
     prism_rtc_time t;
     if (rtc_read(&t) != 0) {
         return;
@@ -24985,6 +28616,8 @@ static void draw_notifications(void) {
 
 /* ================= Clipboard ================= */
 
+static void cliphist_record(const char *s, size_t n);
+static int clip_suppress_history;
 void desktop_clipboard_set(const char *s, size_t n) {
     if (s == NULL) {
         n = 0;
@@ -24997,6 +28630,17 @@ void desktop_clipboard_set(const char *s, size_t n) {
     }
     desk_clipboard[n] = '\0';
     desk_clipboard_len = n;
+    if (!clip_suppress_history) {
+        cliphist_record(desk_clipboard, n);
+    }
+}
+
+/* 秘密情報のコピー。クリップボード履歴には残さない
+ * (パスワードマネージャー・生成器用)。 */
+void desktop_clipboard_set_secret(const char *s, size_t n) {
+    clip_suppress_history = 1;
+    desktop_clipboard_set(s, n);
+    clip_suppress_history = 0;
 }
 
 const char *desktop_clipboard_get(size_t *n) {
@@ -25414,7 +29058,7 @@ static void draw_windows(void) {
  * フローへ戻る (shell_request_user_switch)。 */
 
 static int desk_locked;
-static char lock_buf[17];
+static char lock_buf[25]; /* PIN (最大16) と回復コード (区切り込み19) */
 static int lock_len;
 static int lock_failed;
 /* ロック画面の試行制限 (監査 M3)。ログインと同じ政策
@@ -25597,10 +29241,10 @@ static void draw_lock_screen(void) {
     fb_stroke_round_rect((int64_t)bx, (int64_t)by, (int64_t)bw, 44,
                          UI_R_CTL, col_accent());
     {
-        char dots[20];
+        char dots[24];
         int n = lock_len;
-        if (n > 16) {
-            n = 16;
+        if (n > 20) {
+            n = 20;
         }
         for (int i = 0; i < n; i++) {
             dots[i] = '*';
@@ -25619,19 +29263,42 @@ static void draw_lock_screen(void) {
                              "試行回数が多すぎます。しばらくロックされます"),
                            rgb(0xFF8080), panel, 1);
     } else if (lock_failed) {
-        lock_draw_centered(cx, py + 356,
-                           L("Wrong PIN.", "PINが違います"),
-                           rgb(0xFF8080), panel, 1);
+        usbkey_registry reg;
+        int require = usbkey_load(&reg) == 0 &&
+                      reg.mode == USBKEY_MODE_REQUIRE;
+        lock_draw_centered(
+            cx, py + 356,
+            require ? L("PIN or USB key not accepted.",
+                        "PINまたはUSB鍵が受け付けられません")
+                    : L("Wrong PIN.", "PINが違います"),
+            rgb(0xFF8080), panel, 1);
     }
-    lock_draw_centered(cx, py + 392,
-                       L("Type your PIN and press Enter",
-                         "PINを入力してEnter"),
-                       rgb(0x8A94A6), panel, 1);
-    if (bio_enrolled(BIO_TYPE_FINGER) || bio_enrolled(BIO_TYPE_FACE)) {
-        lock_draw_centered(cx, py + 420,
-                           L("Tab = use biometrics",
-                             "Tab = 生体認証を使う"),
-                           rgb(0x8A94A6), panel, 1);
+    {
+        usbkey_registry reg;
+        int mode = usbkey_load(&reg) == 0 ? reg.mode
+                                          : USBKEY_MODE_OFF;
+        lock_draw_centered(
+            cx, py + 392,
+            mode == USBKEY_MODE_REQUIRE
+                ? L("PIN + USB key required. A recovery "
+                    "code also works.",
+                    "PIN+USB鍵が必要です。回復コードでも"
+                    "開けます")
+            : mode == USBKEY_MODE_ALT
+                ? L("PIN, or Enter with an empty field "
+                    "for the USB key",
+                    "PIN、または空欄でEnterするとUSB鍵")
+                : L("Type your PIN and press Enter",
+                    "PINを入力してEnter"),
+            rgb(0x8A94A6), panel, 1);
+        if (mode != USBKEY_MODE_REQUIRE &&
+            (bio_enrolled(BIO_TYPE_FINGER) ||
+             bio_enrolled(BIO_TYPE_FACE))) {
+            lock_draw_centered(cx, py + 420,
+                               L("Tab = use biometrics",
+                                 "Tab = 生体認証を使う"),
+                               rgb(0x8A94A6), panel, 1);
+        }
     }
 }
 
@@ -25640,6 +29307,20 @@ static void draw_lock_screen(void) {
 static int lock_key(int c) {
     if (c == '\t' &&
         (bio_enrolled(BIO_TYPE_FINGER) || bio_enrolled(BIO_TYPE_FACE))) {
+        usbkey_registry reg;
+        if (usbkey_load(&reg) == 0 &&
+            reg.mode == USBKEY_MODE_REQUIRE) {
+            /* 必須方式では生体単独で開けない。 */
+            lock_failed = 1;
+            audit_log_event("unlock-fail",
+                            "biometrics refused (USB key "
+                            "required)");
+            serial_write_line(
+                "desktop: biometric unlock refused "
+                "(usbkey require)");
+            desktop_redraw();
+            return 1;
+        }
         int rc = -3;
         if (bio_enrolled(BIO_TYPE_FINGER)) {
             rc = bio_verify(BIO_TYPE_FINGER);
@@ -25681,18 +29362,58 @@ static int lock_key(int c) {
         }
         size_t len = 0;
         const char *text = vfs_read_ptr(PRISM_ACCOUNT_FILE, &len);
-        if (text != NULL && account_verify(lock_buf, text, len) == 1) {
+        usbkey_registry reg;
+        int reg_ok = usbkey_load(&reg) == 0;
+        int mode = reg_ok ? reg.mode : USBKEY_MODE_OFF;
+        int pin_ok = text != NULL &&
+                     account_verify(lock_buf, text, len) == 1;
+        int key_ok = 0;
+        int recovery_ok = 0;
+        if (reg_ok && mode == USBKEY_MODE_REQUIRE &&
+            usbkey_recovery_check(&reg, lock_buf)) {
+            recovery_ok = 1;
+        }
+        if (reg_ok && mode != USBKEY_MODE_OFF &&
+            (lock_len == 0 || pin_ok)) {
+            key_ok = usbkey_medium_check(&reg) >= 0;
+        }
+        int allowed = usbkey_unlock_allowed(
+            mode, pin_ok, key_ok, recovery_ok, 0, 0);
+        if (allowed) {
             desk_locked = 0;
             lock_wrong = 0;
             lock_wait_until = 0;
             bio_unlock_reset();
-            audit_log_event("unlock", "PIN accepted");
-            serial_write_line("desktop: unlocked");
+            if (recovery_ok) {
+                (void)usbkey_recovery_consume();
+                audit_log_event(
+                    "unlock",
+                    "recovery code accepted, mode off");
+                serial_write_line(
+                    "desktop: unlocked (recovery code)");
+            } else if (!pin_ok && key_ok) {
+                audit_log_event("unlock", "USB key accepted");
+                serial_write_line(
+                    "desktop: unlocked (usb key)");
+            } else if (mode == USBKEY_MODE_REQUIRE) {
+                audit_log_event("unlock",
+                                "PIN and USB key accepted");
+                serial_write_line(
+                    "desktop: unlocked (pin+usb key)");
+            } else {
+                audit_log_event("unlock", "PIN accepted");
+                serial_write_line("desktop: unlocked");
+            }
         } else {
             lock_failed = 1;
-            /* シェルの lock と同じく失敗を監査に残す (監査 M3)。 */
-            audit_log_event("unlock-fail",
-                            "wrong PIN at lock screen");
+            /* シェルの lock と同じく失敗を監査に残す (監査 M3)。
+             * 画面の文は PIN か鍵か区別しない。 */
+            audit_log_event(
+                "unlock-fail",
+                pin_ok && mode == USBKEY_MODE_REQUIRE
+                    ? "PIN ok but USB key missing at lock "
+                      "screen"
+                    : "wrong PIN at lock screen");
             serial_write_line("desktop: unlock failed");
             lock_wrong++;
             int attempts = desk_settings.lockout_attempts;
@@ -25733,7 +29454,7 @@ static int lock_key(int c) {
         desktop_redraw();
         return 1;
     }
-    if (c >= 32 && c < 127 && lock_len < 16) {
+    if (c >= 32 && c < 127 && lock_len < 24) {
         lock_buf[lock_len++] = (char)c;
         lock_buf[lock_len] = '\0';
         lock_failed = 0;
@@ -25748,7 +29469,12 @@ static void power_action(int which) {
         case 0: { /* ロック */
             size_t len = 0;
             const char *text = vfs_read_ptr(PRISM_ACCOUNT_FILE, &len);
-            if (text == NULL && !bio_enrolled(BIO_TYPE_FINGER) &&
+            usbkey_registry reg;
+            int key_unlock = usbkey_load(&reg) == 0 &&
+                             reg.mode == USBKEY_MODE_ALT &&
+                             reg.count > 0;
+            if (text == NULL && !key_unlock &&
+                !bio_enrolled(BIO_TYPE_FINGER) &&
                 !bio_enrolled(BIO_TYPE_FACE)) {
                 desktop_notify(L("No PIN set: lock unavailable",
                                  "PINが未設定のためロックできません"));
@@ -27093,6 +30819,7 @@ static void draw_overlays(void) {
     draw_net_panel();
     draw_wifi_dialog();
     draw_notifications();
+    draw_screc_indicator();
     draw_osk();
     draw_narrator_caption();
     draw_drag_chip();
@@ -27185,6 +30912,220 @@ static const char *sess_elf_for(desktop_mode m) {
         return "app-taskmgr.elf";
     case DESK_AUDITVIEW:
         return "app-auditview.elf";
+    case DESK_DISKMGMT:
+        return "app-diskmgmt.elf";
+    case DESK_DEVMGR:
+        return "app-devmgr.elf";
+    case DESK_PERFMON:
+        return "app-perfmon.elf";
+    case DESK_PRISMSEC:
+        return "app-prismsec.elf";
+    case DESK_CALCULATOR:
+        return "app-calculator.elf";
+    case DESK_BACKUP:
+        return "app-backup.elf";
+    case DESK_PRISMV:
+        return "app-prismv.elf";
+    case DESK_ARCHIVE:
+        return "app-archive.elf";
+    case DESK_TODO:
+        return "app-todo.elf";
+    case DESK_TIMETRACKER:
+        return "app-timetracker.elf";
+    case DESK_GANTT:
+        return "app-gantt.elf";
+    case DESK_MINDMAP:
+        return "app-mindmap.elf";
+    case DESK_DIAGRAM:
+        return "app-diagram.elf";
+    case DESK_BIZCARD:
+        return "app-bizcard.elf";
+    case DESK_INVOICE:
+        return "app-invoice.elf";
+    case DESK_PDFVIEW:
+        return "app-pdfview.elf";
+    case DESK_PDFEDIT:
+        return "app-pdfedit.elf";
+    case DESK_CODEEDIT:
+        return "app-codeedit.elf";
+    case DESK_REGEX:
+        return "app-regex.elf";
+    case DESK_JSONXML:
+        return "app-jsonxml.elf";
+    case DESK_HEXEDIT:
+        return "app-hexedit.elf";
+    case DESK_DIFFVIEW:
+        return "app-diffview.elf";
+    case DESK_ENCODE:
+        return "app-encode.elf";
+    case DESK_APICLIENT:
+        return "app-apiclient.elf";
+    case DESK_DBBROWSER:
+        return "app-dbbrowser.elf";
+    case DESK_GITCLIENT:
+        return "app-gitclient.elf";
+    case DESK_PCAPVIEW:
+        return "app-pcapview.elf";
+    case DESK_STARTUP:
+        return "app-startup.elf";
+    case DESK_UNINSTALLER:
+        return "app-uninstaller.elf";
+    case DESK_DISKUSAGE:
+        return "app-diskusage.elf";
+    case DESK_FILESEARCH:
+        return "app-filesearch.elf";
+    case DESK_DUPFINDER:
+        return "app-dupfinder.elf";
+    case DESK_SHREDDER:
+        return "app-shredder.elf";
+    case DESK_SYSINFO:
+        return "app-sysinfo.elf";
+    case DESK_FONTMGR:
+        return "app-fontmgr.elf";
+    case DESK_SCHEDULER:
+        return "app-scheduler.elf";
+    case DESK_CLIPHIST:
+        return "app-cliphist.elf";
+    case DESK_VAULT:
+        return "app-vault.elf";
+    case DESK_PWGEN:
+        return "app-pwgen.elf";
+    case DESK_FILECRYPT:
+        return "app-filecrypt.elf";
+    case DESK_TOTPAPP:
+        return "app-totpapp.elf";
+    case DESK_CERTMGR:
+        return "app-certmgr.elf";
+    case DESK_FIREWALL:
+        return "app-firewall.elf";
+    case DESK_SECCHECK:
+        return "app-seccheck.elf";
+    case DESK_USBKEY:
+        return "app-usbkey.elf";
+    case DESK_AUDITREPORT:
+        return "app-auditreport.elf";
+    case DESK_SECNOTES:
+        return "app-secnotes.elf";
+    case DESK_VNC:
+        return "app-vnc.elf";
+    case DESK_FTP:
+        return "app-ftp.elf";
+    case DESK_SPEED:
+        return "app-speed.elf";
+    case DESK_PORTSCAN:
+        return "app-portscan.elf";
+    case DESK_DNSLOOK:
+        return "app-dnslook.elf";
+    case DESK_WOL:
+        return "app-wol.elf";
+    case DESK_SHARE:
+        return "app-share.elf";
+    case DESK_TRAFFIC:
+        return "app-traffic.elf";
+    case DESK_DOWNLOAD:
+        return "app-download.elf";
+    case DESK_CONNLIST:
+        return "app-connlist.elf";
+    case DESK_VIDEDIT:
+        return "app-videdit.elf";
+    case DESK_AUDEDIT:
+        return "app-audedit.elf";
+    case DESK_SCREC:
+        return "app-screc.elf";
+    case DESK_SHOTEDIT:
+        return "app-shotedit.elf";
+    case DESK_IMGCONV:
+        return "app-imgconv.elf";
+    case DESK_IMGSHRINK:
+        return "app-imgshrink.elf";
+    case DESK_PHOTOEDIT:
+        return "app-photoedit.elf";
+    case DESK_TAGEDIT:
+        return "app-tagedit.elf";
+    case DESK_PODCAST:
+        return "app-podcast.elf";
+    case DESK_MEDIALIB:
+        return "app-medialib.elf";
+    case DESK_SVGEDIT:
+        return "app-svgedit.elf";
+    case DESK_PIXELEDIT:
+        return "app-pixeledit.elf";
+    case DESK_PALETTE:
+        return "app-palette.elf";
+    case DESK_WATERMARK:
+        return "app-watermark.elf";
+    case DESK_MOSAIC:
+        return "app-mosaic.elf";
+    case DESK_GIFANIM:
+        return "app-gifanim.elf";
+    case DESK_QRCODE:
+        return "app-qrcode.elf";
+    case DESK_BARCODE:
+        return "app-barcode.elf";
+    case DESK_MODEL3D:
+        return "app-model3d.elf";
+    case DESK_COLORPICK:
+        return "app-colorpick.elf";
+    case DESK_DICT:
+        return "app-dict.elf";
+    case DESK_FLASHCARD:
+        return "app-flashcard.elf";
+    case DESK_SRS:
+        return "app-srs.elf";
+    case DESK_FUNCGRAPH:
+        return "app-funcgraph.elf";
+    case DESK_UNITCONV:
+        return "app-unitconv.elf";
+    case DESK_PTABLE:
+        return "app-ptable.elf";
+    case DESK_WORLDMAP:
+        return "app-worldmap.elf";
+    case DESK_TYPING:
+        return "app-typing.elf";
+    case DESK_PROGLEARN:
+        return "app-proglearn.elf";
+    case DESK_BOOKS:
+        return "app-books.elf";
+    case DESK_READER:
+        return "app-reader.elf";
+    case DESK_MAGNIFY:
+        return "app-magnify.elf";
+    case DESK_OSKAPP:
+        return "app-oskapp.elf";
+    case DESK_TRANSCRIBE:
+        return "app-transcribe.elf";
+    case DESK_KEYREMAP:
+        return "app-keyremap.elf";
+    case DESK_CVDSIM:
+        return "app-cvdsim.elf";
+    case DESK_POINTER:
+        return "app-pointer.elf";
+    case DESK_BRAILLE:
+        return "app-braille.elf";
+    case DESK_CAPTIONS:
+        return "app-captions.elf";
+    case DESK_GESTURE:
+        return "app-gesture.elf";
+    case DESK_KAKEIBO:
+        return "app-kakeibo.elf";
+    case DESK_HEALTH:
+        return "app-health.elf";
+    case DESK_RECIPE:
+        return "app-recipe.elf";
+    case DESK_WEATHER:
+        return "app-weather.elf";
+    case DESK_OFFMAP:
+        return "app-offmap.elf";
+    case DESK_WORLDCLOCK:
+        return "app-worldclock.elf";
+    case DESK_POMODORO:
+        return "app-pomodoro.elf";
+    case DESK_ROULETTE:
+        return "app-roulette.elf";
+    case DESK_EPUB:
+        return "app-epub.elf";
+    case DESK_BOARDGAMES:
+        return "app-boardgames.elf";
     default:
         return NULL;
     }
@@ -27192,6 +31133,33 @@ static const char *sess_elf_for(desktop_mode m) {
 
 static int sess_isolated(desktop_mode m) {
     return sess_elf_for(m) != NULL;
+}
+
+/* 委譲操作は、本来のアプリのセッションからだけ受け
+ * 付ける。委譲フックの表は全セッションで共通のため、
+ * 呼び出し元を確かめないと、別の組み込みアプリの
+ * ゲストが他アプリの操作 (メール送信・設定変更・
+ * ファイル削除・カメラ起動など) を横取りできてしまう。
+ * テーマ取得だけは読み取り専用の共通サービスとして
+ * 全ゲストに開く。IME・クリップボード・画像描画・
+ * ファイル読み取りのように複数アプリが正規に使う
+ * ものは、利用アプリの一覧で確かめる。 */
+static int sess_caller_in(const desktop_mode *apps, int count,
+                          const char *what) {
+    int cur = guisess_current_app();
+    for (int i = 0; i < count; i++) {
+        if (cur == (int)apps[i]) {
+            return 1;
+        }
+    }
+    serial_write_line("desktop: delegation refused "
+                      "(wrong app session).");
+    audit_log_event("app-deny", what);
+    return 0;
+}
+
+static int sess_caller_is(desktop_mode m, const char *what) {
+    return sess_caller_in(&m, 1, what);
 }
 
 static int sess_theme_fill(compat_gui_theme *out) {
@@ -27215,6 +31183,11 @@ static int sess_theme_fill(compat_gui_theme *out) {
 }
 
 static int sess_alarm_io(int set, compat_gui_alarm *a) {
+    if (!sess_caller_is(DESK_CLOCK,
+                        "alarm delegation from "
+                        "another app")) {
+        return -1;
+    }
     if (set) {
         clock_alarm_h = (int)a->hour;
         clock_alarm_m = (int)a->minute;
@@ -27228,6 +31201,11 @@ static int sess_alarm_io(int set, compat_gui_alarm *a) {
 }
 
 static int sess_timer_watch_io(uint64_t deadline_epoch) {
+    if (!sess_caller_is(DESK_CLOCK,
+                        "timer delegation from "
+                        "another app")) {
+        return -1;
+    }
     clock_watch_end = deadline_epoch;
     return 0;
 }
@@ -27238,6 +31216,17 @@ static int sess_timer_watch_io(uint64_t deadline_epoch) {
  * を使う (大きすぎて回転できないときは無回転で描く、
  * 内蔵版の draw_photos と同じ扱い)。 */
 static int sess_draw_image_io(compat_gui_image *req) {
+    /* 写真・動画・ファイルのプレビュー・PDF ビューアーが
+     * 正規の利用アプリ。 */
+    static const desktop_mode users[] = {DESK_FILES, DESK_PHOTOS,
+                                         DESK_VIDEO, DESK_PDFVIEW,
+                                         DESK_MEDIALIB, DESK_POMODORO};
+    if (!sess_caller_in(users,
+                        (int)(sizeof(users) / sizeof(users[0])),
+                        "image delegation from "
+                        "another app")) {
+        return -1;
+    }
     size_t len = 0;
     const char *content = vfs_read_ptr(req->name, &len);
     wallpaper_img img;
@@ -27274,6 +31263,11 @@ static int sess_draw_image_io(compat_gui_image *req) {
 
 /* 写真アプリ用: 壁紙設定 (保存と通知まで内蔵版と共通)。 */
 static int sess_wallpaper_io(const char *name) {
+    if (!sess_caller_is(DESK_PHOTOS,
+                        "wallpaper delegation from "
+                        "another app")) {
+        return -1;
+    }
     return photos_set_wallpaper_named(name);
 }
 
@@ -27281,8 +31275,23 @@ static int sess_wallpaper_io(const char *name) {
  * 状態変数もシェル側にあり、ゲストは操作と取得だけを
  * する)。操作のたびに最新の状態を返す。 */
 static int sess_audio_io(compat_gui_audio *a) {
+    static const desktop_mode audio_users[] = {
+        DESK_MUSIC, DESK_TAGEDIT, DESK_PODCAST,
+        DESK_MEDIALIB};
+    if (!sess_caller_in(audio_users,
+                        (int)(sizeof(audio_users) /
+                              sizeof(audio_users[0])),
+                        "audio delegation from "
+                        "another app")) {
+        return -1;
+    }
+    if (!music_checked) {
+        music_checked = 1;
+        music_has_device = sb16_present();
+    }
     switch (a->op) {
-    case COMPAT_GUI_AUDIO_PLAY: {
+    case COMPAT_GUI_AUDIO_PLAY:
+    case COMPAT_GUI_AUDIO_PLAY_AT: {
         int list[PRISM_VFS_MAX_FILES];
         int count = music_list(list, PRISM_VFS_MAX_FILES);
         int idx = -1;
@@ -27298,7 +31307,10 @@ static int sess_audio_io(compat_gui_audio *a) {
             break;
         }
         music_selected = idx;
-        music_play_selected();
+        music_play_selected_at(
+            a->op == COMPAT_GUI_AUDIO_PLAY_AT && a->delta > 0
+                ? (uint32_t)a->delta
+                : 0);
         break;
     }
     case COMPAT_GUI_AUDIO_STOP:
@@ -27319,8 +31331,12 @@ static int sess_audio_io(compat_gui_audio *a) {
     a->checked = music_checked ? 1u : 0u;
     a->volume = (uint32_t)desk_settings.volume;
     a->rate = music_rate;
-    a->total = sb16_total();
-    a->played = sb16_played();
+    a->total = music_total_full ? music_total_full
+                                 : sb16_total();
+    a->played = music_played_now();
+    if (a->played > a->total) {
+        a->played = a->total;
+    }
     size_t p = 0;
     while (music_track[p] != '\0' && p + 1 < sizeof(a->track)) {
         a->track[p] = music_track[p];
@@ -27333,6 +31349,11 @@ static int sess_audio_io(compat_gui_audio *a) {
 /* 通知履歴アプリ用: 履歴はシェルが保持する (新しい通知は
  * アプリが前面でなくても届くため)。GET は新しい順。 */
 static int sess_notif_io(compat_gui_notif *n) {
+    if (!sess_caller_is(DESK_NOTIF,
+                        "notification delegation from "
+                        "another app")) {
+        return -1;
+    }
     if (n->op == COMPAT_GUI_NOTIF_CLEAR) {
         notify_hist_count = 0;
         notify_hist_save();
@@ -27387,6 +31408,15 @@ static void sess_recorder_fill(compat_gui_recorder *a) {
 }
 
 static int sess_recorder_io(compat_gui_recorder *a) {
+    static const desktop_mode rec_users[] = {
+        DESK_RECORDER, DESK_TRANSCRIBE, DESK_CAPTIONS};
+    if (!sess_caller_in(rec_users,
+                        (int)(sizeof(rec_users) /
+                              sizeof(rec_users[0])),
+                        "recorder delegation from "
+                        "another app")) {
+        return -1;
+    }
     if (a->secs >= 1 && a->secs <= 3) {
         rec_secs = (int)a->secs;
     }
@@ -27457,6 +31487,11 @@ static void sess_camera_fill(compat_gui_camera *a) {
 }
 
 static int sess_camera_io(compat_gui_camera *a) {
+    if (!sess_caller_is(DESK_CAMERA,
+                        "camera delegation from "
+                        "another app")) {
+        return -1;
+    }
     a->frame_drawn = 0;
     switch (a->op) {
     case COMPAT_GUI_CAMERA_START:
@@ -27521,6 +31556,12 @@ static void sess_video_fill(compat_gui_video *a) {
     a->playing = video_player_state.playing ? 1u : 0u;
     a->is_pv1 = video_is_pv1 ? 1u : 0u;
     a->volume = (uint32_t)desk_settings.volume;
+    for (int j = 0; j < 16; j++) {
+        a->clip[j] = video_clip[j];
+        if (video_clip[j] == '\0') {
+            break;
+        }
+    }
     a->name[0] = '\0';
     if (video_frame_count > 0 && video_player_state.frame >= 0 &&
         video_player_state.frame < video_frame_count) {
@@ -27538,6 +31579,15 @@ static void sess_video_fill(compat_gui_video *a) {
 }
 
 static int sess_video_io(compat_gui_video *a) {
+    static const desktop_mode video_users[] = {
+        DESK_VIDEO, DESK_MEDIALIB};
+    if (!sess_caller_in(video_users,
+                        (int)(sizeof(video_users) /
+                              sizeof(video_users[0])),
+                        "video delegation from "
+                        "another app")) {
+        return -1;
+    }
     a->decode_ok = 0;
     a->loaded = 0;
     a->img_w = 0;
@@ -27584,6 +31634,84 @@ static int sess_video_io(compat_gui_video *a) {
     case COMPAT_GUI_VIDEO_VOLUME:
         volume_adjust(a->delta);
         break;
+    case COMPAT_GUI_VIDEO_NEXT_CLIP: {
+        /* 次のクリップへ切り替えて読み直す。 */
+        int vn = vfs_file_count();
+        const char *vnames[PRISM_VFS_MAX_FILES];
+        int vm = 0;
+        for (int i = 0; i < vn && vm < PRISM_VFS_MAX_FILES; i++) {
+            vnames[vm++] = vfs_file_name(i);
+        }
+        char vclips[VIDEO_CLIP_MAX][16];
+        int vc = video_list_clips(vnames, vm, vclips,
+                                  VIDEO_CLIP_MAX);
+        if (vc > 0) {
+            int cur = -1;
+            for (int i = 0; i < vc; i++) {
+                int same = 1;
+                for (int j = 0; j < 16; j++) {
+                    if (vclips[i][j] != video_clip[j]) {
+                        same = 0;
+                        break;
+                    }
+                    if (video_clip[j] == '\0') {
+                        break;
+                    }
+                }
+                if (same) {
+                    cur = i;
+                    break;
+                }
+            }
+            const char *next = vclips[(cur + 1) % vc];
+            for (int j = 0; j < 16; j++) {
+                video_clip[j] = next[j];
+                if (next[j] == '\0') {
+                    break;
+                }
+            }
+            video_rebuild();
+        }
+        break;
+    }
+    case COMPAT_GUI_VIDEO_LOAD_CLIP: {
+        /* name (例 vid-003.pv1) の接頭辞のクリップを開く。
+         * 実在するクリップ一覧にあるものだけ受け付ける。 */
+        char prefix[16];
+        int plen = 0;
+        for (int i = 0; a->name[i] != '\0' && i < 63; i++) {
+            if (a->name[i] == '-' && a->name[i + 1] >= '0' &&
+                a->name[i + 1] <= '9') {
+                break;
+            }
+            if (plen < 15) {
+                prefix[plen++] = a->name[i];
+            }
+        }
+        prefix[plen] = '\0';
+        int vn = vfs_file_count();
+        const char *vnames[PRISM_VFS_MAX_FILES];
+        int vm = 0;
+        for (int i = 0; i < vn && vm < PRISM_VFS_MAX_FILES; i++) {
+            vnames[vm++] = vfs_file_name(i);
+        }
+        char vclips[VIDEO_CLIP_MAX][16];
+        int vc = video_list_clips(vnames, vm, vclips,
+                                  VIDEO_CLIP_MAX);
+        for (int i = 0; i < vc; i++) {
+            if (strcmp(vclips[i], prefix) == 0) {
+                for (int j = 0; j < 16; j++) {
+                    video_clip[j] = prefix[j];
+                    if (prefix[j] == '\0') {
+                        break;
+                    }
+                }
+                video_rebuild();
+                break;
+            }
+        }
+        break;
+    }
     case COMPAT_GUI_VIDEO_DRAW_FRAME:
         /* img_w/img_h はデコード済み寸法 (失敗時は前回
          * の値のまま) を返し、loaded が今回の成否を示す。
@@ -27635,6 +31763,31 @@ static int sess_files_name_ok(const char *path) {
 }
 
 static int sess_files_io(compat_gui_files *a) {
+    /* 読み取り系はファイル選択・読み込みに使う編集系
+     * アプリにも開く。副作用のある操作 (作成・改名・
+     * ゴミ箱・完全削除・アプリ実行など) はファイル
+     * 管理アプリのセッションからだけ受け付ける。 */
+    if (a->op == COMPAT_GUI_FILES_GET_STATE ||
+        a->op == COMPAT_GUI_FILES_GET_ENTRY ||
+        a->op == COMPAT_GUI_FILES_READ ||
+        a->op == COMPAT_GUI_FILES_READ_RAW) {
+        static const desktop_mode readers[] = {
+            DESK_FILES, DESK_NOTES, DESK_DOCS, DESK_EDITOR,
+            DESK_CODEEDIT, DESK_HEXEDIT, DESK_DIFFVIEW,
+            DESK_ENCODE, DESK_APICLIENT, DESK_DBBROWSER,
+            DESK_GITCLIENT, DESK_PCAPVIEW};
+        if (!sess_caller_in(
+                readers,
+                (int)(sizeof(readers) / sizeof(readers[0])),
+                "files read delegation from "
+                "another app")) {
+            return -1;
+        }
+    } else if (!sess_caller_is(DESK_FILES,
+                               "files delegation from "
+                               "another app")) {
+        return -1;
+    }
     a->result = 0;
     switch (a->op) {
     case COMPAT_GUI_FILES_GET_STATE:
@@ -27972,6 +32125,27 @@ static void sess_ime_fill(compat_gui_ime *a) {
 }
 
 static int sess_ime_io(compat_gui_ime *a) {
+    /* 日本語入力を使うアプリだけに開く (変換状態は
+     * 全体で 1 つを共有するため、無関係なゲストに
+     * 入力を横取りさせない)。新しい利用アプリを
+     * 増やすときはこの一覧にも追加すること。 */
+    static const desktop_mode users[] = {
+        DESK_NOTES,     DESK_DOCS,    DESK_EDITOR,
+        DESK_MAIL,      DESK_TODO,    DESK_TIMETRACKER,
+        DESK_GANTT,     DESK_MINDMAP, DESK_DIAGRAM,
+        DESK_BIZCARD,   DESK_INVOICE, DESK_PDFVIEW,
+        DESK_CODEEDIT,  DESK_REGEX,   DESK_JSONXML,
+        DESK_HEXEDIT,   DESK_DIFFVIEW, DESK_ENCODE,
+        DESK_APICLIENT, DESK_DBBROWSER, DESK_GITCLIENT,
+        DESK_PCAPVIEW, DESK_FILESEARCH, DESK_TAGEDIT,
+        DESK_DICT, DESK_FLASHCARD, DESK_SRS,
+        DESK_BOOKS, DESK_TRANSCRIBE, DESK_BRAILLE, DESK_CAPTIONS, DESK_KAKEIBO, DESK_HEALTH, DESK_RECIPE, DESK_ROULETTE};
+    if (!sess_caller_in(users,
+                        (int)(sizeof(users) / sizeof(users[0])),
+                        "ime delegation from "
+                        "another app")) {
+        return -1;
+    }
     a->consumed = 0;
     a->commit[0] = '\0';
     switch (a->op) {
@@ -28055,6 +32229,24 @@ static int sess_ime_io(compat_gui_ime *a) {
  * 共有)。行コピー/切り取りの通知はシェル側が内蔵版と
  * 同じ文で出す。 */
 static int sess_textclip_io(compat_gui_textclip *a) {
+    /* コピー/貼り付けを使うアプリだけに開く (中身は
+     * アプリ間で共有するのが本来の働き)。新しい利用
+     * アプリを増やすときはこの一覧にも追加すること。 */
+    static const desktop_mode users[] = {
+        DESK_NOTES,    DESK_MAIL,   DESK_DOCS,
+        DESK_EDITOR,   DESK_CALCULATOR, DESK_PDFVIEW,
+        DESK_CODEEDIT, DESK_REGEX,  DESK_JSONXML,
+        DESK_HEXEDIT,  DESK_DIFFVIEW,  DESK_ENCODE,
+        DESK_APICLIENT, DESK_DBBROWSER, DESK_GITCLIENT,
+        DESK_PCAPVIEW, DESK_FILESEARCH, DESK_SYSINFO,
+        DESK_SECCHECK, DESK_AUDITREPORT,
+        DESK_PALETTE, DESK_COLORPICK, DESK_OSKAPP};
+    if (!sess_caller_in(users,
+                        (int)(sizeof(users) / sizeof(users[0])),
+                        "clipboard delegation from "
+                        "another app")) {
+        return -1;
+    }
     if (a->op == COMPAT_GUI_TEXTCLIP_GET) {
         size_t n = 0;
         const char *clip = desktop_clipboard_get(&n);
@@ -28150,6 +32342,11 @@ static void sess_mail_fill_entry(compat_gui_mail *a) {
 }
 
 static int sess_mail_io(compat_gui_mail *a) {
+    if (!sess_caller_is(DESK_MAIL,
+                        "mail delegation from "
+                        "another app")) {
+        return -1;
+    }
     /* index はゲスト供給の uint32_t。符号付きへ
      * キャストして比べると 0x80000000 以上が負に見えて
      * 検査をすり抜け、後続の配列参照が範囲外になる。
@@ -28988,11 +33185,11 @@ static void sess_settings_fill_view(compat_gui_settings *a) {
         }
         a->fw_count = (uint32_t)n;
         for (int i = 0; i < n; i++) {
-            uint8_t ip[4];
-            if (net_fw_get(i, ip) == 0) {
-                for (int p = 0; p < 4; p++) {
-                    a->fw_rules[i][p] = ip[p];
-                }
+            fw_rule r;
+            a->fw_lines[i][0] = '\0';
+            if (net_fw_rule_get(i, &r) == 0) {
+                fw_format_rule(&r, a->fw_lines[i],
+                               sizeof(a->fw_lines[i]));
             }
         }
     }
@@ -29004,6 +33201,11 @@ static void sess_settings_fill_view(compat_gui_settings *a) {
 }
 
 static int sess_settings_io(compat_gui_settings *a) {
+    if (!sess_caller_is(DESK_SETTINGS,
+                        "settings delegation from "
+                        "another app")) {
+        return -1;
+    }
     switch (a->op) {
     case COMPAT_GUI_SETTINGS_GET_VIEW:
         sess_settings_fill_view(a);
@@ -29089,6 +33291,11 @@ static int sess_store_policy_deny(compat_gui_store *a) {
 }
 
 static int sess_store_io(compat_gui_store *a) {
+    if (!sess_caller_is(DESK_STORE,
+                        "store delegation from "
+                        "another app")) {
+        return -1;
+    }
     /* index はゲスト供給の uint32_t。符号付きへ
      * キャストして比べると 0x80000000 以上が負に見えて
      * 検査をすり抜け、後続の配列参照が範囲外になる。
@@ -29422,6 +33629,11 @@ static void br_pack_str(uint8_t **p, const char *s) {
 }
 
 static int sess_browser_io(compat_gui_browser *a) {
+    if (!sess_caller_is(DESK_BROWSER,
+                        "browser delegation from "
+                        "another app")) {
+        return -1;
+    }
     switch (a->op) {
     case COMPAT_GUI_BROWSER_GET_STATE:
         sess_browser_fill_state(a);
@@ -29638,6 +33850,11 @@ static int term_scroll_key(int c) {
 static int sess_term_consumed;
 
 static int sess_terminal_io(compat_gui_terminal *a) {
+    if (!sess_caller_is(DESK_TERMINAL,
+                        "terminal delegation from "
+                        "another app")) {
+        return -1;
+    }
     switch (a->op) {
     case COMPAT_GUI_TERMINAL_GET_VIEW:
         a->cols = console_cols;
@@ -29694,21 +33911,6 @@ static int sess_terminal_io(compat_gui_terminal *a) {
  * ゲストのターンの中では行わない (第 14 バッチの
  * 教訓: ターンの中断・再入は避ける)。 */
 static int sess_installer_run_pending;
-
-/* 管理系の委譲操作 (インストーラー・ポリシー・タスク
- * マネージャー・監査ログ) は、本来のアプリのセッション
- * からだけ受け付ける。委譲フックの表は全セッションで
- * 共通のため、呼び出し元を確かめないと、別の組み込み
- * アプリのゲストが管理操作を横取りできてしまう。 */
-static int sess_caller_is(desktop_mode m, const char *what) {
-    if (guisess_current_app() == (int)m) {
-        return 1;
-    }
-    serial_write_line("desktop: delegation refused "
-                      "(wrong app session).");
-    audit_log_event("app-deny", what);
-    return 0;
-}
 
 static int sess_installer_io(compat_gui_installer *a) {
     if (!sess_caller_is(DESK_INSTALLER,
@@ -30533,10 +34735,12229 @@ void desktop_auditview_crash_for_test(void) {
     (void)sess_deliver(DESK_AUDITVIEW, &ev);
 }
 
+/* ==== ディスク管理 (110 本プログラム第 4 弾) ====
+ * 最初から分離ゲストとして作る委譲型。ディスクの
+ * 実測 (ブロック層の機器・容量・モデル)、MBR の
+ * 解析、ファイル使用量の集計、復元ポイントの一覧、
+ * 同期の実行、管理者判定はすべてシェル側に残り、
+ * ゲストは GET_VIEW / GET_DEV / GET_PART /
+ * GET_SNAP のスナップショットで描画し、キーと
+ * クリックをシェル側へ渡すだけ。
+ *
+ * 設定の管理ページは暗号化と復元ポイントの操作が
+ * 中心なのに対し、こちらは接続ディスク全部と
+ * パーティション構成、使用量を一覧する。同期
+ * (書き戻し) はその場で実行できる。フォーマット
+ * やパーティション編集は行わない (初期化は
+ * インストーラと回復モードの担当)。開けるのは
+ * 管理者だけ (ポリシーエディターと同じ)。 */
+
+static int32_t dm_sel;
+static char dm_status[128];
+
+static void dm_set_status(const char *s) {
+    inst_copy(dm_status, sizeof(dm_status), s);
+}
+
+/* 接続ディスクの機器番号を集める (セクタ数が読める
+ * ものだけ)。システムが NVMe のとき機器 2 は機器 0
+ * と同じ実体なので二重に数えない。戻り値は台数。 */
+static int dm_devices(int *devs, int cap) {
+    int n = 0;
+    for (int dev = 0; dev <= 5 && n < cap; dev++) {
+        if (dev == 2 && strcmp(block_kind(), "nvme") == 0) {
+            continue;
+        }
+        if (block_dev_sectors(dev) > 0) {
+            devs[n++] = dev;
+        }
+    }
+    return n;
+}
+
+/* 選択中ディスクのパーティションを MBR から読む。
+ * 読めない・署名が無い場合は 0 件。 */
+static int dm_partitions(int dev, install_partition *parts,
+                         int cap) {
+    static uint8_t mbr[INSTALL_MBR_SIZE];
+    if (block_read_sector_dev(dev, 0, mbr) != 0) {
+        return 0;
+    }
+    int n = install_mbr_partitions(mbr, parts, cap);
+    return n < 0 ? 0 : n;
+}
+
+/* VFS ファイルの総容量 (実測)。 */
+static uint64_t dm_files_bytes(void) {
+    uint64_t total = 0;
+    int n = vfs_file_count();
+    for (int i = 0; i < n; i++) {
+        const char *name = vfs_file_name(i);
+        size_t len = 0;
+        if (name != NULL && vfs_read_ptr(name, &len) != NULL) {
+            total += (uint64_t)len;
+        }
+    }
+    return total;
+}
+
+static int dm_snap_count(void) {
+    diskfs_snapshot_info infos[DISKFS_SNAP_SLOTS];
+    int count = 0;
+    if (persist_snapshot_list(infos, DISKFS_SNAP_SLOTS,
+                              &count) != 0) {
+        return 0;
+    }
+    return count;
+}
+
+/* 開くたびにシステムディスクを選択し、実測を記録する。 */
+static void diskmgmt_enter(void) {
+    int devs[6];
+    int n = dm_devices(devs, 6);
+    dm_sel = 0;
+    dm_set_status(L("Disk state read from the block layer.",
+                    "ブロック層から実測しました"));
+    char num[24];
+    inst_u64(num, sizeof(num), block_total_sectors());
+    serial_write("diskmgmt: opened, ");
+    serial_write_num(n);
+    serial_write(" devices, system ");
+    serial_write(num);
+    serial_write_line(" sectors");
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す (ポリシーと
+ * 同じ規律)。選択は端で止まる。 */
+static int diskmgmt_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    int devs[6];
+    int n = dm_devices(devs, 6);
+    if (c == DESK_KEY_UP) {
+        dm_sel--;
+    } else if (c == DESK_KEY_DOWN) {
+        dm_sel++;
+    } else {
+        return 0;
+    }
+    if (dm_sel < 0) {
+        dm_sel = 0;
+    }
+    if (dm_sel >= n) {
+        dm_sel = n > 0 ? n - 1 : 0;
+    }
+    return 0;
+}
+
+static int sess_diskmgmt_io(compat_gui_diskmgmt *a) {
+    if (!sess_caller_is(DESK_DISKMGMT,
+                        "disk management delegation from "
+                        "another app")) {
+        return -1;
+    }
+    if (!shell_current_user_is_admin()) {
+        /* 開く時点で管理者限定だが、実測を渡すここでも
+         * 確かめる (多重防御)。 */
+        serial_write_line("diskmgmt: refused (not admin).");
+        audit_log_event("diskmgmt-deny",
+                        "disk state read by non-admin");
+        return -1;
+    }
+    int devs[6];
+    int n = dm_devices(devs, 6);
+    if (dm_sel >= n) {
+        dm_sel = n > 0 ? n - 1 : 0;
+    }
+    if (dm_sel < 0) {
+        dm_sel = 0;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_DISKMGMT_GET_VIEW: {
+        install_partition parts[INSTALL_PARTITION_COUNT];
+        a->dev_count = (uint32_t)n;
+        a->sel = dm_sel;
+        a->part_count =
+            n > 0 ? (uint32_t)dm_partitions(
+                        devs[dm_sel], parts,
+                        INSTALL_PARTITION_COUNT)
+                  : 0u;
+        a->disk_present = persist_disk_present() ? 1u : 0u;
+        a->installed = persist_installed() ? 1u : 0u;
+        a->fde_state = !persist_fde_present()
+                           ? 0u
+                           : persist_fde_unlocked() ? 1u : 2u;
+        a->data_part =
+            persist_data_partition_present() ? 1u : 0u;
+        a->file_count = (uint32_t)vfs_file_count();
+        a->snap_count = (uint32_t)dm_snap_count();
+        a->disk_sectors = block_total_sectors();
+        a->files_bytes = dm_files_bytes();
+        inst_copy(a->status, sizeof(a->status), dm_status);
+        break;
+    }
+    case COMPAT_GUI_DISKMGMT_GET_DEV: {
+        if ((int)a->index >= n) {
+            return -1;
+        }
+        int dev = devs[a->index];
+        a->dev_index = (uint32_t)dev;
+        a->is_system = dev == 0 ? 1u : 0u;
+        a->sectors = block_dev_sectors(dev);
+        inst_copy(a->kind, sizeof(a->kind),
+                  block_dev_kind(dev));
+        inst_copy(a->model, sizeof(a->model),
+                  dev == 0 ? block_model() : "");
+        break;
+    }
+    case COMPAT_GUI_DISKMGMT_GET_PART: {
+        if (n == 0) {
+            return -1;
+        }
+        install_partition parts[INSTALL_PARTITION_COUNT];
+        int pc = dm_partitions(devs[dm_sel], parts,
+                               INSTALL_PARTITION_COUNT);
+        if ((int)a->index >= pc) {
+            return -1;
+        }
+        a->part_type = parts[a->index].type;
+        a->part_bootable = parts[a->index].bootable ? 1u : 0u;
+        a->part_start = parts[a->index].start_lba;
+        a->part_sectors = parts[a->index].sectors;
+        break;
+    }
+    case COMPAT_GUI_DISKMGMT_GET_SNAP: {
+        diskfs_snapshot_info infos[DISKFS_SNAP_SLOTS];
+        int count = 0;
+        if (persist_snapshot_list(infos, DISKFS_SNAP_SLOTS,
+                                  &count) != 0 ||
+            (int)a->index >= count) {
+            return -1;
+        }
+        inst_copy(a->snap_name, sizeof(a->snap_name),
+                  infos[a->index].name);
+        inst_copy(a->snap_time, sizeof(a->snap_time),
+                  infos[a->index].timestamp);
+        a->snap_files = infos[a->index].file_count;
+        break;
+    }
+    case COMPAT_GUI_DISKMGMT_KEY:
+        a->exit_req = 0;
+        if (diskmgmt_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_DISKMGMT_SYNC: {
+        int rc = persist_force_sync();
+        a->sync_rc = rc;
+        if (rc == 1) {
+            dm_set_status(L("Synced to disk.",
+                            "ディスクへ同期しました"));
+        } else if (rc == 0) {
+            dm_set_status(
+                L("Nothing to sync (no installed disk).",
+                  "同期対象がありません (未インストール)"));
+        } else {
+            dm_set_status(L("Sync failed.",
+                            "同期に失敗しました"));
+        }
+        inst_copy(a->status, sizeof(a->status), dm_status);
+        audit_log_event("disk-sync",
+                        rc == 1 ? "synced"
+                                : rc == 0 ? "nothing to sync"
+                                          : "sync failed");
+        serial_write_line(rc == 1 ? "diskmgmt: sync ok"
+                                  : rc == 0
+                                        ? "diskmgmt: sync none"
+                                        : "diskmgmt: sync "
+                                          "failed");
+        break;
+    }
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_diskmgmt_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Disk Management could not start.",
+                      "ディスク管理を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: ディスク管理ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_diskmgmt_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DISKMGMT)) {
+        serial_write_line(
+            "appisol: no diskmgmt session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DISKMGMT, &ev);
+}
+
+/* ==== デバイスマネージャー (110 本プログラム第 5 弾) ====
+ * 最初から分離ゲストとして作る委譲型。デバイス列挙と
+ * 状態判定はすべてシェル側に残り、ゲストは
+ * GET_VIEW / GET_DEV のスナップショットで描画し、
+ * キーとクリックをシェル側へ渡すだけ。
+ *
+ * 一覧は呼び出しのたびに実列挙から組み直す: CPU・
+ * メモリ・表示・ストレージ・ネットワーク・無線・
+ * 音声・入力・USB コントローラと接続機器・カメラ・
+ * 時計・電源・ハードウェア乱数・読み込み済みの
+ * ベンダードライバ、そして PCI 機能の全列挙。
+ * 状態は実測で決める (動作中 / 見つからない /
+ * ドライバなし)。存在しない機器をあるように
+ * 見せたり、対応していない機器を動作中と
+ * 表示したりはしない。TPM はドライバ自体が
+ * 未実装のため、その旨を正直に表示する。
+ *
+ * 読み取り専用の一覧で副作用が無いため、一般
+ * ユーザーも開ける (ポリシーエディター等と違う
+ * 判断)。デバイスの有効化/無効化やドライバ操作は、
+ * 安全に実行できる既存の仕組みが無いため行わない。 */
+
+/* ゲストが一度に描く行数 (app-devmgr.c と一致)。 */
+#define DEVMGR_PAGE 14
+#define DEVMGR_MAX 96
+
+typedef struct {
+    char category[16];
+    char name[56];
+    char detail[128];
+    uint32_t state;
+} devmgr_entry;
+
+static devmgr_entry devmgr_entries[DEVMGR_MAX];
+static int devmgr_count;
+static int32_t devmgr_sel;
+static int32_t devmgr_top;
+
+static void devmgr_add(const char *category, const char *name,
+                       uint32_t state, const char *detail) {
+    if (devmgr_count >= DEVMGR_MAX) {
+        return;
+    }
+    devmgr_entry *e = &devmgr_entries[devmgr_count++];
+    inst_copy(e->category, sizeof(e->category), category);
+    inst_copy(e->name, sizeof(e->name), name);
+    inst_copy(e->detail, sizeof(e->detail), detail);
+    e->state = state;
+}
+
+static void devmgr_append_num(char *dst, size_t cap,
+                              uint64_t v) {
+    char num[24];
+    inst_u64(num, sizeof(num), v);
+    inst_append(dst, cap, num);
+}
+
+static void devmgr_append_hex(char *dst, size_t cap,
+                              uint32_t v, int digits) {
+    static const char hexd[] = "0123456789abcdef";
+    char tmp[9];
+    int p = 0;
+    for (int i = digits - 1; i >= 0; i--) {
+        tmp[p++] = hexd[(v >> (i * 4)) & 0xFu];
+    }
+    tmp[p] = '\0';
+    inst_append(dst, cap, tmp);
+}
+
+/* バイト数を MB 単位で (整数演算のみ)。 */
+static void devmgr_append_mb(char *dst, size_t cap,
+                             uint64_t bytes) {
+    devmgr_append_num(dst, cap, bytes / (1024u * 1024u));
+    inst_append(dst, cap, " MB");
+}
+
+static const char *devmgr_usb_class_name(uint8_t cls) {
+    switch (cls) {
+    case 0x01:
+        return L("audio", "音声");
+    case 0x02:
+        return L("communications", "通信");
+    case 0x03:
+        return L("input (HID)", "入力 (HID)");
+    case 0x06:
+        return L("image", "画像");
+    case 0x07:
+        return L("printer", "プリンタ");
+    case 0x08:
+        return L("mass storage", "マスストレージ");
+    case 0x09:
+        return L("hub", "ハブ");
+    case 0x0E:
+        return L("video", "ビデオ");
+    case 0xE0:
+        return L("wireless", "無線");
+    default:
+        return L("other", "その他");
+    }
+}
+
+static const char *devmgr_pci_class_name(uint8_t cls,
+                                         uint8_t sub) {
+    switch (cls) {
+    case 0x00:
+        return L("unclassified", "未分類");
+    case 0x01:
+        return sub == 0x08 ? "NVMe"
+               : sub == 0x06 ? "SATA (AHCI)"
+               : sub == 0x01 ? "IDE"
+                             : L("storage", "ストレージ");
+    case 0x02:
+        return sub == 0x00 ? L("ethernet", "有線ネットワーク")
+                           : L("network", "ネットワーク");
+    case 0x03:
+        return L("display", "表示");
+    case 0x04:
+        return sub == 0x03 ? L("HD audio", "HDオーディオ")
+                           : L("multimedia", "マルチメディア");
+    case 0x05:
+        return L("memory controller", "メモリコントローラ");
+    case 0x06:
+        return sub == 0x00 ? L("host bridge", "ホストブリッジ")
+               : sub == 0x01
+                   ? L("ISA bridge", "ISAブリッジ")
+                   : L("bridge", "ブリッジ");
+    case 0x07:
+        return L("communications", "通信");
+    case 0x08:
+        return sub == 0x05 ? L("SD host", "SDホスト")
+                           : L("system peripheral",
+                               "システム周辺機器");
+    case 0x09:
+        return L("input", "入力");
+    case 0x0C:
+        return sub == 0x03 ? "USB"
+               : sub == 0x05
+                   ? L("SMBus", "SMBus")
+                   : L("serial bus", "シリアルバス");
+    case 0x0D:
+        return L("wireless", "無線");
+    default:
+        return L("other", "その他");
+    }
+}
+
+/* PCI 機能に実ドライバが対応しているか。各ドライバの
+ * 探し方 (クラス/売主・製品 ID) と present 判定で
+ * 決める。対応が無ければ正直に「ドライバなし」。 */
+static int devmgr_pci_has_driver(uint16_t vendor,
+                                 uint16_t device, uint8_t cls,
+                                 uint8_t sub, uint8_t prog) {
+    if (cls == 0x06) {
+        return 1; /* ブリッジ類はプラットフォーム側 */
+    }
+    if (cls == 0x0C && sub == 0x03) {
+        return (prog == 0x00 && uhci_present()) ||
+               (prog == 0x20 && ehci_present()) ||
+               (prog == 0x30 && xhci_present());
+    }
+    if (cls == 0x01 && sub == 0x08) {
+        return block_dev_sectors(2) > 0;
+    }
+    if (cls == 0x01 && sub == 0x06) {
+        return strcmp(block_kind(), "ahci") == 0;
+    }
+    if (cls == 0x01 && sub == 0x01) {
+        return strcmp(block_kind(), "ata") == 0;
+    }
+    if (vendor == 0x1AF4 && device == 0x1001) {
+        return strcmp(block_kind(), "virtio") == 0;
+    }
+    if (vendor == 0x1AF4 && device == 0x1000) {
+        return net_ready();
+    }
+    if (vendor == 0x8086 && device == 0x100E) {
+        return net_ready();
+    }
+    if (vendor == 0x1AF4 && device == 0x1050) {
+        return fb_ready();
+    }
+    if (vendor == 0x1234 && device == 0x1111) {
+        return fb_ready();
+    }
+    if (vendor == 0x1AF4 && device == 0x1052) {
+        return vinput_present();
+    }
+    if (cls == 0x03) {
+        return fb_ready();
+    }
+    if (cls == 0x04 && sub == 0x03) {
+        return hda_present();
+    }
+    if (cls == 0x04 && sub == 0x01) {
+        return sb16_present();
+    }
+    if (cls == 0x08 && sub == 0x05) {
+        return block_dev_sectors(3) > 0;
+    }
+    if (cls == 0x0D) {
+        return wifi_hw_present();
+    }
+    return 0;
+}
+
+/* 一覧を実列挙から組み直す。 */
+static void devmgr_build(void) {
+    devmgr_count = 0;
+    char name[56];
+    char detail[128];
+
+    /* CPU */
+    {
+        int cpus = smp_cpu_count();
+        name[0] = '\0';
+        inst_append(name, sizeof(name), "CPU x ");
+        devmgr_append_num(name, sizeof(name),
+                          (uint64_t)(cpus > 0 ? cpus : 1));
+        detail[0] = '\0';
+        inst_append(detail, sizeof(detail),
+                    L("cores online: ", "起動中のコア: "));
+        devmgr_append_num(detail, sizeof(detail),
+                          (uint64_t)(cpus > 0 ? cpus : 1));
+        for (int i = 0; i < cpus && i < 8; i++) {
+            inst_append(detail, sizeof(detail), "  #");
+            devmgr_append_num(detail, sizeof(detail),
+                              (uint64_t)i);
+            inst_append(detail, sizeof(detail), " APIC ");
+            devmgr_append_num(detail, sizeof(detail),
+                              smp_apic_id(i));
+            if (smp_is_bsp(i)) {
+                inst_append(detail, sizeof(detail), " (BSP)");
+            }
+        }
+        devmgr_add(L("Processor", "プロセッサ"), name,
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    /* メモリ */
+    {
+        uint64_t total = pmm_total_pages() * 4096u;
+        uint64_t freep = pmm_free_pages_count() * 4096u;
+        uint64_t used = pmm_used_pages_count() * 4096u;
+        name[0] = '\0';
+        inst_append(name, sizeof(name),
+                    L("Physical memory ", "物理メモリ "));
+        devmgr_append_mb(name, sizeof(name), total);
+        detail[0] = '\0';
+        inst_append(detail, sizeof(detail),
+                    L("used ", "使用中 "));
+        devmgr_append_mb(detail, sizeof(detail), used);
+        inst_append(detail, sizeof(detail),
+                    L(", free ", "、空き "));
+        devmgr_append_mb(detail, sizeof(detail), freep);
+        inst_append(detail, sizeof(detail),
+                    L(", kernel heap used ", "、カーネルヒープ使用中 "));
+        devmgr_append_num(detail, sizeof(detail),
+                          (uint64_t)heap_used_bytes() / 1024u);
+        inst_append(detail, sizeof(detail), " KB");
+        devmgr_add(L("Memory", "メモリ"), name,
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    /* 表示 */
+    {
+        name[0] = '\0';
+        inst_append(name, sizeof(name),
+                    L("Display ", "ディスプレイ "));
+        devmgr_append_num(name, sizeof(name), fb_width());
+        inst_append(name, sizeof(name), "x");
+        devmgr_append_num(name, sizeof(name), fb_height());
+        detail[0] = '\0';
+        devmgr_append_num(detail, sizeof(detail),
+                          fb_pixel_bytes() * 8u);
+        inst_append(detail, sizeof(detail),
+                    L("-bit color", "ビットカラー"));
+        if (fb_mirror_active()) {
+            inst_append(detail, sizeof(detail),
+                        L(", mirrored", "、ミラー表示中"));
+        }
+        devmgr_add(L("Display", "表示"), name,
+                   fb_ready() ? COMPAT_GUI_DEVMGR_ST_WORKING
+                              : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    /* ストレージ (ブロック層の機器 0〜5) */
+    for (int dev = 0; dev <= 5; dev++) {
+        uint64_t sectors = block_dev_sectors(dev);
+        if (sectors == 0) {
+            continue;
+        }
+        if (dev == 2 &&
+            strcmp(block_kind(), "nvme") == 0) {
+            continue; /* 機器 0 と同じ実体 */
+        }
+        name[0] = '\0';
+        inst_append(name, sizeof(name),
+                    L("Disk ", "ディスク "));
+        devmgr_append_num(name, sizeof(name), (uint64_t)dev);
+        inst_append(name, sizeof(name), " (");
+        inst_append(name, sizeof(name), block_dev_kind(dev));
+        inst_append(name, sizeof(name), ")");
+        detail[0] = '\0';
+        devmgr_append_mb(detail, sizeof(detail),
+                         sectors * 512u);
+        if (dev == 0 && block_model()[0] != '\0') {
+            inst_append(detail, sizeof(detail), "  ");
+            inst_append(detail, sizeof(detail),
+                        block_model());
+        }
+        devmgr_add(L("Storage", "ストレージ"), name,
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    /* ネットワーク */
+    {
+        detail[0] = '\0';
+        if (net_ready()) {
+            uint8_t ip[4];
+            net_my_ip(ip);
+            inst_append(detail, sizeof(detail), "IP ");
+            for (int i = 0; i < 4; i++) {
+                if (i > 0) {
+                    inst_append(detail, sizeof(detail), ".");
+                }
+                devmgr_append_num(detail, sizeof(detail),
+                                  ip[i]);
+            }
+        } else {
+            inst_append(detail, sizeof(detail),
+                        L("not initialized yet",
+                          "まだ初期化されていません"));
+        }
+        devmgr_add(L("Network", "ネットワーク"),
+                   L("Wired network", "有線ネットワーク"),
+                   net_ready() ? COMPAT_GUI_DEVMGR_ST_WORKING
+                               : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    /* 無線 */
+    {
+        detail[0] = '\0';
+        if (wifi_hw_present()) {
+            inst_append(detail, sizeof(detail),
+                        wifi_get_enabled()
+                            ? L("enabled", "有効")
+                            : L("disabled", "無効"));
+            if (wifi_current_ssid()[0] != '\0') {
+                inst_append(detail, sizeof(detail), "  ");
+                inst_append(detail, sizeof(detail),
+                            wifi_current_ssid());
+            }
+        } else {
+            inst_append(detail, sizeof(detail),
+                        L("no radio backend registered",
+                          "無線の実機ドライバが未登録です"));
+        }
+        devmgr_add(L("Network", "ネットワーク"),
+                   L("Wireless (Wi-Fi)", "無線 (Wi-Fi)"),
+                   wifi_hw_present()
+                       ? COMPAT_GUI_DEVMGR_ST_WORKING
+                       : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    /* 音声 */
+    {
+        detail[0] = '\0';
+        if (hda_present()) {
+            inst_append(detail, sizeof(detail),
+                        L("codec: ", "コーデック: "));
+            inst_append(detail, sizeof(detail),
+                        hda_codec_name());
+            inst_append(detail, sizeof(detail),
+                        hda_capture_supported()
+                            ? L(", capture supported",
+                                "、録音対応")
+                            : L(", capture unsupported",
+                                "、録音未対応"));
+        } else {
+            inst_append(detail, sizeof(detail),
+                        L("no HD audio controller",
+                          "HDオーディオコントローラがありません"));
+        }
+        devmgr_add(L("Audio", "音声"),
+                   L("HD audio", "HDオーディオ"),
+                   hda_present() ? COMPAT_GUI_DEVMGR_ST_WORKING
+                                 : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    if (sb16_present()) {
+        devmgr_add(L("Audio", "音声"), "Sound Blaster 16",
+                   COMPAT_GUI_DEVMGR_ST_WORKING,
+                   L("legacy audio present",
+                     "レガシー音声デバイスあり"));
+    }
+    /* 入力 */
+    {
+        detail[0] = '\0';
+        if (mouse_present()) {
+            inst_append(detail, sizeof(detail),
+                        mouse_wheel_present()
+                            ? L("wheel detected",
+                                "ホイール検出済み")
+                            : L("no wheel", "ホイールなし"));
+        } else {
+            inst_append(detail, sizeof(detail),
+                        L("not detected", "検出されていません"));
+        }
+        devmgr_add(L("Input", "入力"),
+                   L("PS/2 mouse", "PS/2マウス"),
+                   mouse_present()
+                       ? COMPAT_GUI_DEVMGR_ST_WORKING
+                       : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    if (vinput_present()) {
+        devmgr_add(L("Input", "入力"),
+                   L("Virtual input device",
+                     "仮想入力デバイス"),
+                   COMPAT_GUI_DEVMGR_ST_WORKING,
+                   L("tablet/pointer events",
+                     "タブレット/ポインタ入力"));
+    }
+    /* USB コントローラと接続機器 */
+    {
+        struct {
+            const char *name;
+            int present;
+            int count;
+        } ctls[3] = {
+            {"USB 1.1 (UHCI)", uhci_present(),
+             uhci_device_count()},
+            {"USB 2.0 (EHCI)", ehci_present(),
+             ehci_device_count()},
+            {"USB 3.x (xHCI)", xhci_present(),
+             xhci_device_count()},
+        };
+        for (int i = 0; i < 3; i++) {
+            detail[0] = '\0';
+            if (ctls[i].present) {
+                inst_append(detail, sizeof(detail),
+                            L("enumerated devices: ",
+                              "列挙した機器: "));
+                devmgr_append_num(detail, sizeof(detail),
+                                  (uint64_t)ctls[i].count);
+            } else {
+                inst_append(detail, sizeof(detail),
+                            L("controller not found",
+                              "コントローラが見つかりません"));
+            }
+            devmgr_add("USB", ctls[i].name,
+                       ctls[i].present
+                           ? COMPAT_GUI_DEVMGR_ST_WORKING
+                           : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                       detail);
+        }
+    }
+    for (int i = 0; i < uhci_device_count(); i++) {
+        const uhci_device *d = uhci_device_at(i);
+        if (d == NULL) {
+            continue;
+        }
+        name[0] = '\0';
+        inst_append(name, sizeof(name), "USB ");
+        devmgr_append_hex(name, sizeof(name), d->vendor, 4);
+        inst_append(name, sizeof(name), ":");
+        devmgr_append_hex(name, sizeof(name), d->product, 4);
+        detail[0] = '\0';
+        inst_append(detail, sizeof(detail),
+                    devmgr_usb_class_name(
+                        d->dev_class != 0 ? d->dev_class
+                                          : d->if_class));
+        inst_append(detail, sizeof(detail),
+                    L(", port ", "、ポート "));
+        devmgr_append_num(detail, sizeof(detail), d->port);
+        if (d->via_hub) {
+            inst_append(detail, sizeof(detail),
+                        L(" via hub", " (ハブ経由)"));
+        }
+        inst_append(detail, sizeof(detail),
+                    d->low_speed ? L(", low speed", "、低速")
+                                 : L(", full speed", "、全速"));
+        if (d->storage_sectors > 0) {
+            inst_append(detail, sizeof(detail), "  ");
+            devmgr_append_mb(detail, sizeof(detail),
+                             (uint64_t)d->storage_sectors *
+                                 512u);
+        }
+        devmgr_add("USB", name,
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    for (int i = 0; i < ehci_device_count(); i++) {
+        const ehci_device *d = ehci_device_at(i);
+        if (d == NULL) {
+            continue;
+        }
+        name[0] = '\0';
+        inst_append(name, sizeof(name), "USB ");
+        devmgr_append_hex(name, sizeof(name), d->vendor, 4);
+        inst_append(name, sizeof(name), ":");
+        devmgr_append_hex(name, sizeof(name), d->product, 4);
+        detail[0] = '\0';
+        inst_append(detail, sizeof(detail),
+                    devmgr_usb_class_name(
+                        d->dev_class != 0 ? d->dev_class
+                                          : d->if_class));
+        inst_append(detail, sizeof(detail),
+                    L(", port ", "、ポート "));
+        devmgr_append_num(detail, sizeof(detail), d->port);
+        inst_append(detail, sizeof(detail),
+                    d->speed == 2 ? L(", high speed", "、高速")
+                    : d->speed == 1
+                        ? L(", low speed", "、低速")
+                        : L(", full speed", "、全速"));
+        if (d->storage_sectors > 0) {
+            inst_append(detail, sizeof(detail), "  ");
+            devmgr_append_mb(detail, sizeof(detail),
+                             (uint64_t)d->storage_sectors *
+                                 512u);
+        }
+        devmgr_add("USB", name,
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    for (int i = 0; i < xhci_device_count(); i++) {
+        const xhci_device *d = xhci_device_at(i);
+        if (d == NULL) {
+            continue;
+        }
+        name[0] = '\0';
+        inst_append(name, sizeof(name), "USB ");
+        devmgr_append_hex(name, sizeof(name), d->vendor, 4);
+        inst_append(name, sizeof(name), ":");
+        devmgr_append_hex(name, sizeof(name), d->product, 4);
+        detail[0] = '\0';
+        inst_append(detail, sizeof(detail),
+                    devmgr_usb_class_name(
+                        d->dev_class != 0 ? d->dev_class
+                                          : d->if_class));
+        inst_append(detail, sizeof(detail),
+                    L(", port ", "、ポート "));
+        devmgr_append_num(detail, sizeof(detail), d->port);
+        inst_append(detail, sizeof(detail),
+                    d->speed == 3 ? L(", super speed", "、超速")
+                    : d->speed == 2
+                        ? L(", high speed", "、高速")
+                    : d->speed == 1
+                        ? L(", low speed", "、低速")
+                        : L(", full speed", "、全速"));
+        if (d->storage_sectors > 0) {
+            inst_append(detail, sizeof(detail), "  ");
+            devmgr_append_mb(detail, sizeof(detail),
+                             (uint64_t)d->storage_sectors *
+                                 512u);
+        }
+        devmgr_add("USB", name,
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    /* カメラ */
+    {
+        detail[0] = '\0';
+        if (uvc_present()) {
+            inst_append(detail, sizeof(detail),
+                        L("formats: ", "形式: "));
+            devmgr_append_num(detail, sizeof(detail),
+                              (uint64_t)uvc_format_count());
+        } else {
+            inst_append(detail, sizeof(detail),
+                        L("no USB video device",
+                          "USBビデオ機器がありません"));
+        }
+        devmgr_add(L("Camera", "カメラ"),
+                   L("USB camera", "USBカメラ"),
+                   uvc_present() ? COMPAT_GUI_DEVMGR_ST_WORKING
+                                 : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    /* 時計と電源 */
+    {
+        prism_rtc_time t;
+        detail[0] = '\0';
+        int ok = rtc_read(&t) == 0;
+        if (ok) {
+            devmgr_append_num(detail, sizeof(detail),
+                              2000u + t.year);
+            inst_append(detail, sizeof(detail), "-");
+            devmgr_append_num(detail, sizeof(detail), t.month);
+            inst_append(detail, sizeof(detail), "-");
+            devmgr_append_num(detail, sizeof(detail), t.day);
+            inst_append(detail, sizeof(detail), " ");
+            devmgr_append_num(detail, sizeof(detail), t.hour);
+            inst_append(detail, sizeof(detail), ":");
+            if (t.minute < 10) {
+                inst_append(detail, sizeof(detail), "0");
+            }
+            devmgr_append_num(detail, sizeof(detail),
+                              t.minute);
+        } else {
+            inst_append(detail, sizeof(detail),
+                        L("read failed", "読み取り失敗"));
+        }
+        devmgr_add(L("System", "システム"),
+                   L("Real-time clock", "リアルタイムクロック"),
+                   ok ? COMPAT_GUI_DEVMGR_ST_WORKING
+                      : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   detail);
+    }
+    {
+        detail[0] = '\0';
+        inst_append(detail, sizeof(detail),
+                    acpi_s3_available()
+                        ? L("sleep (S3) available",
+                            "スリープ (S3) 利用可")
+                        : L("sleep (S3) unavailable",
+                            "スリープ (S3) 利用不可"));
+        inst_append(detail, sizeof(detail),
+                    acpi_battery_present()
+                        ? L(", battery present",
+                            "、バッテリーあり")
+                        : L(", no battery",
+                            "、バッテリーなし"));
+        devmgr_add(L("System", "システム"),
+                   L("Power (ACPI)", "電源 (ACPI)"),
+                   COMPAT_GUI_DEVMGR_ST_WORKING, detail);
+    }
+    /* ハードウェア乱数 */
+    {
+        uint64_t v = 0;
+        int ok = entropy_hw_random(&v) == 0;
+        devmgr_add(L("Security", "セキュリティ"),
+                   L("Hardware random (RDRAND)",
+                     "ハードウェア乱数 (RDRAND)"),
+                   ok ? COMPAT_GUI_DEVMGR_ST_WORKING
+                      : COMPAT_GUI_DEVMGR_ST_NOTFOUND,
+                   ok ? L("CPU provides hardware randomness",
+                          "CPUがハードウェア乱数を提供")
+                      : L("not provided by this CPU",
+                          "このCPUは提供していません"));
+    }
+    /* TPM: ドライバ未実装を正直に表示する。 */
+    devmgr_add(L("Security", "セキュリティ"), "TPM",
+               COMPAT_GUI_DEVMGR_ST_NODRIVER,
+               L("no TPM driver yet; presence cannot be "
+                 "detected",
+                 "TPMドライバ未実装のため有無を検出できません"));
+    /* 読み込み済みのベンダードライバ */
+    for (int i = 0; i < drv_loaded_count(); i++) {
+        const char *n = drv_loaded_name(i);
+        if (n == NULL) {
+            continue;
+        }
+        devmgr_add(L("Driver", "ドライバ"), n,
+                   COMPAT_GUI_DEVMGR_ST_WORKING,
+                   L("vendor driver loaded",
+                     "ベンダードライバ読み込み済み"));
+    }
+    /* PCI 機能の全列挙 */
+    for (int bus = 0; bus < 256; bus++) {
+        for (int slot = 0; slot < 32; slot++) {
+            uint16_t vendor = pci_config_read16(
+                (uint8_t)bus, (uint8_t)slot, 0, 0x00);
+            if (vendor == 0xFFFF) {
+                continue;
+            }
+            uint8_t header = (uint8_t)(pci_config_read16(
+                                           (uint8_t)bus,
+                                           (uint8_t)slot, 0,
+                                           0x0E) &
+                                       0xFF);
+            int funcs = (header & 0x80) ? 8 : 1;
+            for (int func = 0; func < funcs; func++) {
+                vendor = pci_config_read16((uint8_t)bus,
+                                           (uint8_t)slot,
+                                           (uint8_t)func,
+                                           0x00);
+                if (vendor == 0xFFFF) {
+                    continue;
+                }
+                uint16_t device = pci_config_read16(
+                    (uint8_t)bus, (uint8_t)slot,
+                    (uint8_t)func, 0x02);
+                uint32_t classreg = pci_config_read32(
+                    (uint8_t)bus, (uint8_t)slot,
+                    (uint8_t)func, 0x08);
+                uint8_t cls = (uint8_t)(classreg >> 24);
+                uint8_t sub = (uint8_t)(classreg >> 16);
+                uint8_t prog = (uint8_t)(classreg >> 8);
+                uint8_t rev = (uint8_t)classreg;
+                uint8_t irq = (uint8_t)(pci_config_read16(
+                                            (uint8_t)bus,
+                                            (uint8_t)slot,
+                                            (uint8_t)func,
+                                            0x3C) &
+                                        0xFF);
+                name[0] = '\0';
+                devmgr_append_hex(name, sizeof(name), vendor,
+                                  4);
+                inst_append(name, sizeof(name), ":");
+                devmgr_append_hex(name, sizeof(name), device,
+                                  4);
+                inst_append(name, sizeof(name), " ");
+                inst_append(name, sizeof(name),
+                            devmgr_pci_class_name(cls, sub));
+                detail[0] = '\0';
+                devmgr_append_num(detail, sizeof(detail),
+                                  (uint64_t)bus);
+                inst_append(detail, sizeof(detail), ":");
+                devmgr_append_num(detail, sizeof(detail),
+                                  (uint64_t)slot);
+                inst_append(detail, sizeof(detail), ".");
+                devmgr_append_num(detail, sizeof(detail),
+                                  (uint64_t)func);
+                inst_append(detail, sizeof(detail),
+                            L(" class ", " クラス "));
+                devmgr_append_hex(detail, sizeof(detail),
+                                  cls, 2);
+                inst_append(detail, sizeof(detail), "/");
+                devmgr_append_hex(detail, sizeof(detail),
+                                  sub, 2);
+                inst_append(detail, sizeof(detail), "/");
+                devmgr_append_hex(detail, sizeof(detail),
+                                  prog, 2);
+                inst_append(detail, sizeof(detail), " rev ");
+                devmgr_append_hex(detail, sizeof(detail),
+                                  rev, 2);
+                if (irq != 0 && irq != 0xFF) {
+                    inst_append(detail, sizeof(detail),
+                                " IRQ ");
+                    devmgr_append_num(detail,
+                                      sizeof(detail), irq);
+                }
+                int drv = devmgr_pci_has_driver(
+                    vendor, device, cls, sub, prog);
+                inst_append(detail, sizeof(detail),
+                            drv ? L(", driver bound",
+                                    "、ドライバ対応済み")
+                                : L(", no driver",
+                                    "、ドライバなし"));
+                devmgr_add("PCI", name,
+                           drv ? COMPAT_GUI_DEVMGR_ST_WORKING
+                               : COMPAT_GUI_DEVMGR_ST_NODRIVER,
+                           detail);
+            }
+        }
+    }
+}
+
+static void devmgr_clamp(void) {
+    if (devmgr_sel >= devmgr_count) {
+        devmgr_sel = devmgr_count > 0 ? devmgr_count - 1 : 0;
+    }
+    if (devmgr_sel < 0) {
+        devmgr_sel = 0;
+    }
+    if (devmgr_sel < devmgr_top) {
+        devmgr_top = devmgr_sel;
+    }
+    if (devmgr_sel >= devmgr_top + DEVMGR_PAGE) {
+        devmgr_top = devmgr_sel - DEVMGR_PAGE + 1;
+    }
+    if (devmgr_top < 0) {
+        devmgr_top = 0;
+    }
+}
+
+/* 開くたびに先頭を選択し、列挙結果を記録する。 */
+static void devmgr_enter(void) {
+    devmgr_build();
+    devmgr_sel = 0;
+    devmgr_top = 0;
+    int working = 0;
+    int nodriver = 0;
+    for (int i = 0; i < devmgr_count; i++) {
+        if (devmgr_entries[i].state ==
+            COMPAT_GUI_DEVMGR_ST_WORKING) {
+            working++;
+        } else if (devmgr_entries[i].state ==
+                   COMPAT_GUI_DEVMGR_ST_NODRIVER) {
+            nodriver++;
+        }
+    }
+    serial_write("devmgr: opened, ");
+    serial_write_num(devmgr_count);
+    serial_write(" devices, ");
+    serial_write_num(working);
+    serial_write(" working, ");
+    serial_write_num(nodriver);
+    serial_write_line(" no driver");
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す。選択は端で
+ * 止まる。PgUp/PgDn は 1 ページ分動く。 */
+static int devmgr_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    devmgr_build();
+    if (c == DESK_KEY_UP) {
+        devmgr_sel--;
+    } else if (c == DESK_KEY_DOWN) {
+        devmgr_sel++;
+    } else if (c == DESK_KEY_PGUP) {
+        devmgr_sel -= DEVMGR_PAGE;
+    } else if (c == DESK_KEY_PGDN) {
+        devmgr_sel += DEVMGR_PAGE;
+    } else {
+        return 0;
+    }
+    devmgr_clamp();
+    return 0;
+}
+
+static int sess_devmgr_io(compat_gui_devmgr *a) {
+    if (!sess_caller_is(DESK_DEVMGR,
+                        "device manager delegation from "
+                        "another app")) {
+        return -1;
+    }
+    devmgr_build();
+    devmgr_clamp();
+    switch (a->op) {
+    case COMPAT_GUI_DEVMGR_GET_VIEW: {
+        a->dev_count = (uint32_t)devmgr_count;
+        a->sel = devmgr_sel;
+        a->top = devmgr_top;
+        a->working_count = 0;
+        a->nodriver_count = 0;
+        for (int i = 0; i < devmgr_count; i++) {
+            if (devmgr_entries[i].state ==
+                COMPAT_GUI_DEVMGR_ST_WORKING) {
+                a->working_count++;
+            } else if (devmgr_entries[i].state ==
+                       COMPAT_GUI_DEVMGR_ST_NODRIVER) {
+                a->nodriver_count++;
+            }
+        }
+        inst_copy(a->status, sizeof(a->status),
+                  L("Enumerated from the running kernel.",
+                    "実行中のカーネルから列挙しました"));
+        break;
+    }
+    case COMPAT_GUI_DEVMGR_GET_DEV: {
+        if ((int)a->index >= devmgr_count) {
+            return -1;
+        }
+        const devmgr_entry *e = &devmgr_entries[a->index];
+        a->state = e->state;
+        inst_copy(a->category, sizeof(a->category),
+                  e->category);
+        inst_copy(a->name, sizeof(a->name), e->name);
+        inst_copy(a->detail, sizeof(a->detail), e->detail);
+        break;
+    }
+    case COMPAT_GUI_DEVMGR_KEY:
+        a->exit_req = 0;
+        if (devmgr_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_devmgr_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Device Manager could not start.",
+                      "デバイスマネージャーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: デバイスマネージャーゲストへ異常終了
+ * イベントを届ける (appisolation-test が封じ込めと、
+ * 開き直しての再起動を検証する)。 */
+void desktop_devmgr_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DEVMGR)) {
+        serial_write_line(
+            "appisol: no devmgr session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DEVMGR, &ev);
+}
+
+/* ==== パフォーマンスモニター (110 本プログラム第 6 弾) ====
+ * 最初から分離ゲストとして作る委譲型。実測値の取得
+ * (物理メモリ・カーネルヒープ・稼働時間・セッション
+ * 台帳) はすべてシェル側に残り、ゲストは GET_VIEW の
+ * スナップショットと、1 秒ごとの TICK で自分が積んだ
+ * 履歴を描画するだけ。
+ *
+ * CPU 使用率は出さない。メインループはポーリングで
+ * アイドル時間の計測機構が無く、推定値で埋めるのは
+ * 捏造になるため。測れる指標だけを正直に出す。
+ * 読み取り専用のため一般ユーザーも開ける。 */
+
+/* 開くたびに実測値を記録する。 */
+static void perfmon_enter(void) {
+    uint64_t total = pmm_total_pages() * 4096u;
+    uint64_t used = pmm_used_pages_count() * 4096u;
+    serial_write("perfmon: opened, mem ");
+    serial_write_num((int)(total / (1024u * 1024u)));
+    serial_write(" MB, used ");
+    serial_write_num(
+        total > 0 ? (int)(used * 100u / total) : 0);
+    serial_write_line("%");
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す。 */
+static int perfmon_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    return 0;
+}
+
+static int sess_perfmon_io(compat_gui_perfmon *a) {
+    if (!sess_caller_is(DESK_PERFMON,
+                        "performance monitor delegation "
+                        "from another app")) {
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_PERFMON_GET_VIEW: {
+        int cpus = smp_cpu_count();
+        a->cpu_count = (uint32_t)(cpus > 0 ? cpus : 1);
+        a->session_count =
+            (uint32_t)guisess_session_count();
+        a->tick_rate = desk_ticks_per_sec > 0
+                           ? (uint32_t)desk_ticks_per_sec
+                           : 0;
+        a->uptime_sec = desk_ticks_per_sec > 0
+                            ? (uint64_t)(tick_counter /
+                                         (unsigned long)
+                                             desk_ticks_per_sec)
+                            : 0;
+        a->mem_total = pmm_total_pages() * 4096u;
+        a->mem_used = pmm_used_pages_count() * 4096u;
+        a->mem_free = pmm_free_pages_count() * 4096u;
+        a->heap_total = (uint64_t)heap_total_bytes();
+        a->heap_used = (uint64_t)heap_used_bytes();
+        a->heap_free = (uint64_t)heap_free_bytes();
+        a->surf_bytes = 0;
+        for (int i = 0; i < guisess_session_count(); i++) {
+            guisess_session_info info;
+            if (guisess_session_at(i, &info) == 0) {
+                a->surf_bytes += info.surf_bytes;
+            }
+        }
+        inst_copy(a->status, sizeof(a->status),
+                  L("Measured from the running kernel. "
+                    "CPU usage is not measured.",
+                    "実行中のカーネルから実測しています。"
+                    "CPU 使用率は測定していません"));
+        break;
+    }
+    case COMPAT_GUI_PERFMON_KEY:
+        a->exit_req = 0;
+        if (perfmon_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_perfmon_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Performance Monitor could not start.",
+                      "パフォーマンスモニターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: パフォーマンスモニターゲストへ異常終了
+ * イベントを届ける (appisolation-test が封じ込めと、
+ * 開き直しての再起動を検証する)。 */
+void desktop_perfmon_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PERFMON)) {
+        serial_write_line(
+            "appisol: no perfmon session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PERFMON, &ev);
+}
+
+/* ==== Prism Security (110 本プログラム第 7 弾) ====
+ * 最初から分離ゲストとして作る委譲型。検出は
+ * 振る舞い・ルールベースで、機械学習は使わない。
+ * 実測と判定はすべてシェル側に残り、ゲストは
+ * GET_VIEW / GET_FINDING のスナップショットを描画し、
+ * キーとクリックをシェル側へ渡すだけ。秘密情報
+ * (PIN・鍵の中身) は渡さず、ファイル名と判定結果
+ * だけを出す。開けるのは管理者だけ。
+ *
+ * 検出の柱は 3 つ:
+ *  1. 完全性: 保護ファイル (ゲストから触れない
+ *     compat_path_protected の集合。audit.log は
+ *     ハッシュチェーン自体が完全性機構のため除き、
+ *     連鎖検証の結果として別に出す) の SHA-256 を
+ *     実測し、管理者が記録した基準値
+ *     (security.baseline) と比べる。基準値からの
+ *     変更・新規出現・消失を警告する。正規の変更
+ *     (設定保存等) も出るため、文面は「基準値から
+ *     変わっている」とし、対処は確認のうえ基準値を
+ *     更新すること (B キー、管理者のみ、監査記録)。
+ *  2. 振る舞い: 監査ログの実記録を分類して数え、
+ *     security.c のしきい値ルールで判定する
+ *     (ログイン失敗の繰り返し、拒否の繰り返し、
+ *     ゲスト異常終了、ロックアウト、署名拒否、
+ *     管理者 PIN 拒否、リモート失敗)。
+ *  3. 姿勢: ポリシーの実測値に対する情報レベルの
+ *     指摘 (PIN 最小長、ゲストログイン、外部
+ *     メディア、自動セキュリティ更新)。
+ *
+ * 改変ファイルの自動隔離・削除はしない (正規の変更と
+ * 区別できないため、判断は管理者に残す)。 */
+
+#define PS_MAX_FINDINGS 32
+#define PS_CAT_INTEGRITY 0
+#define PS_CAT_BEHAVIOR 1
+#define PS_CAT_POSTURE 2
+#define PS_CAT_CHAIN 3
+
+typedef struct {
+    int severity;
+    int category;
+    char text[96];
+} ps_finding;
+
+static ps_finding ps_findings[PS_MAX_FINDINGS];
+static int ps_finding_count;
+static int32_t ps_sel;
+static char ps_status[128];
+static int ps_baseline_exists;
+static int ps_baseline_files;
+static int ps_scanned_files;
+static int ps_audit_entries;
+static int ps_chain_rc;
+
+static void ps_set_status(const char *s) {
+    inst_copy(ps_status, sizeof(ps_status), s);
+}
+
+/* buf の末尾へ文字列を足す (入り切る分だけ)。 */
+static void ps_cat(char *buf, size_t cap, const char *s) {
+    size_t p = 0;
+    while (p < cap && buf[p] != '\0') {
+        p++;
+    }
+    size_t i = 0;
+    while (s[i] != '\0' && p + 1 < cap) {
+        buf[p++] = s[i++];
+    }
+    if (cap > 0) {
+        buf[p] = '\0';
+    }
+}
+
+static void ps_cat_num(char *buf, size_t cap, int v) {
+    char num[16];
+    inst_u64(num, sizeof(num),
+             (uint64_t)(v < 0 ? 0 : v));
+    ps_cat(buf, cap, num);
+}
+
+static void ps_add(int severity, int category, const char *text) {
+    if (ps_finding_count >= PS_MAX_FINDINGS) {
+        return;
+    }
+    ps_finding *f = &ps_findings[ps_finding_count++];
+    f->severity = severity;
+    f->category = category;
+    inst_copy(f->text, sizeof(f->text), text);
+}
+
+/* 保護ファイルの固定集合 (compat_path_protected と
+ * 同じ。audit.log と security.baseline 自体は除く)。
+ * これに加え、VFS 上の他の *.key も対象にする。 */
+static const char *const ps_protected_names[] = {
+    ".account", "settings.txt", "allowlist.txt",
+    "remote.conf", "remote.lock", "mail.conf", "bio.db",
+    "pqkem.key", "pqsign.key", "startup.txt", "schedule.txt",
+    "vault.dat", "totp.dat", "secnotes.dat", "fw.txt", "wol.txt",
+};
+#define PS_PROTECTED_COUNT \
+    ((int)(sizeof(ps_protected_names) / \
+           sizeof(ps_protected_names[0])))
+
+/* 対象ファイル名を集める。戻り値は件数。 */
+static int ps_collect_names(char names[][32], int cap) {
+    int n = 0;
+    for (int i = 0; i < PS_PROTECTED_COUNT && n < cap; i++) {
+        inst_copy(names[n], 32, ps_protected_names[i]);
+        n++;
+    }
+    int total = vfs_file_count();
+    for (int i = 0; i < total && n < cap; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL) {
+            continue;
+        }
+        size_t len = 0;
+        while (name[len] != '\0') {
+            len++;
+        }
+        if (len < 5 || len >= 32 ||
+            strcmp(name + len - 4, ".key") != 0) {
+            continue;
+        }
+        int dup = 0;
+        for (int k = 0; k < n; k++) {
+            if (strcmp(names[k], name) == 0) {
+                dup = 1;
+                break;
+            }
+        }
+        if (!dup) {
+            inst_copy(names[n], 32, name);
+            n++;
+        }
+    }
+    return n;
+}
+
+/* ファイルの SHA-256 を 16 進 64 桁にする。
+ * 読めなければ -1。 */
+static int ps_hash_file(const char *name, char hex_out[65],
+                        uint64_t *size_out) {
+    size_t len = 0;
+    const char *data = vfs_read_ptr(name, &len);
+    if (data == NULL) {
+        return -1;
+    }
+    uint8_t digest[32];
+    crypto_sha256((const uint8_t *)data, len, digest);
+    static const char digits[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        hex_out[i * 2] = digits[(digest[i] >> 4) & 0xF];
+        hex_out[i * 2 + 1] = digits[digest[i] & 0xF];
+    }
+    hex_out[64] = '\0';
+    *size_out = (uint64_t)len;
+    return 0;
+}
+
+/* ルール番号から表示文を作る (件数を末尾へ)。 */
+static void ps_rule_text(const sec_rule_hit *hit, char *buf,
+                         size_t cap) {
+    const char *s = "";
+    int with_count = 1;
+    switch (hit->rule) {
+    case SEC_RULE_LOGIN_FAIL:
+        s = L("Repeated login failures in audit log: ",
+              "ログイン失敗の繰り返し: ");
+        break;
+    case SEC_RULE_DENY:
+        s = L("Repeated denied admin operations: ",
+              "管理操作の拒否の繰り返し: ");
+        break;
+    case SEC_RULE_CRASH:
+        s = L("Repeated guest crashes: ",
+              "ゲスト異常終了の繰り返し: ");
+        break;
+    case SEC_RULE_LOCKOUT:
+        s = L("Account lockout recorded: ",
+              "アカウントのロックアウト記録: ");
+        break;
+    case SEC_RULE_DRIVER_REFUSED:
+        s = L("Unsigned driver refused: ",
+              "署名のないドライバの拒否: ");
+        break;
+    case SEC_RULE_SECURITY_FAIL:
+        s = L("Admin PIN rejected: ",
+              "管理者 PIN の拒否: ");
+        break;
+    case SEC_RULE_REMOTE_FAIL:
+        s = L("Repeated remote operation failures: ",
+              "リモート操作の失敗の繰り返し: ");
+        break;
+    case SEC_RULE_PIN_SHORT:
+        s = L("PIN minimum length is under 6 "
+              "(Policy Editor)",
+              "PIN の最小長が 6 未満です "
+              "(ポリシーエディター)");
+        with_count = 0;
+        break;
+    case SEC_RULE_GUEST_LOGIN:
+        s = L("Guest login is allowed (Policy Editor)",
+              "ゲストログインが許可されています "
+              "(ポリシーエディター)");
+        with_count = 0;
+        break;
+    case SEC_RULE_USB_MEDIA:
+        s = L("External media is allowed (Policy Editor)",
+              "外部メディアが許可されています "
+              "(ポリシーエディター)");
+        with_count = 0;
+        break;
+    case SEC_RULE_AUTO_SECURITY:
+        s = L("Automatic security updates are off",
+              "自動セキュリティ更新がオフです");
+        with_count = 0;
+        break;
+    default:
+        s = L("Rule hit", "ルール検出");
+        break;
+    }
+    buf[0] = '\0';
+    ps_cat(buf, cap, s);
+    if (with_count) {
+        ps_cat_num(buf, cap, hit->count);
+    }
+}
+
+/* 監査ログを分類して数える。復号前なら数えずに
+ * sealed を立てる。 */
+static void ps_count_events(sec_event_counts *counts,
+                            int *sealed) {
+    memset(counts, 0, sizeof(*counts));
+    size_t len = 0;
+    int is_sealed = 0;
+    const char *log = av_log(&len, &is_sealed);
+    *sealed = is_sealed;
+    if (log == NULL) {
+        return;
+    }
+    size_t pos = 0;
+    while (pos < len) {
+        size_t eol = pos;
+        while (eol < len && log[eol] != '\n') {
+            eol++;
+        }
+        long ev = av_find(log, pos, eol, " event=");
+        if (ev >= 0) {
+            size_t from = (size_t)ev + 7;
+            size_t to = from;
+            while (to < eol && log[to] != ' ') {
+                to++;
+            }
+            char name[32];
+            av_copy(name, sizeof(name), log, from, to);
+            switch (sec_event_category(name)) {
+            case SEC_EV_DENY:
+                counts->deny++;
+                break;
+            case SEC_EV_LOGIN_FAIL:
+                counts->login_fail++;
+                break;
+            case SEC_EV_LOCKOUT:
+                counts->lockout++;
+                break;
+            case SEC_EV_CRASH:
+                counts->crash++;
+                break;
+            case SEC_EV_DRIVER_REFUSED:
+                counts->driver_refused++;
+                break;
+            case SEC_EV_SECURITY_FAIL:
+                counts->security_fail++;
+                break;
+            case SEC_EV_REMOTE_FAIL:
+                counts->remote_fail++;
+                break;
+            default:
+                break;
+            }
+        }
+        pos = eol + 1;
+    }
+}
+
+/* スキャン本体。結果は ps_findings と要約変数へ。 */
+static void prismsec_scan(void) {
+    ps_finding_count = 0;
+    ps_scanned_files = 0;
+
+    /* 基準値を読む。 */
+    static sec_baseline_entry baseline[SEC_BASELINE_MAX];
+    int baseline_count = 0;
+    ps_baseline_exists = 0;
+    if (!persist_name_pending_decrypt("security.baseline")) {
+        size_t blen = 0;
+        const char *btext =
+            vfs_read_ptr("security.baseline", &blen);
+        if (btext != NULL) {
+            baseline_count = sec_baseline_parse(
+                btext, blen, baseline, SEC_BASELINE_MAX);
+            ps_baseline_exists = 1;
+        }
+    }
+    ps_baseline_files = baseline_count;
+
+    /* 完全性: 対象ファイルを実測して基準値と比べる。 */
+    static char names[SEC_BASELINE_MAX][32];
+    int name_count = ps_collect_names(names, SEC_BASELINE_MAX);
+    for (int i = 0; i < name_count; i++) {
+        const char *name = names[i];
+        const sec_baseline_entry *base =
+            sec_baseline_lookup(baseline, baseline_count, name);
+        if (persist_name_pending_decrypt(name)) {
+            char buf[96];
+            buf[0] = '\0';
+            ps_cat(buf, sizeof(buf), name);
+            ps_cat(buf, sizeof(buf),
+                   L(" is sealed, not scanned",
+                     " は復号前のため未スキャン"));
+            ps_add(SEC_SEV_INFO, PS_CAT_INTEGRITY, buf);
+            continue;
+        }
+        char hex[65];
+        uint64_t size = 0;
+        if (ps_hash_file(name, hex, &size) != 0) {
+            if (base != NULL) {
+                char buf[96];
+                buf[0] = '\0';
+                ps_cat(buf, sizeof(buf), name);
+                ps_cat(buf, sizeof(buf),
+                       L(" is missing since baseline",
+                         " が基準値の記録後に消えています"));
+                ps_add(SEC_SEV_WARN, PS_CAT_INTEGRITY, buf);
+            }
+            continue;
+        }
+        ps_scanned_files++;
+        if (!ps_baseline_exists) {
+            continue;
+        }
+        if (base == NULL) {
+            char buf[96];
+            buf[0] = '\0';
+            ps_cat(buf, sizeof(buf), name);
+            ps_cat(buf, sizeof(buf),
+                   L(" is new (not in baseline)",
+                     " は新規です (基準値にありません)"));
+            ps_add(SEC_SEV_WARN, PS_CAT_INTEGRITY, buf);
+        } else if (strcmp(base->hash_hex, hex) != 0 ||
+                   base->size != size) {
+            char buf[96];
+            buf[0] = '\0';
+            ps_cat(buf, sizeof(buf), name);
+            ps_cat(buf, sizeof(buf),
+                   L(" changed since baseline",
+                     " が基準値から変わっています"));
+            ps_add(SEC_SEV_WARN, PS_CAT_INTEGRITY, buf);
+        }
+    }
+    /* 基準値にあるが対象集合に無い名前 (消えた *.key
+     * 等) も消失として出す。 */
+    for (int i = 0; i < baseline_count; i++) {
+        const char *name = baseline[i].name;
+        int known = 0;
+        for (int k = 0; k < name_count; k++) {
+            if (strcmp(names[k], name) == 0) {
+                known = 1;
+                break;
+            }
+        }
+        if (known) {
+            continue;
+        }
+        size_t len = 0;
+        if (vfs_read_ptr(name, &len) == NULL &&
+            !persist_name_pending_decrypt(name)) {
+            char buf[96];
+            buf[0] = '\0';
+            ps_cat(buf, sizeof(buf), name);
+            ps_cat(buf, sizeof(buf),
+                   L(" is missing since baseline",
+                     " が基準値の記録後に消えています"));
+            ps_add(SEC_SEV_WARN, PS_CAT_INTEGRITY, buf);
+        }
+    }
+    if (!ps_baseline_exists) {
+        ps_add(SEC_SEV_INFO, PS_CAT_INTEGRITY,
+               L("No integrity baseline yet (B = create)",
+                 "完全性の基準値がまだありません "
+                 "(B = 作成)"));
+    }
+
+    /* 監査ログ: 連鎖検証と振る舞い判定。 */
+    int total = 0;
+    int bad = 0;
+    int sealed = 0;
+    int rc = av_verify(&total, &bad, &sealed);
+    ps_audit_entries = total;
+    if (sealed) {
+        ps_chain_rc = 1;
+        ps_add(SEC_SEV_INFO, PS_CAT_CHAIN,
+               L("Audit log is sealed; behavior not scanned",
+                 "監査ログは復号前です。振る舞いは"
+                 "未スキャン"));
+    } else if (total == 0 && rc != 0) {
+        ps_chain_rc = -2;
+        ps_add(SEC_SEV_INFO, PS_CAT_CHAIN,
+               L("No audit log yet", "監査ログがまだありません"));
+    } else {
+        ps_chain_rc = rc;
+        if (rc == -1) {
+            char buf[96];
+            buf[0] = '\0';
+            ps_cat(buf, sizeof(buf),
+                   L("Audit log hash chain is BROKEN at seq ",
+                     "監査ログのハッシュチェーン破損: seq "));
+            ps_cat_num(buf, sizeof(buf), bad);
+            ps_add(SEC_SEV_HIGH, PS_CAT_CHAIN, buf);
+        } else if (rc != 0) {
+            ps_add(SEC_SEV_WARN, PS_CAT_CHAIN,
+                   L("Audit log is unreadable (bad format)",
+                     "監査ログを読めません (形式異常)"));
+        }
+        sec_event_counts counts;
+        int ev_sealed = 0;
+        ps_count_events(&counts, &ev_sealed);
+        sec_rule_hit hits[8];
+        int hit_count = sec_behavior_evaluate(
+            &counts, hits,
+            (int)(sizeof(hits) / sizeof(hits[0])));
+        for (int i = 0; i < hit_count; i++) {
+            char buf[96];
+            ps_rule_text(&hits[i], buf, sizeof(buf));
+            ps_add(hits[i].severity, PS_CAT_BEHAVIOR, buf);
+        }
+    }
+
+    /* 姿勢: ポリシーの実測値。 */
+    {
+        sec_posture posture;
+        posture.pin_min_len = desk_settings.pin_min_len;
+        posture.guest_login = desk_settings.guest_login;
+        posture.usb_block = desk_settings.usb_media;
+        posture.auto_security = desk_settings.auto_security;
+        sec_rule_hit hits[4];
+        int hit_count = sec_posture_evaluate(
+            &posture, hits,
+            (int)(sizeof(hits) / sizeof(hits[0])));
+        for (int i = 0; i < hit_count; i++) {
+            char buf[96];
+            ps_rule_text(&hits[i], buf, sizeof(buf));
+            ps_add(hits[i].severity, PS_CAT_POSTURE, buf);
+        }
+    }
+
+    if (ps_sel >= ps_finding_count) {
+        ps_sel = ps_finding_count > 0 ? ps_finding_count - 1 : 0;
+    }
+    if (ps_sel < 0) {
+        ps_sel = 0;
+    }
+    int warnings = 0;
+    for (int i = 0; i < ps_finding_count; i++) {
+        if (ps_findings[i].severity >= SEC_SEV_WARN) {
+            warnings++;
+            serial_write("prismsec: warning: ");
+            serial_write_line(ps_findings[i].text);
+        }
+    }
+    char buf[128];
+    buf[0] = '\0';
+    ps_cat(buf, sizeof(buf),
+           L("Scan complete: ", "スキャン完了: "));
+    ps_cat_num(buf, sizeof(buf), ps_finding_count);
+    ps_cat(buf, sizeof(buf), L(" findings, ", " 件、警告 "));
+    ps_cat_num(buf, sizeof(buf), warnings);
+    ps_cat(buf, sizeof(buf),
+           L(" warnings. S = rescan, B = update baseline.",
+             " 件。S = 再スキャン、B = 基準値更新"));
+    ps_set_status(buf);
+    serial_write("prismsec: scan, findings ");
+    serial_write_num(ps_finding_count);
+    serial_write(", warnings ");
+    serial_write_num(warnings);
+    serial_write_line("");
+}
+
+/* 基準値を現在の実測で更新する (管理者のみ。呼び出し
+ * 側で判定済み)。成功したら 0。 */
+static int prismsec_update_baseline(void) {
+    static char names[SEC_BASELINE_MAX][32];
+    int name_count = ps_collect_names(names, SEC_BASELINE_MAX);
+    static sec_baseline_entry entries[SEC_BASELINE_MAX];
+    int count = 0;
+    for (int i = 0; i < name_count; i++) {
+        if (persist_name_pending_decrypt(names[i])) {
+            continue;
+        }
+        char hex[65];
+        uint64_t size = 0;
+        if (ps_hash_file(names[i], hex, &size) != 0) {
+            continue;
+        }
+        inst_copy(entries[count].name,
+                  sizeof(entries[count].name), names[i]);
+        inst_copy(entries[count].hash_hex,
+                  sizeof(entries[count].hash_hex), hex);
+        entries[count].size = size;
+        count++;
+    }
+    if (count == 0) {
+        ps_set_status(L("No protected files to record.",
+                        "記録できる保護ファイルがありません"));
+        serial_write_line("prismsec: baseline skipped "
+                          "(no protected files)");
+        return -1;
+    }
+    static char text[SEC_BASELINE_MAX * 128];
+    size_t n = sec_baseline_format(entries, count, text,
+                                   sizeof(text));
+    if (n == 0 || vfs_write("security.baseline", text, n) != 0) {
+        ps_set_status(L("Could not save the baseline.",
+                        "基準値を保存できませんでした"));
+        serial_write_line("prismsec: baseline save failed");
+        return -1;
+    }
+    audit_log_event("security", "integrity baseline updated");
+    serial_write("prismsec: baseline updated, ");
+    serial_write_num(count);
+    serial_write_line(" files");
+    prismsec_scan();
+    return 0;
+}
+
+/* 開くたびにスキャンし、実測を記録する。 */
+static void prismsec_enter(void) {
+    ps_sel = 0;
+    prismsec_scan();
+    int warnings = 0;
+    for (int i = 0; i < ps_finding_count; i++) {
+        if (ps_findings[i].severity >= SEC_SEV_WARN) {
+            warnings++;
+        }
+    }
+    serial_write("prismsec: opened, findings ");
+    serial_write_num(ps_finding_count);
+    serial_write(", warnings ");
+    serial_write_num(warnings);
+    serial_write_line("");
+}
+
+/* キー処理本体。戻り値 2 = 終了を促す。 */
+static int prismsec_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    if (c == DESK_KEY_UP) {
+        ps_sel--;
+    } else if (c == DESK_KEY_DOWN) {
+        ps_sel++;
+    } else if (c == DESK_KEY_PGUP) {
+        ps_sel -= 10;
+    } else if (c == DESK_KEY_PGDN) {
+        ps_sel += 10;
+    } else {
+        return 0;
+    }
+    if (ps_sel < 0) {
+        ps_sel = 0;
+    }
+    if (ps_sel >= ps_finding_count) {
+        ps_sel = ps_finding_count > 0 ? ps_finding_count - 1 : 0;
+    }
+    return 0;
+}
+
+static int sess_prismsec_io(compat_gui_prismsec *a) {
+    if (!sess_caller_is(DESK_PRISMSEC,
+                        "prism security delegation from "
+                        "another app")) {
+        return -1;
+    }
+    if (!shell_current_user_is_admin()) {
+        /* 開く時点で管理者限定だが、判定結果と基準値
+         * 更新を渡すここでも確かめる (多重防御)。 */
+        serial_write_line("prismsec: refused (not admin).");
+        audit_log_event("prismsec-deny",
+                        "Prism Security used by non-admin");
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_PRISMSEC_GET_VIEW: {
+        int warnings = 0;
+        int infos = 0;
+        for (int i = 0; i < ps_finding_count; i++) {
+            if (ps_findings[i].severity >= SEC_SEV_WARN) {
+                warnings++;
+            } else {
+                infos++;
+            }
+        }
+        int denied = 0;
+        for (int i = 0; i < SEC_APP_COUNT; i++) {
+            if (!desk_allowed[i]) {
+                denied++;
+            }
+        }
+        a->sel = ps_sel;
+        a->findings = (uint32_t)ps_finding_count;
+        a->warnings = (uint32_t)warnings;
+        a->infos = (uint32_t)infos;
+        a->baseline_exists = ps_baseline_exists ? 1u : 0u;
+        a->baseline_files = (uint32_t)ps_baseline_files;
+        a->scanned_files = (uint32_t)ps_scanned_files;
+        a->audit_entries = (uint32_t)ps_audit_entries;
+        a->chain_rc = ps_chain_rc;
+        a->denied_apps = (uint32_t)denied;
+        a->sessions = (uint32_t)guisess_session_count();
+        inst_copy(a->status, sizeof(a->status), ps_status);
+        break;
+    }
+    case COMPAT_GUI_PRISMSEC_GET_FINDING:
+        if (a->index >= (uint32_t)ps_finding_count) {
+            return -1;
+        }
+        a->severity =
+            (uint32_t)ps_findings[a->index].severity;
+        a->category =
+            (uint32_t)ps_findings[a->index].category;
+        inst_copy(a->text, sizeof(a->text),
+                  ps_findings[a->index].text);
+        break;
+    case COMPAT_GUI_PRISMSEC_KEY:
+        a->exit_req = 0;
+        if (prismsec_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_PRISMSEC_SCAN:
+        prismsec_scan();
+        break;
+    case COMPAT_GUI_PRISMSEC_BASELINE:
+        (void)prismsec_update_baseline();
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_prismsec_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Prism Security could not start.",
+                      "Prism Security を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: Prism Security ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_prismsec_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PRISMSEC)) {
+        serial_write_line(
+            "appisol: no prismsecurity session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PRISMSEC, &ev);
+}
+
+/* ==== 電卓 (110 本プログラム第 8 弾) ====
+ * 純ロジック型の分離ゲスト。演算はゲスト内の
+ * kernel/calc.c (固定小数点) で完結し、シェル側は
+ * 開いたことの記録と代替表示だけを持つ。 */
+static void calculator_enter(void) {
+    serial_write_line("calculator: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_calculator_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Calculator could not start.",
+                      "電卓を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 電卓ゲストへ異常終了イベントを届ける
+ * (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_calculator_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CALCULATOR)) {
+        serial_write_line(
+            "appisol: no calculator session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CALCULATOR, &ev);
+}
+
+/* ==== バックアップ (110 本プログラム第 9 弾) ====
+ * 委譲型の分離ゲスト。作成・復元・削除の実行と
+ * 管理者判定はすべてシェル側に残る。
+ *
+ * 住み分け: 復元ポイント (設定の管理ページ) は
+ * ディスク全体のスナップショットでシステム状態の
+ * 巻き戻し用。こちらはユーザーファイルだけを
+ * ZIP アーカイブ (backup-YYYYMMDD-HHMMSS.zip) に
+ * まとめる。組み込みファイル、保護ファイル
+ * (アカウント・設定・鍵など。ps_protected_names と
+ * *.key と audit.log / security.baseline) と
+ * バックアップ自身は含めない。鍵を平文で複製
+ * しないための意図的な除外。
+ *
+ * 上限: ZIP の項目数 64 件と VFS の 1 ファイル
+ * 4MB。入り切らない分は黙って落とさず、状態行と
+ * シリアルに件数を出す。復元は上書きで、バック
+ * アップに無いファイルは消さない。アーカイブに
+ * 保護ファイル等が混ざっていても復元では弾く。
+ * 作成・復元・削除のたびに監査記録を残し、
+ * ディスクへ同期する (未インストール環境では
+ * 同期できない旨を状態行に出す)。管理者限定
+ * (全ユーザーのデータを含み、復元は上書き)。 */
+#define BK_MAX_LIST 32
+
+typedef struct {
+    char name[32];
+    uint32_t files;
+    uint64_t size;
+    uint64_t content_bytes;
+} bk_entry;
+
+static bk_entry bk_list[BK_MAX_LIST];
+static int bk_count;
+static int bk_sel;
+static char bk_status[128];
+static uint32_t bk_user_files;
+static uint64_t bk_user_bytes;
+
+static void bk_set_status(const char *s) {
+    inst_copy(bk_status, sizeof(bk_status), s);
+}
+
+static void bk_cat(char *buf, size_t cap, const char *s) {
+    size_t p = 0;
+    while (p < cap && buf[p] != '\0') {
+        p++;
+    }
+    size_t i = 0;
+    while (s[i] != '\0' && p + 1 < cap) {
+        buf[p++] = s[i++];
+    }
+    if (cap > 0) {
+        buf[p] = '\0';
+    }
+}
+
+static void bk_cat_num(char *buf, size_t cap, uint64_t v) {
+    char num[24];
+    inst_u64(num, sizeof(num), v);
+    bk_cat(buf, cap, num);
+}
+
+static int bk_name_is_archive(const char *name) {
+    size_t len = 0;
+    while (name[len] != '\0') {
+        len++;
+    }
+    return len > 11 && len < 32 &&
+           strncmp(name, "backup-", 7) == 0 &&
+           strcmp(name + len - 4, ".zip") == 0;
+}
+
+static int bk_name_protected(const char *name) {
+    for (int i = 0; i < PS_PROTECTED_COUNT; i++) {
+        if (strcmp(name, ps_protected_names[i]) == 0) {
+            return 1;
+        }
+    }
+    if (strcmp(name, "audit.log") == 0 ||
+        strcmp(name, "security.baseline") == 0) {
+        return 1;
+    }
+    size_t len = 0;
+    while (name[len] != '\0') {
+        len++;
+    }
+    return len >= 5 && strcmp(name + len - 4, ".key") == 0;
+}
+
+/* バックアップ対象か (ユーザーファイルのみ)。 */
+static int bk_is_target(const char *name) {
+    return !vfs_is_builtin(name) &&
+           !bk_name_protected(name) &&
+           !bk_name_is_archive(name);
+}
+
+/* 一覧と対象集計を作り直す。アーカイブの中身の
+ * 件数と合計は ZIP の中央ディレクトリから読む。 */
+static void bk_rebuild(void) {
+    bk_count = 0;
+    bk_user_files = 0;
+    bk_user_bytes = 0;
+    int total = vfs_file_count();
+    for (int i = 0; i < total; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL) {
+            continue;
+        }
+        size_t len = 0;
+        const char *data = vfs_read_ptr(name, &len);
+        if (data == NULL) {
+            continue;
+        }
+        if (bk_name_is_archive(name) &&
+            bk_count < BK_MAX_LIST) {
+            bk_entry *e = &bk_list[bk_count];
+            inst_copy(e->name, sizeof(e->name), name);
+            e->size = (uint64_t)len;
+            e->files = 0;
+            e->content_bytes = 0;
+            static zip_entry entries[ZIP_MAX_ENTRIES];
+            int n = zip_read_entries((const uint8_t *)data,
+                                     len, entries,
+                                     ZIP_MAX_ENTRIES);
+            if (n > 0) {
+                e->files = (uint32_t)n;
+                for (int k = 0; k < n; k++) {
+                    e->content_bytes +=
+                        entries[k].uncomp_size;
+                }
+            }
+            bk_count++;
+        } else if (bk_is_target(name)) {
+            bk_user_files++;
+            bk_user_bytes += (uint64_t)len;
+        }
+    }
+    /* 名前順 (時刻順) に並べる。 */
+    for (int i = 1; i < bk_count; i++) {
+        bk_entry tmp = bk_list[i];
+        int j = i - 1;
+        while (j >= 0 && strcmp(bk_list[j].name, tmp.name) > 0) {
+            bk_list[j + 1] = bk_list[j];
+            j--;
+        }
+        bk_list[j + 1] = tmp;
+    }
+    if (bk_sel >= bk_count) {
+        bk_sel = bk_count > 0 ? bk_count - 1 : 0;
+    }
+    if (bk_sel < 0) {
+        bk_sel = 0;
+    }
+}
+
+static void bk_sync_note(char *buf, size_t cap) {
+    if (persist_force_sync() == 0) {
+        bk_cat(buf, cap,
+               L(" Synced to disk.", " ディスクへ同期済み"));
+    } else {
+        bk_cat(buf, cap,
+               L(" Not synced (no installed disk).",
+                 " 未同期 (インストール済みディスクなし)"));
+    }
+}
+
+static void bk_create(void) {
+    /* 対象を集める (名前の写しを持つ。書き込みで
+     * VFS の表が動いても安全なように)。 */
+    static char names[ZIP_MAX_ENTRIES][32];
+    int n = 0;
+    int skipped = 0;
+    uint64_t total = 0;
+    int count = vfs_file_count();
+    for (int i = 0; i < count; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL || !bk_is_target(name)) {
+            continue;
+        }
+        size_t len = 0;
+        if (vfs_read_ptr(name, &len) == NULL) {
+            continue;
+        }
+        if (n >= ZIP_MAX_ENTRIES ||
+            total + (uint64_t)len + 1024 >
+                (uint64_t)PRISM_VFS_MAX_FILE_SIZE - 65536) {
+            skipped++;
+            continue;
+        }
+        inst_copy(names[n], sizeof(names[n]), name);
+        n++;
+        total += (uint64_t)len;
+    }
+    if (n == 0) {
+        bk_set_status(L("No user files to back up.",
+                        "対象のユーザーファイルがありません"));
+        serial_write_line("backup: nothing to back up");
+        return;
+    }
+    size_t cap = (size_t)total + 65536;
+    uint8_t *buf = (uint8_t *)kmalloc(cap);
+    static zip_writer writer;
+    if (buf == NULL) {
+        bk_set_status(L("Out of memory.",
+                        "メモリが不足しています"));
+        return;
+    }
+    zip_write_begin(&writer, buf, cap);
+    int added = 0;
+    for (int i = 0; i < n; i++) {
+        size_t len = 0;
+        const char *data = vfs_read_ptr(names[i], &len);
+        if (data == NULL ||
+            zip_write_add_deflated(&writer, names[i],
+                                   (const uint8_t *)data,
+                                   len) != 0) {
+            skipped++;
+            continue;
+        }
+        added++;
+    }
+    int zip_len = zip_write_finish(&writer);
+    if (zip_len <= 0 || added == 0) {
+        kfree(buf);
+        bk_set_status(L("Could not build the archive.",
+                        "アーカイブを作れませんでした"));
+        return;
+    }
+    /* 名前は backup-YYYYMMDD-HHMMSS.zip。同じ秒で
+     * 衝突したら末尾に文字を足す。 */
+    char ts[24];
+    persist_timestamp_now(ts);
+    char name[32];
+    name[0] = '\0';
+    bk_cat(name, sizeof(name), "backup-");
+    for (int i = 0; i < 10; i++) {
+        if (ts[i] >= '0' && ts[i] <= '9') {
+            char one[2] = {ts[i], '\0'};
+            bk_cat(name, sizeof(name), one);
+        }
+    }
+    bk_cat(name, sizeof(name), "-");
+    for (int i = 11; i < 19; i++) {
+        if (ts[i] >= '0' && ts[i] <= '9') {
+            char one[2] = {ts[i], '\0'};
+            bk_cat(name, sizeof(name), one);
+        }
+    }
+    bk_cat(name, sizeof(name), ".zip");
+    if (vfs_exists(name)) {
+        size_t len = 0;
+        while (name[len] != '\0') {
+            len++;
+        }
+        /* ".zip" の前に a, b, ... を挿す。 */
+        for (char c = 'a'; c <= 'z'; c++) {
+            name[len - 4] = c;
+            name[len - 3] = '.';
+            name[len - 2] = 'z';
+            name[len - 1] = 'i';
+            name[len] = 'p';
+            name[len + 1] = '\0';
+            if (!vfs_exists(name)) {
+                break;
+            }
+        }
+    }
+    int rc = vfs_write(name, (const char *)buf,
+                       (size_t)zip_len);
+    kfree(buf);
+    if (rc != 0) {
+        bk_set_status(L("Could not save the archive.",
+                        "アーカイブを保存できませんでした"));
+        serial_write_line("backup: save failed");
+        return;
+    }
+    char detail[96];
+    detail[0] = '\0';
+    bk_cat(detail, sizeof(detail), name);
+    bk_cat(detail, sizeof(detail), " (");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)added);
+    bk_cat(detail, sizeof(detail), " files)");
+    audit_log_event("backup-create", detail);
+    serial_write("backup: created ");
+    serial_write_line(detail);
+    char status[128];
+    status[0] = '\0';
+    bk_cat(status, sizeof(status), L("Created ", "作成: "));
+    bk_cat(status, sizeof(status), name);
+    if (skipped > 0) {
+        bk_cat(status, sizeof(status),
+               L(" (skipped ", " (入り切らず "));
+        bk_cat_num(status, sizeof(status), (uint64_t)skipped);
+        bk_cat(status, sizeof(status),
+               L(" files)", " 件を除外)"));
+    }
+    bk_sync_note(status, sizeof(status));
+    bk_set_status(status);
+    bk_rebuild();
+    bk_sel = bk_count > 0 ? bk_count - 1 : 0;
+}
+
+static void bk_restore(void) {
+    bk_rebuild();
+    if (bk_count == 0) {
+        bk_set_status(L("No backup selected.",
+                        "バックアップがありません"));
+        return;
+    }
+    char name[32];
+    inst_copy(name, sizeof(name), bk_list[bk_sel].name);
+    size_t len = 0;
+    const char *data = vfs_read_ptr(name, &len);
+    if (data == NULL) {
+        bk_set_status(L("Archive not readable.",
+                        "アーカイブを読めません"));
+        return;
+    }
+    /* 書き戻しで VFS の中身が動くため、アーカイブの
+     * 写しを持ってから展開する。 */
+    uint8_t *copy = (uint8_t *)kmalloc(len > 0 ? len : 1);
+    if (copy == NULL) {
+        bk_set_status(L("Out of memory.",
+                        "メモリが不足しています"));
+        return;
+    }
+    memcpy(copy, data, len);
+    static zip_entry entries[ZIP_MAX_ENTRIES];
+    int n = zip_read_entries(copy, len, entries,
+                             ZIP_MAX_ENTRIES);
+    if (n <= 0) {
+        kfree(copy);
+        bk_set_status(L("Archive is damaged.",
+                        "アーカイブが壊れています"));
+        serial_write_line("backup: restore refused "
+                          "(damaged archive)");
+        return;
+    }
+    int restored = 0;
+    int refused = 0;
+    int failed = 0;
+    for (int i = 0; i < n; i++) {
+        const char *ename = entries[i].name;
+        size_t elen = 0;
+        while (ename[elen] != '\0') {
+            elen++;
+        }
+        /* 保護ファイル・組み込み・バックアップ自身や
+         * パス付きの名前は、混ざっていても弾く。 */
+        int bad = elen == 0 || elen > PRISM_VFS_MAX_NAME ||
+                  bk_name_protected(ename) ||
+                  bk_name_is_archive(ename) ||
+                  vfs_is_builtin(ename);
+        for (size_t k = 0; k < elen && !bad; k++) {
+            if (ename[k] == '/' || ename[k] == '\\') {
+                bad = 1;
+            }
+        }
+        if (bad) {
+            refused++;
+            continue;
+        }
+        size_t cap = entries[i].uncomp_size;
+        uint8_t *out = (uint8_t *)kmalloc(cap > 0 ? cap : 1);
+        if (out == NULL) {
+            failed++;
+            continue;
+        }
+        int got = zip_read_entry(copy, len, &entries[i], out,
+                                 cap);
+        if (got < 0 ||
+            vfs_write(ename, (const char *)out,
+                      (size_t)got) != 0) {
+            failed++;
+        } else {
+            restored++;
+        }
+        kfree(out);
+    }
+    kfree(copy);
+    char detail[128];
+    detail[0] = '\0';
+    bk_cat(detail, sizeof(detail), name);
+    bk_cat(detail, sizeof(detail), " (");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)restored);
+    bk_cat(detail, sizeof(detail), " restored, ");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)refused);
+    bk_cat(detail, sizeof(detail), " refused, ");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)failed);
+    bk_cat(detail, sizeof(detail), " failed)");
+    audit_log_event("backup-restore", detail);
+    serial_write("backup: restored ");
+    serial_write_line(detail);
+    char status[128];
+    status[0] = '\0';
+    bk_cat(status, sizeof(status), L("Restored ", "復元: "));
+    bk_cat_num(status, sizeof(status), (uint64_t)restored);
+    bk_cat(status, sizeof(status), L(" files", " 件"));
+    if (refused > 0 || failed > 0) {
+        bk_cat(status, sizeof(status), " (");
+        bk_cat_num(status, sizeof(status),
+                   (uint64_t)(refused + failed));
+        bk_cat(status, sizeof(status),
+               L(" skipped)", " 件を除外)"));
+    }
+    bk_sync_note(status, sizeof(status));
+    bk_set_status(status);
+    bk_rebuild();
+}
+
+static void bk_delete(void) {
+    bk_rebuild();
+    if (bk_count == 0) {
+        bk_set_status(L("No backup selected.",
+                        "バックアップがありません"));
+        return;
+    }
+    char name[32];
+    inst_copy(name, sizeof(name), bk_list[bk_sel].name);
+    if (vfs_delete(name) != 0) {
+        bk_set_status(L("Could not delete.",
+                        "削除できませんでした"));
+        return;
+    }
+    audit_log_event("backup-delete", name);
+    serial_write("backup: deleted ");
+    serial_write_line(name);
+    char status[128];
+    status[0] = '\0';
+    bk_cat(status, sizeof(status), L("Deleted ", "削除: "));
+    bk_cat(status, sizeof(status), name);
+    bk_sync_note(status, sizeof(status));
+    bk_set_status(status);
+    bk_rebuild();
+}
+
+static void backup_enter(void) {
+    bk_rebuild();
+    bk_set_status(L("C = create, R = restore, D = delete.",
+                    "C = 作成、R = 復元、D = 削除"));
+    serial_write_line("backup: opened");
+}
+
+static int backup_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    bk_rebuild();
+    if (c == PRISM_KEY_UP) {
+        bk_sel--;
+    } else if (c == PRISM_KEY_DOWN) {
+        bk_sel++;
+    } else if (c == PRISM_KEY_PGUP) {
+        bk_sel -= 10;
+    } else if (c == PRISM_KEY_PGDN) {
+        bk_sel += 10;
+    } else {
+        return 0;
+    }
+    if (bk_sel < 0) {
+        bk_sel = 0;
+    }
+    if (bk_sel >= bk_count) {
+        bk_sel = bk_count > 0 ? bk_count - 1 : 0;
+    }
+    return 0;
+}
+
+static int sess_backup_io(compat_gui_backup *a) {
+    if (!sess_caller_is(DESK_BACKUP,
+                        "backup delegation from another app")) {
+        return -1;
+    }
+    if (!shell_current_user_is_admin()) {
+        /* 開く時点で管理者限定だが、実行を渡すここでも
+         * 確かめる (多重防御)。 */
+        serial_write_line("backup: refused (not admin).");
+        audit_log_event("backup-deny",
+                        "Backup used by non-admin");
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_BACKUP_GET_VIEW:
+        bk_rebuild();
+        a->sel = bk_sel;
+        a->count = (uint32_t)bk_count;
+        a->user_files = bk_user_files;
+        a->user_bytes = bk_user_bytes;
+        inst_copy(a->status, sizeof(a->status), bk_status);
+        break;
+    case COMPAT_GUI_BACKUP_GET_ENTRY:
+        bk_rebuild();
+        if (a->index >= (uint32_t)bk_count) {
+            return -1;
+        }
+        inst_copy(a->name, sizeof(a->name),
+                  bk_list[a->index].name);
+        a->files = bk_list[a->index].files;
+        a->size = bk_list[a->index].size;
+        a->content_bytes = bk_list[a->index].content_bytes;
+        break;
+    case COMPAT_GUI_BACKUP_KEY:
+        a->exit_req = 0;
+        if (backup_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_BACKUP_CREATE:
+        bk_create();
+        break;
+    case COMPAT_GUI_BACKUP_RESTORE:
+        bk_restore();
+        break;
+    case COMPAT_GUI_BACKUP_DELETE:
+        bk_delete();
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_backup_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Backup could not start.",
+                      "バックアップを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: バックアップゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_backup_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_BACKUP)) {
+        serial_write_line(
+            "appisol: no backup session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_BACKUP, &ev);
+}
+
+/* ==== アーカイブマネージャー (110 本プログラム
+ * 第 11 弾) ====
+ * 委譲型の分離ゲスト。ZIP の作成・一覧・展開・
+ * プレビューの実行はすべてシェル側に残る
+ * (GUI_ARCHIVE = 60)。ゲストは画面を描画し、
+ * キーとクリックを渡すだけ。
+ *
+ * 対象はユーザーファイルのみ。組み込みファイルと
+ * 保護ファイル (アカウント・設定・許可リスト・
+ * 監査ログ・鍵・security.baseline 等、Backup と
+ * 同じ集合) は作成の選択肢に出さず、展開でも
+ * 同名エントリを弾く。鍵を平文で複製したり
+ * 上書きしたりする経路が無いため、管理者限定
+ * にはしない (管理者は許可リストで止められる)。
+ *
+ * 上限: ZIP 一覧 64 件、中身 64 件 (ZIP_MAX_ENTRIES)、
+ * 作成の選択肢 64 件、作成は 64 件まで・
+ * アーカイブ 4MB 未満 (VFS の 1 ファイル上限)。
+ * 入り切らない分は件数を状態行とシリアルに出し、
+ * 黙って落とさない。プレビューは 64 行まで
+ * (4MB を超えるエントリは展開自体をしない)。
+ *
+ * 展開の安全策: エントリ名は最後の区切り文字
+ * ( '/' と '\\' ) より後ろだけを使う (フォルダ
+ * 付き・絶対パス・親参照はすべて平坦化され、
+ * VFS の外や別名へは書けない)。平坦化した名前が
+ * 空・ "." ・ ".." ・31 文字超・制御文字入り・
+ * 保護ファイル・組み込みファイルなら展開しない。
+ * 既存ファイルとは衝突したら上書きせず
+ * "名前-1.拡張子" のように改名する。作成・展開は
+ * 監査記録を残し、ディスクへ同期する (未インス
+ * トール環境では同期できない旨を状態行に出す)。 */
+#define AR_MAX_LIST 64
+#define AR_PREVIEW_LINES 64
+
+typedef struct {
+    char name[32];
+    uint64_t size;
+    uint32_t files;
+} ar_zip_row;
+
+typedef struct {
+    char name[32];
+    uint64_t size;
+    int checked;
+} ar_file_row;
+
+static ar_zip_row ar_zips[AR_MAX_LIST];
+static int ar_zip_count;
+static int ar_zip_total;
+static ar_file_row ar_files[AR_MAX_LIST];
+static int ar_file_count;
+static int ar_file_total;
+static zip_entry ar_entries[ZIP_MAX_ENTRIES];
+static int ar_entry_count;
+static int ar_entry_total;
+static char ar_open_zip[32];
+static int ar_pane; /* 0 一覧 1 中身 2 作成選択 3 プレビュー */
+static int ar_sel;
+static char ar_status[128];
+static char ar_preview[AR_PREVIEW_LINES][96];
+static int ar_preview_lines;
+static int ar_preview_binary;
+static char ar_preview_name[64];
+
+static void ar_set_status(const char *s) {
+    inst_copy(ar_status, sizeof(ar_status), s);
+}
+
+static int ar_has_zip_suffix(const char *name) {
+    size_t len = 0;
+    while (name[len] != '\0') {
+        len++;
+    }
+    if (len <= 4) {
+        return 0;
+    }
+    const char *s = name + len - 4;
+    return s[0] == '.' &&
+           (s[1] == 'z' || s[1] == 'Z') &&
+           (s[2] == 'i' || s[2] == 'I') &&
+           (s[3] == 'p' || s[3] == 'P');
+}
+
+/* ZIP の総エントリ数 (中央ディレクトリの件数が
+ * 上限を超えていても正直に出すため、終了レコード
+ * の件数を直接読む)。読めなければ -1。 */
+static int ar_zip_entry_total(const uint8_t *data, size_t len) {
+    if (data == NULL || len < 22) {
+        return -1;
+    }
+    size_t start = len > 1024 + 22 ? len - 1024 - 22 : 0;
+    size_t i = len - 22;
+    for (;;) {
+        if (data[i] == 0x50 && data[i + 1] == 0x4B &&
+            data[i + 2] == 0x05 && data[i + 3] == 0x06) {
+            return (int)data[i + 10] |
+                   ((int)data[i + 11] << 8);
+        }
+        if (i == start) {
+            return -1;
+        }
+        i--;
+    }
+}
+
+/* 一覧・選択肢・開いている ZIP の中身を作り直す。
+ * 選択済みチェックは名前で引き継ぐ。 */
+static void ar_rebuild(void) {
+    static char checked_names[AR_MAX_LIST][32];
+    int checked_n = 0;
+    for (int i = 0; i < ar_file_count; i++) {
+        if (ar_files[i].checked) {
+            inst_copy(checked_names[checked_n],
+                      sizeof(checked_names[0]),
+                      ar_files[i].name);
+            checked_n++;
+        }
+    }
+    ar_zip_count = 0;
+    ar_zip_total = 0;
+    ar_file_count = 0;
+    ar_file_total = 0;
+    int total = vfs_file_count();
+    for (int i = 0; i < total; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL) {
+            continue;
+        }
+        size_t len = 0;
+        const char *data = vfs_read_ptr(name, &len);
+        if (data == NULL) {
+            continue;
+        }
+        if (ar_has_zip_suffix(name) &&
+            !bk_name_protected(name)) {
+            ar_zip_total++;
+            if (ar_zip_count < AR_MAX_LIST) {
+                ar_zip_row *r = &ar_zips[ar_zip_count];
+                inst_copy(r->name, sizeof(r->name), name);
+                r->size = (uint64_t)len;
+                int n = ar_zip_entry_total(
+                    (const uint8_t *)data, len);
+                r->files = n > 0 ? (uint32_t)n : 0;
+                ar_zip_count++;
+            }
+        }
+        if (!vfs_is_builtin(name) &&
+            !bk_name_protected(name)) {
+            ar_file_total++;
+            if (ar_file_count < AR_MAX_LIST) {
+                ar_file_row *r = &ar_files[ar_file_count];
+                inst_copy(r->name, sizeof(r->name), name);
+                r->size = (uint64_t)len;
+                r->checked = 0;
+                for (int k = 0; k < checked_n; k++) {
+                    if (strcmp(checked_names[k], name) == 0) {
+                        r->checked = 1;
+                    }
+                }
+                ar_file_count++;
+            }
+        }
+    }
+    /* 名前順に並べる (一覧・選択肢とも)。 */
+    for (int i = 1; i < ar_zip_count; i++) {
+        ar_zip_row tmp = ar_zips[i];
+        int j = i - 1;
+        while (j >= 0 && strcmp(ar_zips[j].name, tmp.name) > 0) {
+            ar_zips[j + 1] = ar_zips[j];
+            j--;
+        }
+        ar_zips[j + 1] = tmp;
+    }
+    for (int i = 1; i < ar_file_count; i++) {
+        ar_file_row tmp = ar_files[i];
+        int j = i - 1;
+        while (j >= 0 &&
+               strcmp(ar_files[j].name, tmp.name) > 0) {
+            ar_files[j + 1] = ar_files[j];
+            j--;
+        }
+        ar_files[j + 1] = tmp;
+    }
+    ar_entry_count = 0;
+    ar_entry_total = 0;
+    if (ar_open_zip[0] != '\0') {
+        size_t len = 0;
+        const char *data = vfs_read_ptr(ar_open_zip, &len);
+        if (data != NULL) {
+            int n = zip_read_entries((const uint8_t *)data,
+                                     len, ar_entries,
+                                     ZIP_MAX_ENTRIES);
+            if (n > 0) {
+                ar_entry_count = n;
+            }
+            int t = ar_zip_entry_total(
+                (const uint8_t *)data, len);
+            ar_entry_total = t > ar_entry_count
+                                 ? t
+                                 : ar_entry_count;
+        }
+    }
+    int rows = ar_pane == 0   ? ar_zip_count
+               : ar_pane == 1 ? ar_entry_count
+               : ar_pane == 2 ? ar_file_count
+                              : ar_preview_lines;
+    if (ar_sel >= rows) {
+        ar_sel = rows > 0 ? rows - 1 : 0;
+    }
+    if (ar_sel < 0) {
+        ar_sel = 0;
+    }
+}
+
+static void ar_sync_note(char *buf, size_t cap) {
+    if (persist_force_sync() == 0) {
+        bk_cat(buf, cap,
+               L(" Synced to disk.", " ディスクへ同期済み"));
+    } else {
+        bk_cat(buf, cap,
+               L(" Not synced (no installed disk).",
+                 " 未同期 (インストール済みディスクなし)"));
+    }
+}
+
+/* エントリ名を展開先の名前へ平坦化する。安全で
+ * なければ -1 (理由は呼び出し側が件数で出す)。 */
+static int ar_entry_target(const char *ename, char *out,
+                           size_t cap) {
+    const char *base = ename;
+    for (const char *p = ename; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') {
+            base = p + 1;
+        }
+    }
+    size_t len = 0;
+    while (base[len] != '\0') {
+        uint8_t c = (uint8_t)base[len];
+        if (c < 0x20 || c == 0x7F) {
+            return -1;
+        }
+        len++;
+    }
+    if (len == 0 || len > PRISM_VFS_MAX_NAME ||
+        strcmp(base, ".") == 0 || strcmp(base, "..") == 0 ||
+        bk_name_protected(base) || vfs_is_builtin(base)) {
+        return -1;
+    }
+    if (len + 1 > cap) {
+        return -1;
+    }
+    inst_copy(out, cap, base);
+    return 0;
+}
+
+static int ar_entry_is_dir(const zip_entry *e) {
+    size_t len = 0;
+    while (e->name[len] != '\0') {
+        len++;
+    }
+    return len > 0 && e->name[len - 1] == '/';
+}
+
+/* 衝突しない展開先名を決める (上書きしない)。 */
+static int ar_free_name(const char *want, char *out,
+                        size_t cap) {
+    if (!vfs_exists(want)) {
+        inst_copy(out, cap, want);
+        return 0;
+    }
+    size_t len = 0;
+    while (want[len] != '\0') {
+        len++;
+    }
+    size_t dot = len;
+    for (size_t i = len; i > 0; i--) {
+        if (want[i - 1] == '.') {
+            dot = i - 1;
+            break;
+        }
+    }
+    for (int n = 1; n < 100; n++) {
+        char num[8];
+        inst_u64(num, sizeof(num), (uint64_t)n);
+        char cand[40];
+        size_t p = 0;
+        for (size_t i = 0; i < dot && p + 1 < sizeof(cand);
+             i++) {
+            cand[p++] = want[i];
+        }
+        if (p + 1 < sizeof(cand)) {
+            cand[p++] = '-';
+        }
+        for (size_t i = 0; num[i] != '\0' &&
+                           p + 1 < sizeof(cand);
+             i++) {
+            cand[p++] = num[i];
+        }
+        for (size_t i = dot; i < len && p + 1 < sizeof(cand);
+             i++) {
+            cand[p++] = want[i];
+        }
+        cand[p] = '\0';
+        if (p <= PRISM_VFS_MAX_NAME && !vfs_exists(cand)) {
+            inst_copy(out, cap, cand);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+/* 1 エントリを展開する。0 = 成功、1 = 安全のため
+ * 拒否、-1 = 失敗。out_name に実際の名前を入れる。 */
+static int ar_extract_one(const uint8_t *copy, size_t len,
+                          const zip_entry *e, char *out_name,
+                          size_t cap) {
+    if (ar_entry_is_dir(e)) {
+        return 1;
+    }
+    char want[32];
+    if (ar_entry_target(e->name, want, sizeof(want)) != 0) {
+        return 1;
+    }
+    if (e->uncomp_size > PRISM_VFS_MAX_FILE_SIZE) {
+        return 1;
+    }
+    char dest[40];
+    if (ar_free_name(want, dest, sizeof(dest)) != 0) {
+        return -1;
+    }
+    size_t ecap = e->uncomp_size;
+    uint8_t *out = (uint8_t *)kmalloc(ecap > 0 ? ecap : 1);
+    if (out == NULL) {
+        return -1;
+    }
+    int got = zip_read_entry(copy, len, e, out, ecap);
+    int rc = -1;
+    if (got >= 0 &&
+        vfs_write(dest, (const char *)out, (size_t)got) == 0) {
+        inst_copy(out_name, cap, dest);
+        rc = 0;
+    }
+    kfree(out);
+    return rc;
+}
+
+static void ar_extract(int all) {
+    ar_rebuild();
+    if (ar_open_zip[0] == '\0' || ar_entry_count == 0) {
+        ar_set_status(L("No archive entry selected.",
+                        "対象のエントリがありません"));
+        return;
+    }
+    size_t len = 0;
+    const char *data = vfs_read_ptr(ar_open_zip, &len);
+    if (data == NULL) {
+        ar_set_status(L("Archive not readable.",
+                        "アーカイブを読めません"));
+        return;
+    }
+    /* 書き込みで VFS の中身が動くため写しを持つ。 */
+    uint8_t *copy = (uint8_t *)kmalloc(len > 0 ? len : 1);
+    if (copy == NULL) {
+        ar_set_status(L("Out of memory.",
+                        "メモリが不足しています"));
+        return;
+    }
+    memcpy(copy, data, len);
+    static zip_entry entries[ZIP_MAX_ENTRIES];
+    int n = zip_read_entries(copy, len, entries,
+                             ZIP_MAX_ENTRIES);
+    if (n <= 0) {
+        kfree(copy);
+        ar_set_status(L("Archive is damaged.",
+                        "アーカイブが壊れています"));
+        serial_write_line("archive: extract refused "
+                          "(damaged archive)");
+        return;
+    }
+    int done = 0;
+    int refused = 0;
+    int failed = 0;
+    char last[40];
+    last[0] = '\0';
+    int first = all ? 0 : ar_sel;
+    int last_i = all ? n - 1 : ar_sel;
+    if (first < 0 || first >= n) {
+        kfree(copy);
+        return;
+    }
+    for (int i = first; i <= last_i; i++) {
+        char dest[40];
+        dest[0] = '\0';
+        int rc = ar_extract_one(copy, len, &entries[i], dest,
+                                sizeof(dest));
+        if (rc == 0) {
+            done++;
+            inst_copy(last, sizeof(last), dest);
+            serial_write("archive: extracted ");
+            serial_write(dest);
+            serial_write(" from ");
+            serial_write_line(ar_open_zip);
+        } else if (rc > 0) {
+            refused++;
+        } else {
+            failed++;
+        }
+    }
+    kfree(copy);
+    char detail[128];
+    detail[0] = '\0';
+    bk_cat(detail, sizeof(detail), ar_open_zip);
+    bk_cat(detail, sizeof(detail), " (");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)done);
+    bk_cat(detail, sizeof(detail), " extracted, ");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)refused);
+    bk_cat(detail, sizeof(detail), " refused, ");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)failed);
+    bk_cat(detail, sizeof(detail), " failed)");
+    audit_log_event("archive-extract", detail);
+    char status[128];
+    status[0] = '\0';
+    if (done > 0 && !all) {
+        bk_cat(status, sizeof(status),
+               L("Extracted as ", "展開: "));
+        bk_cat(status, sizeof(status), last);
+    } else {
+        bk_cat(status, sizeof(status),
+               L("Extracted ", "展開: "));
+        bk_cat_num(status, sizeof(status), (uint64_t)done);
+        bk_cat(status, sizeof(status), L(" files", " 件"));
+    }
+    if (refused > 0 || failed > 0) {
+        bk_cat(status, sizeof(status), " (");
+        bk_cat_num(status, sizeof(status),
+                   (uint64_t)(refused + failed));
+        bk_cat(status, sizeof(status),
+               L(" skipped: unsafe name or error)",
+                 " 件を除外: 安全でない名前か失敗)"));
+    }
+    if (done > 0) {
+        ar_sync_note(status, sizeof(status));
+    }
+    ar_set_status(status);
+    ar_rebuild();
+}
+
+static void ar_create(void) {
+    ar_rebuild();
+    static char names[ZIP_MAX_ENTRIES][32];
+    int n = 0;
+    int skipped = 0;
+    uint64_t total = 0;
+    for (int i = 0; i < ar_file_count; i++) {
+        if (!ar_files[i].checked) {
+            continue;
+        }
+        if (n >= ZIP_MAX_ENTRIES ||
+            total + ar_files[i].size + 1024 >
+                (uint64_t)PRISM_VFS_MAX_FILE_SIZE - 65536) {
+            skipped++;
+            continue;
+        }
+        inst_copy(names[n], sizeof(names[n]), ar_files[i].name);
+        n++;
+        total += ar_files[i].size;
+    }
+    if (n == 0) {
+        ar_set_status(
+            L("Select files with Space first.",
+              "先にスペースでファイルを選んでください"));
+        serial_write_line("archive: nothing selected");
+        return;
+    }
+    size_t cap = (size_t)total + 65536;
+    uint8_t *buf = (uint8_t *)kmalloc(cap);
+    static zip_writer writer;
+    if (buf == NULL) {
+        ar_set_status(L("Out of memory.",
+                        "メモリが不足しています"));
+        return;
+    }
+    zip_write_begin(&writer, buf, cap);
+    int added = 0;
+    for (int i = 0; i < n; i++) {
+        size_t len = 0;
+        const char *data = vfs_read_ptr(names[i], &len);
+        if (data == NULL ||
+            zip_write_add_deflated(&writer, names[i],
+                                   (const uint8_t *)data,
+                                   len) != 0) {
+            skipped++;
+            continue;
+        }
+        added++;
+    }
+    int zip_len = zip_write_finish(&writer);
+    if (zip_len <= 0 || added == 0) {
+        kfree(buf);
+        ar_set_status(L("Could not build the archive.",
+                        "アーカイブを作れませんでした"));
+        return;
+    }
+    /* 名前は archive-YYYYMMDD-HHMMSS.zip。同じ秒で
+     * 衝突したら末尾に文字を足す (Backup と同じ)。 */
+    char ts[24];
+    persist_timestamp_now(ts);
+    char name[32];
+    name[0] = '\0';
+    bk_cat(name, sizeof(name), "archive-");
+    for (int i = 0; i < 10; i++) {
+        if (ts[i] >= '0' && ts[i] <= '9') {
+            char one[2] = {ts[i], '\0'};
+            bk_cat(name, sizeof(name), one);
+        }
+    }
+    bk_cat(name, sizeof(name), "-");
+    for (int i = 11; i < 19; i++) {
+        if (ts[i] >= '0' && ts[i] <= '9') {
+            char one[2] = {ts[i], '\0'};
+            bk_cat(name, sizeof(name), one);
+        }
+    }
+    bk_cat(name, sizeof(name), ".zip");
+    if (vfs_exists(name)) {
+        size_t len = 0;
+        while (name[len] != '\0') {
+            len++;
+        }
+        for (char c = 'a'; c <= 'z'; c++) {
+            name[len - 4] = c;
+            name[len - 3] = '.';
+            name[len - 2] = 'z';
+            name[len - 1] = 'i';
+            name[len] = 'p';
+            name[len + 1] = '\0';
+            if (!vfs_exists(name)) {
+                break;
+            }
+        }
+    }
+    int rc = vfs_write(name, (const char *)buf,
+                       (size_t)zip_len);
+    kfree(buf);
+    if (rc != 0) {
+        ar_set_status(L("Could not save the archive.",
+                        "アーカイブを保存できませんでした"));
+        serial_write_line("archive: save failed");
+        return;
+    }
+    char detail[96];
+    detail[0] = '\0';
+    bk_cat(detail, sizeof(detail), name);
+    bk_cat(detail, sizeof(detail), " (");
+    bk_cat_num(detail, sizeof(detail), (uint64_t)added);
+    bk_cat(detail, sizeof(detail), " files)");
+    audit_log_event("archive-create", detail);
+    serial_write("archive: created ");
+    serial_write_line(detail);
+    char status[128];
+    status[0] = '\0';
+    bk_cat(status, sizeof(status), L("Created ", "作成: "));
+    bk_cat(status, sizeof(status), name);
+    if (skipped > 0) {
+        bk_cat(status, sizeof(status),
+               L(" (skipped ", " (入り切らず "));
+        bk_cat_num(status, sizeof(status), (uint64_t)skipped);
+        bk_cat(status, sizeof(status),
+               L(" files)", " 件を除外)"));
+    }
+    ar_sync_note(status, sizeof(status));
+    ar_set_status(status);
+    for (int i = 0; i < ar_file_count; i++) {
+        ar_files[i].checked = 0;
+    }
+    ar_pane = 0;
+    ar_rebuild();
+    for (int i = 0; i < ar_zip_count; i++) {
+        if (strcmp(ar_zips[i].name, name) == 0) {
+            ar_sel = i;
+        }
+    }
+}
+
+static void ar_preview_build(void) {
+    ar_preview_lines = 0;
+    ar_preview_binary = 0;
+    ar_preview_name[0] = '\0';
+    ar_rebuild();
+    if (ar_open_zip[0] == '\0' || ar_entry_count == 0 ||
+        ar_sel >= ar_entry_count) {
+        ar_set_status(L("No archive entry selected.",
+                        "対象のエントリがありません"));
+        return;
+    }
+    zip_entry entry = ar_entries[ar_sel];
+    inst_copy(ar_preview_name, sizeof(ar_preview_name),
+              entry.name);
+    size_t len = 0;
+    const char *data = vfs_read_ptr(ar_open_zip, &len);
+    if (data == NULL) {
+        ar_set_status(L("Archive not readable.",
+                        "アーカイブを読めません"));
+        return;
+    }
+    uint8_t *copy = (uint8_t *)kmalloc(len > 0 ? len : 1);
+    if (copy == NULL) {
+        ar_set_status(L("Out of memory.",
+                        "メモリが不足しています"));
+        return;
+    }
+    memcpy(copy, data, len);
+    if (entry.uncomp_size > PRISM_VFS_MAX_FILE_SIZE) {
+        kfree(copy);
+        ar_set_status(
+            L("Too large to preview (over 4 MB).",
+              "大きすぎてプレビューできません (4MB 超)"));
+        serial_write("archive: preview failed ");
+        serial_write_line(entry.name);
+        return;
+    }
+    size_t ecap = entry.uncomp_size;
+    uint8_t *out = (uint8_t *)kmalloc(ecap > 0 ? ecap : 1);
+    if (out == NULL) {
+        kfree(copy);
+        ar_set_status(L("Out of memory.",
+                        "メモリが不足しています"));
+        return;
+    }
+    int got = zip_read_entry(copy, len, &entry, out, ecap);
+    kfree(copy);
+    if (got < 0) {
+        kfree(out);
+        ar_set_status(L("Could not read the entry.",
+                        "エントリを読めませんでした"));
+        serial_write("archive: preview failed ");
+        serial_write_line(entry.name);
+        return;
+    }
+    int binary = 0;
+    int scan = got > 16384 ? 16384 : got;
+    for (int i = 0; i < scan; i++) {
+        uint8_t c = out[i];
+        if (c == 0 ||
+            (c < 0x20 && c != '\n' && c != '\r' &&
+             c != '\t')) {
+            binary = 1;
+            break;
+        }
+    }
+    ar_preview_binary = binary;
+    if (!binary) {
+        int line = 0;
+        size_t p = 0;
+        ar_preview[0][0] = '\0';
+        for (int i = 0; i < got && line < AR_PREVIEW_LINES;
+             i++) {
+            uint8_t c = out[i];
+            if (c == '\r') {
+                continue;
+            }
+            if (c == '\n') {
+                ar_preview[line][p] = '\0';
+                line++;
+                p = 0;
+                if (line < AR_PREVIEW_LINES) {
+                    ar_preview[line][0] = '\0';
+                }
+                continue;
+            }
+            if (p + 1 < sizeof(ar_preview[0])) {
+                ar_preview[line][p++] =
+                    c == '\t' ? ' ' : (char)c;
+                ar_preview[line][p] = '\0';
+            }
+        }
+        ar_preview_lines =
+            line < AR_PREVIEW_LINES ? line + 1 : line;
+        if (got == 0) {
+            ar_preview_lines = 1;
+            ar_preview[0][0] = '\0';
+        }
+    }
+    kfree(out);
+    ar_pane = 3;
+    ar_sel = 0;
+    serial_write("archive: preview ");
+    serial_write_line(entry.name);
+}
+
+static void archive_enter(void) {
+    ar_pane = 0;
+    ar_sel = 0;
+    ar_rebuild();
+    ar_set_status(
+        L("Enter = open, C = create a new archive.",
+          "Enter = 開く、C = 新規作成"));
+    serial_write_line("archive: opened");
+}
+
+/* 戻り値 2 = 終了を促す (一覧で Esc)。 */
+static int archive_key_dispatch(int c) {
+    if (c == 0x1B) {
+        if (ar_pane == 3) {
+            ar_pane = 1;
+            ar_sel = 0;
+            return 0;
+        }
+        if (ar_pane != 0) {
+            ar_pane = 0;
+            ar_sel = 0;
+            return 0;
+        }
+        return 2;
+    }
+    ar_rebuild();
+    int rows = ar_pane == 0   ? ar_zip_count
+               : ar_pane == 1 ? ar_entry_count
+               : ar_pane == 2 ? ar_file_count
+                              : ar_preview_lines;
+    if (c == PRISM_KEY_UP) {
+        ar_sel--;
+    } else if (c == PRISM_KEY_DOWN) {
+        ar_sel++;
+    } else if (c == PRISM_KEY_PGUP) {
+        ar_sel -= 10;
+    } else if (c == PRISM_KEY_PGDN) {
+        ar_sel += 10;
+    } else {
+        return 0;
+    }
+    if (ar_sel < 0) {
+        ar_sel = 0;
+    }
+    if (ar_sel >= rows) {
+        ar_sel = rows > 0 ? rows - 1 : 0;
+    }
+    return 0;
+}
+
+static int sess_archive_io(compat_gui_archive *a) {
+    if (!sess_caller_is(DESK_ARCHIVE,
+                        "archive delegation from another app")) {
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_ARCHIVE_GET_VIEW: {
+        ar_rebuild();
+        a->sel = ar_sel;
+        a->pane = (uint32_t)ar_pane;
+        a->count = (uint32_t)(ar_pane == 0   ? ar_zip_count
+                              : ar_pane == 1 ? ar_entry_count
+                              : ar_pane == 2 ? ar_file_count
+                                             : ar_preview_lines);
+        a->total = (uint32_t)(ar_pane == 0   ? ar_zip_total
+                              : ar_pane == 1 ? ar_entry_total
+                              : ar_pane == 2 ? ar_file_total
+                                             : ar_preview_lines);
+        a->checked = 0;
+        a->checked_bytes = 0;
+        for (int i = 0; i < ar_file_count; i++) {
+            if (ar_files[i].checked) {
+                a->checked++;
+                a->checked_bytes += ar_files[i].size;
+            }
+        }
+        a->preview_binary = (uint32_t)ar_preview_binary;
+        a->preview_lines = (uint32_t)ar_preview_lines;
+        inst_copy(a->zip_name, sizeof(a->zip_name),
+                  ar_pane == 3 ? ar_preview_name
+                               : ar_open_zip);
+        inst_copy(a->status, sizeof(a->status), ar_status);
+        break;
+    }
+    case COMPAT_GUI_ARCHIVE_GET_ROW:
+        ar_rebuild();
+        a->flags = 0;
+        a->size = 0;
+        a->comp_size = 0;
+        a->name[0] = '\0';
+        if (ar_pane == 0) {
+            if (a->index >= (uint32_t)ar_zip_count) {
+                return -1;
+            }
+            inst_copy(a->name, sizeof(a->name),
+                      ar_zips[a->index].name);
+            a->size = ar_zips[a->index].size;
+            a->comp_size = ar_zips[a->index].files;
+        } else if (ar_pane == 1) {
+            if (a->index >= (uint32_t)ar_entry_count) {
+                return -1;
+            }
+            const zip_entry *e = &ar_entries[a->index];
+            inst_copy(a->name, sizeof(a->name), e->name);
+            a->size = e->uncomp_size;
+            a->comp_size = e->comp_size;
+            char want[32];
+            if (ar_entry_is_dir(e)) {
+                a->flags |= 4;
+            }
+            if (ar_entry_target(e->name, want,
+                                sizeof(want)) != 0) {
+                a->flags |= 2;
+            }
+        } else if (ar_pane == 2) {
+            if (a->index >= (uint32_t)ar_file_count) {
+                return -1;
+            }
+            inst_copy(a->name, sizeof(a->name),
+                      ar_files[a->index].name);
+            a->size = ar_files[a->index].size;
+            if (ar_files[a->index].checked) {
+                a->flags |= 1;
+            }
+        } else {
+            return -1;
+        }
+        break;
+    case COMPAT_GUI_ARCHIVE_GET_PREVIEW:
+        if (a->index >= (uint32_t)ar_preview_lines) {
+            return -1;
+        }
+        inst_copy(a->text, sizeof(a->text),
+                  ar_preview[a->index]);
+        break;
+    case COMPAT_GUI_ARCHIVE_KEY:
+        a->exit_req = 0;
+        if (archive_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_ARCHIVE_OPEN:
+        ar_rebuild();
+        if (ar_zip_count > 0 && ar_sel < ar_zip_count) {
+            inst_copy(ar_open_zip, sizeof(ar_open_zip),
+                      ar_zips[ar_sel].name);
+            ar_pane = 1;
+            ar_sel = 0;
+            ar_rebuild();
+            if (ar_entry_count == 0) {
+                ar_set_status(
+                    L("This archive is empty or damaged.",
+                      "空か壊れたアーカイブです"));
+            } else {
+                ar_set_status(
+                    L("P = preview, E = extract, "
+                      "X = extract all.",
+                      "P = プレビュー、E = 展開、"
+                      "X = すべて展開"));
+            }
+            serial_write("archive: opened zip ");
+            serial_write_line(ar_open_zip);
+        }
+        break;
+    case COMPAT_GUI_ARCHIVE_CREATE_BEGIN:
+        ar_pane = 2;
+        ar_sel = 0;
+        ar_rebuild();
+        ar_set_status(
+            L("Space = select, A = all, Enter = create.",
+              "スペース = 選択、A = すべて、"
+              "Enter = 作成"));
+        break;
+    case COMPAT_GUI_ARCHIVE_TOGGLE:
+        ar_rebuild();
+        if (ar_pane == 2 && ar_sel < ar_file_count) {
+            ar_files[ar_sel].checked =
+                !ar_files[ar_sel].checked;
+        }
+        break;
+    case COMPAT_GUI_ARCHIVE_SELECT_ALL: {
+        ar_rebuild();
+        int all = 1;
+        for (int i = 0; i < ar_file_count; i++) {
+            if (!ar_files[i].checked) {
+                all = 0;
+            }
+        }
+        for (int i = 0; i < ar_file_count; i++) {
+            ar_files[i].checked = !all;
+        }
+        break;
+    }
+    case COMPAT_GUI_ARCHIVE_CREATE:
+        ar_create();
+        break;
+    case COMPAT_GUI_ARCHIVE_EXTRACT:
+        ar_extract(0);
+        break;
+    case COMPAT_GUI_ARCHIVE_EXTRACT_ALL:
+        ar_extract(1);
+        break;
+    case COMPAT_GUI_ARCHIVE_PREVIEW:
+        ar_preview_build();
+        break;
+    case COMPAT_GUI_ARCHIVE_BACK:
+        if (ar_pane == 3) {
+            ar_pane = 1;
+        } else {
+            ar_pane = 0;
+        }
+        ar_sel = 0;
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_archive_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Archive Manager could not start.",
+                      "アーカイブマネージャーを"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: アーカイブマネージャーゲストへ異常終了
+ * イベントを届ける (appisolation-test が封じ込めと、
+ * 開き直しての再起動を検証する)。 */
+void desktop_archive_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_ARCHIVE)) {
+        serial_write_line(
+            "appisol: no archive session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_ARCHIVE, &ev);
+}
+
+/* ==== タスク管理 (110 本プログラム第 12 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * todo.txt へ読み書きし、シェル側は開いたことの記録と
+ * 代替表示だけを持つ。 */
+static void todo_enter(void) {
+    serial_write_line("todo: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_todo_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("ToDo could not start.",
+                      "タスク管理を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: タスク管理ゲストへ異常終了イベントを届ける
+ * (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_todo_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TODO)) {
+        serial_write_line(
+            "appisol: no todo session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TODO, &ev);
+}
+
+/* ==== タイムトラッカー (110 本プログラム第 13 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * timetracker.txt へ読み書きし (計測中状態も含む)、
+ * シェル側は開いたことの記録と代替表示だけを持つ。 */
+static void timetracker_enter(void) {
+    serial_write_line("timetracker: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_timetracker_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Time Tracker could not start.",
+                      "タイムトラッカーを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: タイムトラッカーゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_timetracker_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TIMETRACKER)) {
+        serial_write_line(
+            "appisol: no timetracker session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TIMETRACKER, &ev);
+}
+
+/* ==== ガントチャート (110 本プログラム第 14 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * gantt.txt へ読み書きし、シェル側は開いたことの
+ * 記録と代替表示だけを持つ。 */
+static void gantt_enter(void) {
+    serial_write_line("gantt: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_gantt_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Gantt Chart could not start.",
+                      "ガントチャートを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: ガントチャートゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_gantt_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_GANTT)) {
+        serial_write_line(
+            "appisol: no gantt session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_GANTT, &ev);
+}
+
+/* ==== マインドマップ (110 本プログラム第 15 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * mindmap.txt へ読み書きし、シェル側は開いたことの
+ * 記録と代替表示だけを持つ。 */
+static void mindmap_enter(void) {
+    serial_write_line("mindmap: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_mindmap_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Mind Map could not start.",
+                      "マインドマップを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: マインドマップゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_mindmap_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_MINDMAP)) {
+        serial_write_line(
+            "appisol: no mindmap session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_MINDMAP, &ev);
+}
+
+/* ==== ダイアグラム (110 本プログラム第 16 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * diagram.txt へ読み書きし、シェル側は開いたことの
+ * 記録と代替表示だけを持つ。 */
+static void diagram_enter(void) {
+    serial_write_line("diagram: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_diagram_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Diagram could not start.",
+                      "ダイアグラムを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: ダイアグラムゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_diagram_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DIAGRAM)) {
+        serial_write_line(
+            "appisol: no diagram session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DIAGRAM, &ev);
+}
+
+/* ==== 名刺管理 (110 本プログラム第 17 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * bizcard.txt へ読み書きし、シェル側は開いたことの
+ * 記録と代替表示だけを持つ。 */
+static void bizcard_enter(void) {
+    serial_write_line("bizcard: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_bizcard_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Business Cards could not start.",
+                      "名刺管理を起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 名刺管理ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_bizcard_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_BIZCARD)) {
+        serial_write_line(
+            "appisol: no bizcard session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_BIZCARD, &ev);
+}
+
+/* ==== 請求書作成 (110 本プログラム第 18 弾) ====
+ * 純ロジック型の分離ゲスト。データはゲストが
+ * invoice.txt へ読み書きし、シェル側は開いたことの
+ * 記録と代替表示だけを持つ。 */
+static void invoice_enter(void) {
+    serial_write_line("invoice: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_invoice_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Invoicing could not start.",
+                      "請求書作成を起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 請求書作成ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_invoice_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_INVOICE)) {
+        serial_write_line(
+            "appisol: no invoice session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_INVOICE, &ev);
+}
+
+/* ==== PDF ビューアー (110 本プログラム第 19 弾) ====
+ * 純ロジック型の分離ゲスト。PDF の解析と描画は
+ * ゲスト内 (kernel/pdfcore.c) で完結し、シェル側は
+ * 開いたことの記録と代替表示だけを持つ。注釈は
+ * ゲストが .pdn サイドカーへ保存する。 */
+static void pdfview_enter(void) {
+    serial_write_line("pdfview: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_pdfview_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("PDF Viewer could not start.",
+                      "PDF ビューアーを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: PDF ビューアーゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_pdfview_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PDFVIEW)) {
+        serial_write_line(
+            "appisol: no pdfview session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PDFVIEW, &ev);
+}
+
+/* ==== PDF 編集 (110 本プログラム第 20 弾) ====
+ * 純ロジック型の分離ゲスト。PDF の解析と書き出しは
+ * ゲスト内 (kernel/pdfcore.c) で完結し、シェル側は
+ * 開いたことの記録と代替表示だけを持つ。出力は
+ * ゲストが VFS へ別名で書き出す。 */
+static void pdfedit_enter(void) {
+    serial_write_line("pdfedit: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_pdfedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("PDF Editor could not start.",
+                      "PDF 編集を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: PDF 編集ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_pdfedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PDFEDIT)) {
+        serial_write_line(
+            "appisol: no pdfedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PDFEDIT, &ev);
+}
+
+/* ==== コードエディター (110 本プログラム第 21 弾) ====
+ * 純ロジック型の分離ゲスト。ハイライト・タブ・検索
+ * 置換はゲスト内で完結し、ファイルは既存の読み書き
+ * syscall、IME は F9 橋渡し、貼り付けはクリップ
+ * ボード syscall を使う。シェル側は開いたことの記録と
+ * 代替表示だけを持つ。 */
+static void codeedit_enter(void) {
+    serial_write_line("codeedit: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_codeedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Code Editor could not start.",
+                      "コードエディターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: コードエディターゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_codeedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CODEEDIT)) {
+        serial_write_line(
+            "appisol: no codeedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CODEEDIT, &ev);
+}
+
+/* ==== 正規表現テスター (110 本プログラム第 22 弾) ====
+ * 純ロジック型の分離ゲスト。エンジン (kernel/regex.c)
+ * はゲストに取り込まれ、IME は F9 橋渡し、貼り付けは
+ * クリップボード syscall を使う。シェル側は開いた
+ * ことの記録と代替表示だけを持つ。 */
+static void regex_enter(void) {
+    serial_write_line("regex: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_regex_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Regex Tester could not start.",
+                      "正規表現テスターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 正規表現テスターゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_regex_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_REGEX)) {
+        serial_write_line(
+            "appisol: no regex session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_REGEX, &ev);
+}
+
+/* ==== JSON・XMLビューアー (110 本プログラム第 23 弾) ====
+ * 純ロジック型の分離ゲスト。パーサ (kernel/jsonxml.c)
+ * はゲストに取り込まれ、IME は F9 橋渡し、貼り付けは
+ * クリップボード syscall を使う。シェル側は開いた
+ * ことの記録と代替表示だけを持つ。 */
+static void jsonxml_enter(void) {
+    serial_write_line("jsonxml: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_jsonxml_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("JSON/XML Viewer could not start.",
+                      "JSON・XMLビューアーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: JSON・XMLビューアーゲストへ異常終了
+ * イベントを届ける (appisolation-test が封じ込めと、
+ * 開き直しての再起動を検証する)。 */
+void desktop_jsonxml_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_JSONXML)) {
+        serial_write_line(
+            "appisol: no jsonxml session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_JSONXML, &ev);
+}
+
+/* ==== 16進エディター (110 本プログラム第 24 弾) ====
+ * 純ロジック型の分離ゲスト。ファイル読み書きは既存の
+ * ファイル syscall、IME は F9 橋渡し、コピー/貼り付けは
+ * クリップボード syscall を使う。シェル側は開いた
+ * ことの記録と代替表示だけを持つ。 */
+static void hexedit_enter(void) {
+    serial_write_line("hexedit: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_hexedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Hex Editor could not start.",
+                      "16進エディターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 16進エディターゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_hexedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_HEXEDIT)) {
+        serial_write_line(
+            "appisol: no hexedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_HEXEDIT, &ev);
+}
+
+/* ==== 差分ビューアー (110 本プログラム第 25 弾) ====
+ * 純ロジック型の分離ゲスト。差分計算はゲスト内の
+ * diffcore、ファイル読み取りは既存のファイル
+ * syscall、IME は F9 橋渡し、コピー/貼り付けは
+ * クリップボード syscall を使う。シェル側は開いた
+ * ことの記録と代替表示だけを持つ。 */
+static void diffview_enter(void) {
+    serial_write_line("diffview: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_diffview_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Diff Viewer could not start.",
+                      "差分ビューアーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: 差分ビューアーゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_diffview_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DIFFVIEW)) {
+        serial_write_line(
+            "appisol: no diffview session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DIFFVIEW, &ev);
+}
+
+/* ==== エンコード変換 (110 本プログラム第 26 弾) ====
+ * 純ロジック型の分離ゲスト。変換はゲスト内の
+ * enccore、ファイル読み書きは既存のファイル
+ * syscall、IME は F9 橋渡し、コピー/貼り付けは
+ * クリップボード syscall を使う。シェル側は開いた
+ * ことの記録と代替表示だけを持つ。 */
+static void encode_enter(void) {
+    serial_write_line("encode: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_encode_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Encoding Converter could not start.",
+                      "エンコード変換を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: エンコード変換ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_encode_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_ENCODE)) {
+        serial_write_line(
+            "appisol: no encode session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_ENCODE, &ev);
+}
+
+/* ==== APIクライアント (110 本プログラム第 27 弾) ====
+ * 分離ゲストがリクエストを組み立て、送信だけを
+ * GUI_APICLIENT (61) で委譲する。シェル側は
+ * 送信前検証 (既知メソッド・Host が宛先と一致・
+ * Content-Length が本文長と一致・Transfer-Encoding
+ * 不可) を通ったものだけを送る。平文は TCP、
+ * HTTPS は TLS 1.2 クライアント (証明書ピンニング。
+ * ピンはブラウザと browser_pins.txt を共有し、
+ * 初回接続は trust-on-first-use で保存する。CA
+ * 検証は無い)。シェル側の秘密 (Cookie・PIN 等) は
+ * ゲストへ渡さず、ユーザーが入力した認証ヘッダは
+ * その送信にだけ使い、ログにも出さない (送信後は
+ * 作業バッファを消す)。リダイレクトは追わない
+ * (応答をそのまま返すのがこのアプリの仕事)。 */
+static void apiclient_enter(void) {
+    serial_write_line("apiclient: opened");
+}
+
+/* ゲストの画面モード (0=通常 1=一覧 2=保存名入力)。
+ * Esc は通常画面ではターミナルへ戻り (セッションは
+ * 残す)、一覧・保存名入力ではゲストへ転送して
+ * 取り消しに使う。 */
+static int apiclient_ui_mode;
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_apiclient_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("API Client could not start.",
+                      "APIクライアントを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: APIクライアントゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_apiclient_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_APICLIENT)) {
+        serial_write_line(
+            "appisol: no apiclient session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_APICLIENT, &ev);
+}
+
+/* ==== データベースブラウザー (110 本プログラム第 28 弾) ====
+ * 純ロジック型の分離ゲスト。SQLite ファイル形式の解析は
+ * ゲスト内の dbcore、ファイル読み取りは既存のファイル
+ * syscall、IME は F9 橋渡し、コピー/貼り付けは
+ * クリップボード syscall を使う。読み取り専用で、
+ * シェル側は開いたことの記録と代替表示だけを持つ。
+ * シェル側の秘密はゲストへ渡さない。 */
+static void dbbrowser_enter(void) {
+    serial_write_line("dbbrowser: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_dbbrowser_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Database Browser could not start.",
+                      "データベースブラウザーを"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: データベースブラウザーゲストへ異常終了
+ * イベントを届ける (appisolation-test が封じ込めと、
+ * 開き直しての再起動を検証する)。 */
+void desktop_dbbrowser_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DBBROWSER)) {
+        serial_write_line(
+            "appisol: no dbbrowser session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DBBROWSER, &ev);
+}
+
+/* ==== Gitクライアント (110 本プログラム第 29 弾) ====
+ * 純ロジック型の分離ゲスト。Git の解析・作成は
+ * ゲスト内の gitcore、差分表示は diffcore、ファイル
+ * 読み書きはファイル syscall、IME は F9 橋渡し、
+ * コピー/貼り付けはクリップボード syscall を使う。
+ * リモート操作は認証情報をゲストへ渡さないため
+ * 実装せず、画面にもその旨を表示する。シェル側は
+ * 開いたことの記録と代替表示だけを持つ。 */
+static void gitclient_enter(void) {
+    serial_write_line("gitclient: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_gitclient_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Git Client could not start.",
+                      "Gitクライアントを"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: Gitクライアントゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_gitclient_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_GITCLIENT)) {
+        serial_write_line(
+            "appisol: no gitclient session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_GITCLIENT, &ev);
+}
+
+/* ==== パケット解析ビューアー (110 本プログラム
+ * 第 30 弾) ====
+ * 純ロジック型の分離ゲスト。pcap の解析はゲスト内の
+ * pcapcore、ファイル読み取りはファイル syscall、
+ * IME は F9 橋渡し、コピー / 貼り付けはクリップ
+ * ボード syscall を使う。ライブキャプチャは生
+ * フレームの委譲経路が無いため実装せず、画面にも
+ * その旨を表示する。シェル側は開いたことの記録と
+ * 代替表示だけを持つ。 */
+static void pcapview_enter(void) {
+    serial_write_line("pcapview: opened");
+}
+
+/* セッションが開始できなかった場合の代替表示。分離版が
+ * 唯一の実体のため内蔵版は無く、開けない旨だけ出す。 */
+static void draw_pcapview_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Packet Analyzer could not start.",
+                      "パケット解析ビューアーを"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: パケット解析ゲストへ異常終了イベントを
+ * 届ける (appisolation-test が封じ込めと、開き直しての
+ * 再起動を検証する)。 */
+void desktop_pcapview_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PCAPVIEW)) {
+        serial_write_line(
+            "appisol: no pcapview session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PCAPVIEW, &ev);
+}
+
+/* ==== スタートアップ管理 (110 本プログラム第 31 弾) ====
+ * 委譲型の分離ゲスト。既存の自動起動の仕組みは
+ * 無かったため実機能として新設した: startup.txt
+ * (保護ファイル) に有効なアプリキーを記録順に
+ * 持ち、ログイン後の desktop_init で実際に開く
+ * (最大 8 件、最後に開いたものが前面)。一覧・
+ * 保存・権限判定はシェル側に残し、ゲストは
+ * スナップショットの描画と切替の依頼だけを行う。
+ * 端末は既定画面のため対象外、このアプリ自身も
+ * 対象外。非表示・許可リスト拒否・管理者限定の
+ * 条件に合わないものは開かず、その理由を記録する。 */
+#define STARTUP_LAUNCH_MAX 8
+#define STARTUP_FILE_CAP 8192
+
+static void startup_enter(void) {
+    serial_write_line("startup: opened");
+}
+
+static void draw_startup_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Startup Manager could not start.",
+                      "スタートアップ管理を"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_startup_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_STARTUP)) {
+        serial_write_line(
+            "appisol: no startup session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_STARTUP, &ev);
+}
+
+static int startup_admin_only(desktop_mode m) {
+    return m == DESK_POLICY || m == DESK_AUDITVIEW ||
+           m == DESK_DISKMGMT || m == DESK_PRISMSEC ||
+           m == DESK_BACKUP;
+}
+
+/* 一覧の位置 -> モード。端末と自分自身を除く。
+ * 範囲外は -1。 */
+static int startup_mode_at(uint32_t index) {
+    uint32_t seen = 0;
+    for (int m = 1; m < DESK_APP_COUNT; m++) {
+        if (m == (int)DESK_STARTUP) {
+            continue;
+        }
+        if (seen == index) {
+            return m;
+        }
+        seen++;
+    }
+    return -1;
+}
+
+static uint32_t startup_list_count(void) {
+    return (uint32_t)(DESK_APP_COUNT - 2);
+}
+
+/* startup.txt を読む。大きすぎる場合は -1
+ * (切り捨てて解釈しない)。無い場合は空として 0。 */
+static int startup_load(startcore_state *st) {
+    size_t len = 0;
+    const char *text = vfs_read_ptr("startup.txt", &len);
+    if (text == NULL) {
+        startcore_parse(NULL, 0, st);
+        return 0;
+    }
+    if (len > STARTUP_FILE_CAP) {
+        startcore_parse(NULL, 0, st);
+        return -1;
+    }
+    startcore_parse(text, len, st);
+    return 0;
+}
+
+static void startup_fill_entry(compat_gui_startup *a,
+                               desktop_mode m,
+                               const startcore_state *st) {
+    inst_copy(a->name, sizeof(a->name), mode_name(m));
+    inst_copy(a->key, sizeof(a->key), sec_app_name((int)m));
+    a->enabled =
+        startcore_enabled(st, sec_app_name((int)m)) ? 1u : 0u;
+    a->visible = desk_mode_visible(m) ? 1u : 0u;
+    a->allowed = sec_app_allowed(desk_allowed, (int)m) ? 1u : 0u;
+    a->admin_only = startup_admin_only(m) ? 1u : 0u;
+}
+
+static int sess_startup_io(compat_gui_startup *a) {
+    if (!sess_caller_is(
+            DESK_STARTUP,
+            "startup delegation from another app")) {
+        return -1;
+    }
+    static startcore_state st;
+    int load_rc = startup_load(&st);
+    a->count = startup_list_count();
+    a->enabled_count =
+        (uint32_t)startcore_enabled_count(&st);
+    a->corrupt = (uint32_t)st.corrupt;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->result = 0;
+    if (a->op == COMPAT_GUI_STARTUP_GET_VIEW) {
+        if (load_rc != 0) {
+            inst_copy(a->status, sizeof(a->status),
+                      L("startup.txt is too large to read.",
+                        "startup.txt が大きすぎて"
+                        "読めません"));
+        }
+        return 0;
+    }
+    int m = startup_mode_at(a->index);
+    if (m < 0) {
+        a->result = 1;
+        return 0;
+    }
+    startup_fill_entry(a, (desktop_mode)m, &st);
+    if (a->op == COMPAT_GUI_STARTUP_GET_ENTRY) {
+        return 0;
+    }
+    /* TOGGLE */
+    if (load_rc != 0) {
+        a->result = 1;
+        inst_copy(a->status, sizeof(a->status),
+                  L("startup.txt is too large; not changed.",
+                    "startup.txt が大きすぎるため"
+                    "変更しませんでした"));
+        return 0;
+    }
+    if (shell_session_is_guest()) {
+        a->result = 1;
+        audit_log_event("startup-deny",
+                        "toggle by guest session");
+        inst_copy(a->status, sizeof(a->status),
+                  L("Guest sessions cannot change "
+                    "startup apps.",
+                    "ゲストセッションでは変更できません"));
+        return 0;
+    }
+    int want = a->enabled ? 0 : 1;
+    if (startcore_set(&st, sec_app_name(m), want) != 0) {
+        a->result = 1;
+        inst_copy(a->status, sizeof(a->status),
+                  L("Startup list is full.",
+                    "スタートアップ一覧が上限です"));
+        return 0;
+    }
+    static char buf[STARTUP_FILE_CAP];
+    size_t n = startcore_serialize(&st, buf, sizeof(buf));
+    if (n >= sizeof(buf) ||
+        vfs_write("startup.txt", buf, n) != 0) {
+        a->result = 1;
+        inst_copy(a->status, sizeof(a->status),
+                  L("Could not save startup.txt.",
+                    "startup.txt を保存できませんでした"));
+        return 0;
+    }
+    persist_maybe_sync();
+    audit_log_event(want ? "startup-enable"
+                         : "startup-disable",
+                    sec_app_name(m));
+    serial_write(want ? "startup: enabled "
+                      : "startup: disabled ");
+    serial_write_line(sec_app_name(m));
+    a->enabled = want ? 1u : 0u;
+    a->enabled_count =
+        (uint32_t)startcore_enabled_count(&st);
+    inst_copy(a->status, sizeof(a->status),
+              want ? L("Will open at next login.",
+                       "次回ログイン時に開きます")
+                   : L("Will not open at login.",
+                       "ログイン時に開きません"));
+    return 0;
+}
+
+/* ログイン後に有効なアプリを記録順に実際に開く。
+ * desktop_init の最後 (状態初期化の完了後) から
+ * 呼ぶ。開けないものは理由をシリアルに残す。 */
+static void startup_launch(void) {
+    static startcore_state st;
+    if (startup_load(&st) != 0) {
+        serial_write_line(
+            "startup: startup.txt too large, "
+            "nothing launched");
+        return;
+    }
+    int launched = 0;
+    for (int i = 0; i < st.count; i++) {
+        if (!st.entries[i].enabled) {
+            continue;
+        }
+        const char *key = st.entries[i].key;
+        int id = sec_app_id(key);
+        if (id <= 0 || id >= DESK_APP_COUNT ||
+            id == (int)DESK_STARTUP) {
+            serial_write("startup: skipped unknown ");
+            serial_write_line(key);
+            continue;
+        }
+        desktop_mode m = (desktop_mode)id;
+        if (!desk_mode_visible(m)) {
+            serial_write("startup: skipped hidden ");
+            serial_write_line(key);
+            continue;
+        }
+        if (!sec_app_allowed(desk_allowed, id)) {
+            serial_write("startup: skipped denied ");
+            serial_write_line(key);
+            continue;
+        }
+        if (startup_admin_only(m) &&
+            !shell_current_user_is_admin()) {
+            serial_write("startup: skipped admin-only ");
+            serial_write_line(key);
+            continue;
+        }
+        if (launched >= STARTUP_LAUNCH_MAX) {
+            serial_write("startup: skipped over limit ");
+            serial_write_line(key);
+            continue;
+        }
+        switch_mode(m);
+        launched++;
+        serial_write("startup: launched ");
+        serial_write_line(key);
+    }
+    if (launched > 0) {
+        serial_write("startup: launched count=");
+        serial_write_num((uint64_t)launched);
+        serial_write_line("");
+    }
+}
+
+
+/* ==== アンインストーラー (110 本プログラム第 32 弾) ====
+ * 委譲型の分離ゲスト。Store 導入記録と組み込み
+ * 一覧を出し、Store 導入分だけを実際に削除する
+ * (記録とアプリファイルの両方)。組み込みは
+ * システムイメージの一部で削除できず、理由を
+ * 返す。非表示化 (hidden_apps) や許可リストとは
+ * 別物で、ここでは行わない。記録が保護ファイル
+ * や組み込みファイルを指す場合は安全判定で
+ * 拒否する。ゲストセッションと、ポリシーで
+ * 管理者限定の場合は削除を拒否し監査に残す。 */
+static void uninstaller_enter(void) {
+    serial_write_line("uninstaller: opened");
+}
+
+static void draw_uninstaller_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Uninstaller could not start.",
+                      "アンインストーラーを"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_uninstaller_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_UNINSTALLER)) {
+        serial_write_line(
+            "appisol: no uninstaller session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_UNINSTALLER, &ev);
+}
+
+static void uninstaller_load(uninstcore_state *st) {
+    size_t len = 0;
+    const char *text =
+        vfs_read_ptr("store-installed.txt", &len);
+    if (text == NULL || len > 8192) {
+        uninstcore_parse(NULL, 0, st);
+        if (text != NULL) {
+            st->corrupt = 1;
+        }
+        return;
+    }
+    uninstcore_parse(text, len, st);
+}
+
+/* Store 導入分を削除してよいか。理由コードを返す
+ * (0 = 削除可)。 */
+static uint32_t uninstaller_reason(
+    const uninstcore_entry *e) {
+    if (shell_session_is_guest()) {
+        return COMPAT_GUI_UNINSTALLER_R_GUEST;
+    }
+    if (desk_settings.store_admin_only &&
+        !shell_current_user_is_admin()) {
+        return COMPAT_GUI_UNINSTALLER_R_POLICY;
+    }
+    if (!uninstcore_file_safe(e->file) ||
+        vfs_is_builtin(e->file)) {
+        return COMPAT_GUI_UNINSTALLER_R_UNSAFE;
+    }
+    return COMPAT_GUI_UNINSTALLER_R_NONE;
+}
+
+static int sess_uninstaller_io(compat_gui_uninstaller *a) {
+    if (!sess_caller_is(
+            DESK_UNINSTALLER,
+            "uninstaller delegation from another app")) {
+        return -1;
+    }
+    static uninstcore_state st;
+    uninstaller_load(&st);
+    a->store_count = (uint32_t)st.count;
+    a->builtin_count = (uint32_t)DESK_APP_COUNT;
+    a->count = a->store_count + a->builtin_count;
+    a->corrupt = (uint32_t)st.corrupt;
+    a->result = 0;
+    if (a->op == COMPAT_GUI_UNINSTALLER_GET_VIEW) {
+        return 0;
+    }
+    if (a->index >= a->count) {
+        a->result = 1;
+        return 0;
+    }
+    if (a->index < (uint32_t)st.count) {
+        const uninstcore_entry *e = &st.entries[a->index];
+        a->kind = COMPAT_GUI_UNINSTALLER_STORE;
+        inst_copy(a->name, sizeof(a->name), e->name);
+        size_t p = 0;
+        a->detail[0] = '\0';
+        const char *parts[3] = {e->version, "  ", e->file};
+        for (int i = 0; i < 3; i++) {
+            const char *s = parts[i];
+            while (*s != '\0' && p + 1 < sizeof(a->detail)) {
+                a->detail[p++] = *s++;
+            }
+        }
+        a->detail[p] = '\0';
+        size_t flen = 0;
+        (void)vfs_read_ptr(e->file, &flen);
+        a->size = (uint64_t)flen;
+        a->reason = uninstaller_reason(e);
+        a->removable =
+            a->reason == COMPAT_GUI_UNINSTALLER_R_NONE
+                ? 1u
+                : 0u;
+        if (a->op == COMPAT_GUI_UNINSTALLER_GET_ENTRY) {
+            return 0;
+        }
+        /* REMOVE: 削除直前に再判定する。 */
+        if (!a->removable) {
+            a->result = 1;
+            audit_log_event("uninstaller-deny", e->name);
+            inst_copy(a->status, sizeof(a->status),
+                      L("Removal refused.",
+                        "削除を拒否しました"));
+            return 0;
+        }
+        char name[UNINSTCORE_NAME_CAP];
+        inst_copy(name, sizeof(name), e->name);
+        if (prism_store_uninstall(name) != 0) {
+            a->result = 1;
+            inst_copy(a->status, sizeof(a->status),
+                      L("Could not remove it.",
+                        "削除できませんでした"));
+            return 0;
+        }
+        serial_write("uninstaller: removed ");
+        serial_write_line(name);
+        inst_copy(a->status, sizeof(a->status),
+                  L("Removed.", "削除しました"));
+        uninstaller_load(&st);
+        a->store_count = (uint32_t)st.count;
+        a->count = a->store_count + a->builtin_count;
+        return 0;
+    }
+    /* 組み込み: 削除不可、理由を返す。 */
+    desktop_mode m =
+        (desktop_mode)(a->index - (uint32_t)st.count);
+    a->kind = COMPAT_GUI_UNINSTALLER_BUILTIN;
+    a->removable = 0;
+    a->reason = COMPAT_GUI_UNINSTALLER_R_BUILTIN;
+    a->size = 0;
+    inst_copy(a->name, sizeof(a->name), mode_name(m));
+    inst_copy(a->detail, sizeof(a->detail),
+              sec_app_name((int)m));
+    if (a->op == COMPAT_GUI_UNINSTALLER_REMOVE) {
+        a->result = 1;
+        inst_copy(a->status, sizeof(a->status),
+                  L("Built-in apps cannot be removed here.",
+                    "組み込みアプリはここでは"
+                    "削除できません"));
+    }
+    return 0;
+}
+
+
+/* ==== ディスク使用量アナライザー (110 本プログラム
+ * 第 33 弾) ==== 委譲型の分離ゲスト。VFS の実名と
+ * 実サイズだけを集計し (diskcore)、カテゴリ別
+ * 合計と大きいファイル順を返す。ファイルの中身は
+ * 読まない。保護ファイルは合計にだけ数え、名前は
+ * 大きいファイル一覧に出さない。 */
+static void diskusage_enter(void) {
+    serial_write_line("diskusage: opened");
+}
+
+static void draw_diskusage_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Disk Usage could not start.",
+                      "ディスク使用量を"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_diskusage_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DISKUSAGE)) {
+        serial_write_line(
+            "appisol: no diskusage session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DISKUSAGE, &ev);
+}
+
+static int sess_diskusage_io(compat_gui_diskusage *a) {
+    if (!sess_caller_is(
+            DESK_DISKUSAGE,
+            "diskusage delegation from another app")) {
+        return -1;
+    }
+    static diskcore_state st;
+    diskcore_init(&st);
+    int n = vfs_file_count();
+    for (int i = 0; i < n; i++) {
+        const char *name = vfs_file_name(i);
+        size_t len = 0;
+        (void)vfs_read_ptr(name, &len);
+        int prot = bk_name_protected(name);
+        uint32_t cat =
+            diskcore_classify(name, prot);
+        diskcore_add(&st, name, (uint64_t)len, cat,
+                     vfs_is_builtin(name), !prot);
+    }
+    a->total_count = st.total_count;
+    a->total_bytes = st.total_bytes;
+    a->builtin_count = st.builtin_count;
+    a->builtin_bytes = st.builtin_bytes;
+    a->user_count = st.user_count;
+    a->user_bytes = st.user_bytes;
+    for (int c = 0; c < DISKCORE_CATS; c++) {
+        a->cat_count[c] = st.cat_count[c];
+        a->cat_bytes[c] = st.cat_bytes[c];
+    }
+    a->largest_count = (uint32_t)st.largest_count;
+    a->result = 0;
+    if (a->op == COMPAT_GUI_DISKUSAGE_GET_VIEW) {
+        return 0;
+    }
+    if (a->index >= (uint32_t)st.largest_count) {
+        a->result = 1;
+        return 0;
+    }
+    const diskcore_big *b = &st.largest[a->index];
+    a->cat = b->cat;
+    a->size = b->size;
+    inst_copy(a->name, sizeof(a->name), b->name);
+    return 0;
+}
+
+
+
+/* ==== 高速ファイル検索 (110 本プログラム第 34 弾) ====
+ * 委譲型の分離ゲスト。VFS の実名と実サイズだけを
+ * 検索し (searchcore)、中身は読まない。保護ファイルは
+ * 結果に出さず除外件数だけ返す。結果は最大 64 件まで
+ * 保持し、一致総数は別に数える。 */
+static void filesearch_enter(void) {
+    serial_write_line("filesearch: opened");
+}
+
+static void draw_filesearch_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("File Search could not start.",
+                      "高速ファイル検索を"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_filesearch_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FILESEARCH)) {
+        serial_write_line(
+            "appisol: no filesearch session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FILESEARCH, &ev);
+}
+
+typedef struct {
+    char name[32];
+    uint64_t size;
+    uint32_t builtin;
+    int score;
+} filesearch_hit;
+
+static filesearch_hit filesearch_hits[COMPAT_GUI_FILESEARCH_MAX];
+static uint32_t filesearch_hit_count;
+
+static int sess_filesearch_io(compat_gui_filesearch *a) {
+    if (!sess_caller_is(
+            DESK_FILESEARCH,
+            "filesearch delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    if (a->op == COMPAT_GUI_FILESEARCH_QUERY) {
+        filesearch_hit_count = 0;
+        a->total = 0;
+        a->scanned = 0;
+        a->excluded = 0;
+        int n = vfs_file_count();
+        for (int i = 0; i < n; i++) {
+            const char *name = vfs_file_name(i);
+            if (name == NULL) {
+                continue;
+            }
+            a->scanned++;
+            size_t len = 0;
+            (void)vfs_read_ptr(name, &len);
+            if (!searchcore_match(name, a->query) ||
+                !searchcore_ext_ok(name, a->ext) ||
+                !searchcore_size_ok((uint64_t)len,
+                                    a->size_filter)) {
+                continue;
+            }
+            if (bk_name_protected(name)) {
+                a->excluded++;
+                continue;
+            }
+            a->total++;
+            int score = searchcore_score(name, a->query);
+            /* 上位 64 件だけを点数順に保持する。 */
+            uint32_t pos = filesearch_hit_count;
+            while (pos > 0 &&
+                   filesearch_hits[pos - 1].score > score) {
+                pos--;
+            }
+            if (pos >= COMPAT_GUI_FILESEARCH_MAX) {
+                continue;
+            }
+            uint32_t last = filesearch_hit_count;
+            if (last >= COMPAT_GUI_FILESEARCH_MAX) {
+                last = COMPAT_GUI_FILESEARCH_MAX - 1;
+            }
+            for (uint32_t j = last; j > pos; j--) {
+                filesearch_hits[j] = filesearch_hits[j - 1];
+            }
+            inst_copy(filesearch_hits[pos].name,
+                      sizeof(filesearch_hits[pos].name), name);
+            filesearch_hits[pos].size = (uint64_t)len;
+            filesearch_hits[pos].builtin =
+                vfs_is_builtin(name) ? 1 : 0;
+            filesearch_hits[pos].score = score;
+            if (filesearch_hit_count <
+                COMPAT_GUI_FILESEARCH_MAX) {
+                filesearch_hit_count++;
+            }
+        }
+        a->shown = filesearch_hit_count;
+        return 0;
+    }
+    if (a->index >= filesearch_hit_count) {
+        a->result = 1;
+        return 0;
+    }
+    const filesearch_hit *h = &filesearch_hits[a->index];
+    if (a->op == COMPAT_GUI_FILESEARCH_GET) {
+        inst_copy(a->name, sizeof(a->name), h->name);
+        a->size = h->size;
+        a->builtin = h->builtin;
+        return 0;
+    }
+    /* OPEN: ファイル管理を開く。VFS は平坦でフォルダーは
+     * 無いため、場所はファイル名そのもの。名前は
+     * Ctrl+C でコピーして貼り付け検索にも使える。 */
+    serial_write("filesearch: open ");
+    serial_write_line(h->name);
+    switch_mode(DESK_FILES);
+    return 0;
+}
+
+
+
+/* ==== 重複ファイル検索 (110 本プログラム第 35 弾) ====
+ * 委譲型の分離ゲスト。サイズ一致したファイルだけ
+ * 内容ハッシュ (SHA-256) を計算し、一致するものを
+ * グループ化する (dupcore)。保護ファイルは対象外で
+ * 名前も出さない。組み込みは一覧に出るが削除は
+ * 拒否する。削除は監査記録つきで、行番号と名前の
+ * 両方が直近の走査と一致したときだけ行う。 */
+static void dupfinder_scan(compat_gui_dupfinder *a);
+
+static void dupfinder_enter(void) {
+    serial_write_line("dupfinder: opened");
+    /* 走査 (ハッシュ計算) をゲストのターン外で先に行い、
+     * 結果をキャッシュしておく。ターン内だと実行上限に
+     * 近づくうえ、その間キー入力を取りこぼす。 */
+    compat_gui_dupfinder warm;
+    memset(&warm, 0, sizeof(warm));
+    dupfinder_scan(&warm);
+}
+
+static void draw_dupfinder_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Duplicate Finder could not start.",
+                      "重複ファイル検索を"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_dupfinder_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DUPFINDER)) {
+        serial_write_line(
+            "appisol: no dupfinder session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DUPFINDER, &ev);
+}
+
+static dupcore_entry dup_entries[DUPCORE_MAX_ENTRIES];
+static dupcore_group dup_groups[DUPCORE_MAX_GROUPS];
+static int dup_entry_count;
+static int dup_group_count;
+static uint32_t dup_rows;
+
+static unsigned long dup_scan_seq;
+static uint32_t dup_scan_scanned;
+static uint32_t dup_scan_excluded;
+static uint64_t dup_scan_waste;
+
+static void dupfinder_scan(compat_gui_dupfinder *a) {
+    /* 再描画のたびに全ファイルのハッシュを計算し直さない。
+     * VFS が変わったときだけ走査し直す。 */
+    unsigned long seq = vfs_change_seq();
+    if (seq == dup_scan_seq && dup_scan_seq != 0) {
+        a->scanned = dup_scan_scanned;
+        a->excluded = dup_scan_excluded;
+        a->groups = (uint32_t)dup_group_count;
+        a->waste = dup_scan_waste;
+        a->rows = dup_rows;
+        return;
+    }
+    dup_entry_count = 0;
+    a->scanned = 0;
+    a->excluded = 0;
+    int n = vfs_file_count();
+    for (int i = 0; i < n; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL) {
+            continue;
+        }
+        a->scanned++;
+        if (bk_name_protected(name)) {
+            a->excluded++;
+            continue;
+        }
+        if (dup_entry_count >= DUPCORE_MAX_ENTRIES) {
+            continue;
+        }
+        size_t len = 0;
+        (void)vfs_read_ptr(name, &len);
+        dupcore_entry *e = &dup_entries[dup_entry_count++];
+        memset(e, 0, sizeof(*e));
+        inst_copy(e->name, sizeof(e->name), name);
+        e->size = (uint64_t)len;
+        e->builtin = vfs_is_builtin(name) ? 1 : 0;
+    }
+    /* サイズが他と一致するものだけハッシュを計算する。
+     * まず先頭 4KB のハッシュで絞り、それも一致した
+     * ものだけ全体をハッシュする (判定は全体一致の
+     * まま、計算量だけ減らす)。 */
+    static uint8_t prefix_hash[DUPCORE_MAX_ENTRIES][32];
+    static uint8_t prefix_done[DUPCORE_MAX_ENTRIES];
+    memset(prefix_done, 0, sizeof(prefix_done));
+    for (int i = 0; i < dup_entry_count; i++) {
+        if (dup_entries[i].size == 0) {
+            continue;
+        }
+        int collides = 0;
+        for (int j = 0; j < dup_entry_count; j++) {
+            if (j != i &&
+                dup_entries[j].size == dup_entries[i].size) {
+                collides = 1;
+                break;
+            }
+        }
+        if (!collides) {
+            continue;
+        }
+        size_t len = 0;
+        const char *data =
+            vfs_read_ptr(dup_entries[i].name, &len);
+        if (data == NULL) {
+            continue;
+        }
+        size_t plen = len < 4096 ? len : 4096;
+        crypto_sha256((const uint8_t *)data, plen,
+                      prefix_hash[i]);
+        prefix_done[i] = 1;
+        if (plen == len) {
+            memcpy(dup_entries[i].hash, prefix_hash[i], 32);
+            dup_entries[i].has_hash = 1;
+        }
+    }
+    for (int i = 0; i < dup_entry_count; i++) {
+        if (!prefix_done[i] || dup_entries[i].has_hash) {
+            continue;
+        }
+        int collides = 0;
+        for (int j = 0; j < dup_entry_count; j++) {
+            if (j != i && prefix_done[j] &&
+                dup_entries[j].size == dup_entries[i].size &&
+                memcmp(prefix_hash[j], prefix_hash[i], 32) ==
+                    0) {
+                collides = 1;
+                break;
+            }
+        }
+        if (!collides) {
+            continue;
+        }
+        size_t len = 0;
+        const char *data =
+            vfs_read_ptr(dup_entries[i].name, &len);
+        if (data == NULL) {
+            continue;
+        }
+        crypto_sha256((const uint8_t *)data, len,
+                      dup_entries[i].hash);
+        dup_entries[i].has_hash = 1;
+    }
+    uint64_t waste = 0;
+    dup_group_count = dupcore_group_entries(
+        dup_entries, dup_entry_count, dup_groups, &waste);
+    a->groups = (uint32_t)dup_group_count;
+    a->waste = waste;
+    dup_rows = 0;
+    for (int g = 0; g < dup_group_count; g++) {
+        dup_rows += 1 + dup_groups[g].count;
+    }
+    a->rows = dup_rows;
+    dup_scan_seq = seq;
+    dup_scan_scanned = a->scanned;
+    dup_scan_excluded = a->excluded;
+    dup_scan_waste = waste;
+}
+
+/* 平坦化した行からグループと位置を引く。
+ * 戻り値 0 = 見出し、1 = ファイル、-1 = 範囲外。 */
+static int dupfinder_row(uint32_t index, int *group_out,
+                         int *pos_out) {
+    uint32_t at = 0;
+    for (int g = 0; g < dup_group_count; g++) {
+        if (index == at) {
+            *group_out = g;
+            *pos_out = -1;
+            return 0;
+        }
+        at++;
+        for (uint32_t k = 0; k < dup_groups[g].count; k++) {
+            if (index == at) {
+                *group_out = g;
+                *pos_out = (int)k;
+                return 1;
+            }
+            at++;
+        }
+    }
+    return -1;
+}
+
+static int sess_dupfinder_io(compat_gui_dupfinder *a) {
+    if (!sess_caller_is(
+            DESK_DUPFINDER,
+            "dupfinder delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    if (a->op == COMPAT_GUI_DUPFINDER_SCAN) {
+        dupfinder_scan(a);
+        return 0;
+    }
+    int g = 0;
+    int pos = -1;
+    int kind = dupfinder_row(a->index, &g, &pos);
+    if (kind < 0) {
+        a->result = 1;
+        return 0;
+    }
+    if (a->op == COMPAT_GUI_DUPFINDER_GET) {
+        a->kind = (uint32_t)kind;
+        a->size = dup_groups[g].size;
+        a->count = dup_groups[g].count;
+        a->waste = dup_groups[g].waste;
+        a->builtin = 0;
+        a->name[0] = '\0';
+        if (kind == 1) {
+            const dupcore_entry *e =
+                &dup_entries[dup_groups[g].first +
+                             (uint32_t)pos];
+            inst_copy(a->name, sizeof(a->name), e->name);
+            a->builtin = e->builtin;
+        }
+        return 0;
+    }
+    /* DELETE: ファイル行で、名前が走査結果と一致し、
+     * 組み込みでも保護でもないときだけ消す。 */
+    if (kind != 1) {
+        a->result = 1;
+        return 0;
+    }
+    const dupcore_entry *e =
+        &dup_entries[dup_groups[g].first + (uint32_t)pos];
+    if (strcmp(a->name, e->name) != 0 || e->builtin ||
+        bk_name_protected(e->name) ||
+        vfs_is_builtin(e->name)) {
+        audit_log_event("dupfinder-deny", e->name);
+        serial_write_line("dupfinder: delete refused");
+        a->result = 1;
+        return 0;
+    }
+    char name[32];
+    inst_copy(name, sizeof(name), e->name);
+    if (vfs_delete(name) != 0) {
+        a->result = 1;
+        return 0;
+    }
+    (void)persist_force_sync();
+    audit_log_event("dupfinder-delete", name);
+    serial_write("dupfinder: deleted ");
+    serial_write_line(name);
+    return 0;
+}
+
+
+/* ==== ファイル完全消去 (110 本プログラム第 36 弾) ====
+ * 委譲型の分離ゲスト。選択ファイルを複数回上書き
+ * (shredcore のパターン) して回ごとにディスクへ
+ * 同期し、最後に削除する。保護ファイルと組み込みは
+ * 一覧に出さず件数だけ返し、消去要求も拒否して
+ * 監査記録に残す。
+ *
+ * 保証範囲 (画面にも明記): 小さいファイルは固定枠
+ * 全体 (16KB) を上書きするので、その枠からは復元
+ * できない。ただし復元ポイントの中の写し、以前に
+ * 別の場所へ書かれた残り (大きなファイルの再配置
+ * など)、媒体内部の再配置 (ウェアレベリング等)
+ * までは消せない。媒体全体からの完全消去ではない。 */
+static void shredder_enter(void) {
+    serial_write_line("shredder: opened");
+}
+
+static void draw_shredder_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("File Shredder could not start.",
+                      "ファイル完全消去を"
+                      "起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_shredder_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SHREDDER)) {
+        serial_write_line(
+            "appisol: no shredder session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SHREDDER, &ev);
+}
+
+/* 消去できるファイル (保護でも組み込みでもない) の
+ * index 番目の名前とサイズ。無ければ NULL。 */
+static const char *shredder_row(uint32_t index,
+                                uint64_t *size_out) {
+    uint32_t at = 0;
+    int n = vfs_file_count();
+    for (int i = 0; i < n; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL || bk_name_protected(name) ||
+            vfs_is_builtin(name)) {
+            continue;
+        }
+        if (at == index) {
+            size_t len = 0;
+            (void)vfs_read_ptr(name, &len);
+            *size_out = (uint64_t)len;
+            return name;
+        }
+        at++;
+    }
+    return NULL;
+}
+
+static int sess_shredder_io(compat_gui_shredder *a) {
+    if (!sess_caller_is(
+            DESK_SHREDDER,
+            "shredder delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    if (a->op == COMPAT_GUI_SHREDDER_LIST) {
+        a->rows = 0;
+        a->excluded = 0;
+        int n = vfs_file_count();
+        for (int i = 0; i < n; i++) {
+            const char *name = vfs_file_name(i);
+            if (name == NULL) {
+                continue;
+            }
+            if (bk_name_protected(name) ||
+                vfs_is_builtin(name)) {
+                a->excluded++;
+            } else {
+                a->rows++;
+            }
+        }
+        return 0;
+    }
+    uint64_t size = 0;
+    const char *row = shredder_row(a->index, &size);
+    if (row == NULL) {
+        a->result = 1;
+        return 0;
+    }
+    if (a->op == COMPAT_GUI_SHREDDER_GET) {
+        inst_copy(a->name, sizeof(a->name), row);
+        a->size = size;
+        return 0;
+    }
+    /* SHRED: 名前が一覧と一致し、保護でも組み込みでも
+     * ないときだけ上書き+削除する。 */
+    if (strcmp(a->name, row) != 0 ||
+        bk_name_protected(row) || vfs_is_builtin(row)) {
+        audit_log_event("shredder-deny", row);
+        serial_write_line("shredder: shred refused");
+        a->result = 1;
+        return 0;
+    }
+    char name[32];
+    inst_copy(name, sizeof(name), row);
+    uint32_t passes = a->passes;
+    if (passes < 1) {
+        passes = 1;
+    }
+    if (passes > SHREDCORE_MAX_PASSES) {
+        passes = SHREDCORE_MAX_PASSES;
+    }
+    uint64_t olen = shredcore_overwrite_len(size);
+    a->done_passes = 0;
+    a->synced = 0;
+    if (olen > 0) {
+        static uint8_t small_buf[16384];
+        uint8_t *buf = small_buf;
+        if (olen > sizeof(small_buf)) {
+            buf = (uint8_t *)kmalloc((size_t)olen);
+            if (buf == NULL) {
+                a->result = 1;
+                return 0;
+            }
+        }
+        for (uint32_t p = 0; p < passes; p++) {
+            shredcore_fill(buf, (size_t)olen, (int)p);
+            if (vfs_write(name, (const char *)buf,
+                          (size_t)olen) != 0) {
+                if (buf != small_buf) {
+                    kfree(buf);
+                }
+                a->result = 1;
+                return 0;
+            }
+            a->synced = persist_force_sync();
+            a->done_passes = p + 1;
+        }
+        if (buf != small_buf) {
+            kfree(buf);
+        }
+    }
+    if (vfs_delete(name) != 0) {
+        a->result = 1;
+        return 0;
+    }
+    a->synced = persist_force_sync();
+    {
+        char detail[48];
+        size_t dp = 0;
+        const char *parts[3] = {name, " passes=", NULL};
+        detail[0] = '\0';
+        for (int i = 0; parts[i] != NULL; i++) {
+            for (size_t j = 0; parts[i][j] != '\0' &&
+                 dp + 1 < sizeof(detail); j++) {
+                detail[dp++] = parts[i][j];
+            }
+        }
+        if (dp + 1 < sizeof(detail)) {
+            detail[dp++] = (char)('0' + (int)a->done_passes);
+        }
+        detail[dp] = '\0';
+        audit_log_event("shredder-shred", detail);
+    }
+    serial_write("shredder: shredded ");
+    serial_write_line(name);
+    return 0;
+}
+
+
+/* ---- システム情報 (第37弾、委譲型) ----
+ * 実測値のみ。測れない項目は「不明」と明記する。
+ * 機器の状態一覧はデバイスマネージャー、こちらは
+ * 詳細スペックのテキストが役割。 */
+#define SYSINFO_MAX 80
+static char sysinfo_lines[SYSINFO_MAX][160];
+static int sysinfo_count;
+static void sysinfo_add(const char *s) {
+    if (sysinfo_count >= SYSINFO_MAX) return;
+    inst_copy(sysinfo_lines[sysinfo_count++], 160, s);
+}
+static void sysinfo_build(void) {
+    sysinfo_count = 0;
+    char buf[160]; char num[64];
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf), L("OS: PrismOS ", "OS: PrismOS "));
+    inst_append(buf, sizeof(buf), PRISM_VERSION);
+    sysinfo_add(buf);
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf), L("Uptime: ", "稼働時間: "));
+    uint64_t up = desk_ticks_per_sec > 0
+        ? (uint64_t)(tick_counter / (unsigned long)desk_ticks_per_sec) : 0;
+    sys_fmt_uptime(num, sizeof(num), up);
+    inst_append(buf, sizeof(buf), num);
+    if (desk_ticks_per_sec <= 0)
+        inst_append(buf, sizeof(buf),
+                    L(" (tick rate not calibrated yet)",
+                      " (ティック較正前)"));
+    sysinfo_add(buf);
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf), L("Built-in apps: ", "組み込みアプリ: "));
+    devmgr_append_num(buf, sizeof(buf), DESK_APP_COUNT);
+    inst_append(buf, sizeof(buf), L(", files: ", "、ファイル: "));
+    devmgr_append_num(buf, sizeof(buf), (uint64_t)vfs_file_count());
+    sysinfo_add(buf);
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf),
+                L("Physical memory total: ", "物理メモリ合計: "));
+    sys_fmt_bytes(num, sizeof(num), pmm_total_pages() * 4096u);
+    inst_append(buf, sizeof(buf), num);
+    inst_append(buf, sizeof(buf), L(", free: ", "、空き: "));
+    sys_fmt_bytes(num, sizeof(num), pmm_free_pages_count() * 4096u);
+    inst_append(buf, sizeof(buf), num);
+    sysinfo_add(buf);
+    sysinfo_add(L("CPU model name: unknown (not read)",
+                  "CPU型番: 不明 (読み取っていません)"));
+    sysinfo_add(L("GPU model name: unknown (not read)",
+                  "GPU型番: 不明 (読み取っていません)"));
+    sysinfo_add(L("--- Devices (measured) ---",
+                  "--- 機器 (実測) ---"));
+    devmgr_build();
+    for (int i = 0; i < devmgr_count; i++) {
+        buf[0] = '\0';
+        inst_append(buf, sizeof(buf), devmgr_entries[i].category);
+        inst_append(buf, sizeof(buf), ": ");
+        inst_append(buf, sizeof(buf), devmgr_entries[i].name);
+        inst_append(buf, sizeof(buf), " - ");
+        inst_append(buf, sizeof(buf), devmgr_entries[i].detail);
+        sysinfo_add(buf);
+    }
+}
+static void sysinfo_enter(void) {
+    serial_write_line("sysinfo: opened");
+}
+static void draw_sysinfo_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("System Information could not start.",
+                      "システム情報を起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_sysinfo_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SYSINFO)) {
+        serial_write_line("appisol: no sysinfo session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SYSINFO, &ev);
+}
+static int sess_sysinfo_io(compat_gui_sysinfo *a) {
+    if (!sess_caller_is(DESK_SYSINFO,
+                        "sysinfo delegation from another app")) {
+        return -1;
+    }
+    sysinfo_build();
+    a->rows = (uint32_t)sysinfo_count;
+    a->result = 0;
+    if (a->op == COMPAT_GUI_SYSINFO_GET) {
+        if ((int)a->index >= sysinfo_count) { a->result = 1; return 0; }
+        inst_copy(a->line, sizeof(a->line), sysinfo_lines[a->index]);
+    }
+    return 0;
+}
+
+/* ---- フォント管理 (第37弾、委譲型) ----
+ * 一覧とカバレッジは実テーブルから。追加フォントの
+ * 導入機構は無い (画面にも明記)。 */
+#define FONTMGR_MAX 8
+static char fontmgr_lines[FONTMGR_MAX][160];
+static int fontmgr_count;
+static void fontmgr_build(void) {
+    fontmgr_count = 0;
+    char buf[160];
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf),
+                L("Noto Sans CJK (AA, regular/bold): ",
+                  "Noto Sans CJK (AA・通常/太字): "));
+    devmgr_append_num(buf, sizeof(buf), PRISM_AA_COUNT);
+    inst_append(buf, sizeof(buf),
+                L(" wide glyphs + 95 ASCII, masters ",
+                  " 全角グリフ + ASCII 95、マスター "));
+    for (int i = 0; i < prism_aa_sizes_count; i++) {
+        if (i) inst_append(buf, sizeof(buf), "/");
+        devmgr_append_num(buf, sizeof(buf), prism_aa_sizes[i].px);
+        inst_append(buf, sizeof(buf),
+                    prism_aa_sizes[i].weight ? "B" : "");
+    }
+    inst_append(buf, sizeof(buf), "px");
+    inst_copy(fontmgr_lines[fontmgr_count++], 160, buf);
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf),
+                L("Japanese bitmap 16x16: ",
+                  "日本語ビットマップ 16x16: "));
+    devmgr_append_num(buf, sizeof(buf), PRISM_AA_COUNT);
+    inst_append(buf, sizeof(buf),
+                L(" glyphs (JIS X 0208 repertoire)",
+                  " グリフ (JIS X 0208 範囲)"));
+    inst_copy(fontmgr_lines[fontmgr_count++], 160, buf);
+    inst_copy(fontmgr_lines[fontmgr_count++], 160,
+              L("Bitmap 5x7 (hand-drawn): 95 ASCII glyphs",
+                "ビットマップ 5x7 (手描き): ASCII 95 グリフ"));
+    buf[0] = '\0';
+    inst_append(buf, sizeof(buf),
+                L("Coverage of the AA set vs bitmap set: ",
+                  "AA集合のビットマップ集合に対するカバー率: "));
+    devmgr_append_num(buf, sizeof(buf),
+        font_coverage_permille(PRISM_AA_COUNT, PRISM_AA_COUNT) / 10);
+    inst_append(buf, sizeof(buf), "%");
+    inst_copy(fontmgr_lines[fontmgr_count++], 160, buf);
+    inst_copy(fontmgr_lines[fontmgr_count++], 160,
+              L("Extra font installation: not supported yet",
+                "追加フォントの導入: 未対応"));
+}
+static void fontmgr_enter(void) {
+    serial_write_line("fontmgr: opened");
+}
+static void draw_fontmgr_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Font Manager could not start.",
+                      "フォント管理を起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_fontmgr_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FONTMGR)) {
+        serial_write_line("appisol: no fontmgr session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FONTMGR, &ev);
+}
+static int sess_fontmgr_io(compat_gui_fontmgr *a) {
+    if (!sess_caller_is(DESK_FONTMGR,
+                        "fontmgr delegation from another app")) {
+        return -1;
+    }
+    fontmgr_build();
+    a->rows = (uint32_t)fontmgr_count;
+    a->result = 0;
+    if (a->op == COMPAT_GUI_FONTMGR_GET) {
+        if ((int)a->index >= fontmgr_count) { a->result = 1; return 0; }
+        inst_copy(a->line, sizeof(a->line), fontmgr_lines[a->index]);
+    }
+    return 0;
+}
+
+/* ---- タスクスケジューラ (第37弾、委譲型) ----
+ * schedule.txt (保護ファイル) に保存し、clock_poll から
+ * 実行する。動作は通知とアプリ起動のみ。ロック中は
+ * アプリ起動をせず、履歴にその旨を残す。 */
+#define SCHED_MAX 16
+#define SCHED_HIST_MAX 16
+typedef struct {
+    int used;
+    int enabled;
+    uint32_t kind, hour, minute, interval, action, app;
+    uint32_t last_epoch;
+    char name[32];
+} sched_task;
+static sched_task sched_tasks[SCHED_MAX];
+static char sched_hist[SCHED_HIST_MAX][96];
+static int sched_hist_count;
+static int sched_loaded;
+static uint32_t sched_parse_u32(const char **pp) {
+    uint32_t v = 0;
+    while (**pp >= '0' && **pp <= '9') {
+        v = v * 10u + (uint32_t)(**pp - '0');
+        (*pp)++;
+    }
+    if (**pp == ' ' || **pp == '\t') (*pp)++;
+    return v;
+}
+static void sched_load(void) {
+    if (sched_loaded) return;
+    sched_loaded = 1;
+    size_t len = 0;
+    const char *text = vfs_read_ptr("schedule.txt", &len);
+    if (text == NULL) return;
+    size_t i = 0;
+    while (i < len) {
+        size_t start = i;
+        while (i < len && text[i] != '\n') i++;
+        size_t linelen = i - start;
+        if (i < len) i++;
+        if (linelen == 0 || linelen > 200) continue;
+        char line[208];
+        for (size_t k = 0; k < linelen; k++) line[k] = text[start + k];
+        line[linelen] = '\0';
+        if (line[0] == 'H' && line[1] == ' ') {
+            if (sched_hist_count < SCHED_HIST_MAX)
+                inst_copy(sched_hist[sched_hist_count++], 96, line + 2);
+            continue;
+        }
+        if (line[0] != 'T' || line[1] != ' ') continue;
+        const char *p = line + 2;
+        sched_task t;
+        memset(&t, 0, sizeof(t));
+        t.used = 1;
+        t.enabled = (int)sched_parse_u32(&p);
+        t.kind = sched_parse_u32(&p);
+        t.hour = sched_parse_u32(&p);
+        t.minute = sched_parse_u32(&p);
+        t.interval = sched_parse_u32(&p);
+        t.action = sched_parse_u32(&p);
+        t.app = sched_parse_u32(&p);
+        t.last_epoch = sched_parse_u32(&p);
+        inst_copy(t.name, sizeof(t.name), p);
+        if (t.name[0] == '\0') continue;
+        for (int k = 0; k < SCHED_MAX; k++) {
+            if (!sched_tasks[k].used) { sched_tasks[k] = t; break; }
+        }
+    }
+}
+static void sched_save(void) {
+    static char buf[8192];
+    size_t p = 0;
+    buf[0] = '\0';
+    for (int i = 0; i < SCHED_MAX; i++) {
+        if (!sched_tasks[i].used) continue;
+        char line[256]; line[0] = '\0';
+        inst_append(line, sizeof(line), "T ");
+        uint32_t vals[8] = {(uint32_t)sched_tasks[i].enabled,
+            sched_tasks[i].kind, sched_tasks[i].hour,
+            sched_tasks[i].minute, sched_tasks[i].interval,
+            sched_tasks[i].action, sched_tasks[i].app,
+            sched_tasks[i].last_epoch};
+        for (int k = 0; k < 8; k++) {
+            devmgr_append_num(line, sizeof(line), vals[k]);
+            inst_append(line, sizeof(line), " ");
+        }
+        inst_append(line, sizeof(line), sched_tasks[i].name);
+        inst_append(line, sizeof(line), "\n");
+        size_t ll = strlen(line);
+        if (p + ll < sizeof(buf)) {
+            memcpy(buf + p, line, ll); p += ll;
+        }
+    }
+    for (int i = 0; i < sched_hist_count; i++) {
+        char line[112]; line[0] = '\0';
+        inst_append(line, sizeof(line), "H ");
+        inst_append(line, sizeof(line), sched_hist[i]);
+        inst_append(line, sizeof(line), "\n");
+        size_t ll = strlen(line);
+        if (p + ll < sizeof(buf)) {
+            memcpy(buf + p, line, ll); p += ll;
+        }
+    }
+    if (vfs_write("schedule.txt", buf, p) == 0)
+        persist_maybe_sync();
+}
+static int sched_count(void) {
+    int n = 0;
+    for (int i = 0; i < SCHED_MAX; i++)
+        if (sched_tasks[i].used) n++;
+    return n;
+}
+static sched_task *sched_at(int index) {
+    for (int i = 0; i < SCHED_MAX; i++) {
+        if (!sched_tasks[i].used) continue;
+        if (index == 0) return &sched_tasks[i];
+        index--;
+    }
+    return NULL;
+}
+static void sched_hist_add(const char *name, const char *what) {
+    if (sched_hist_count >= SCHED_HIST_MAX) {
+        for (int i = 1; i < SCHED_HIST_MAX; i++)
+            inst_copy(sched_hist[i - 1], 96, sched_hist[i]);
+        sched_hist_count = SCHED_HIST_MAX - 1;
+    }
+    char buf[96]; buf[0] = '\0';
+    prism_rtc_time t;
+    if (rtc_read(&t) == 0) {
+        if (t.hour < 10) inst_append(buf, sizeof(buf), "0");
+        devmgr_append_num(buf, sizeof(buf), (uint32_t)t.hour);
+        inst_append(buf, sizeof(buf), ":");
+        if (t.minute < 10) inst_append(buf, sizeof(buf), "0");
+        devmgr_append_num(buf, sizeof(buf), (uint32_t)t.minute);
+        inst_append(buf, sizeof(buf), " ");
+    }
+    inst_append(buf, sizeof(buf), name);
+    inst_append(buf, sizeof(buf), " - ");
+    inst_append(buf, sizeof(buf), what);
+    inst_copy(sched_hist[sched_hist_count++], 96, buf);
+}
+static void sched_run_task(sched_task *t, const char *how) {
+    uint32_t now = lock_now_epoch();
+    t->last_epoch = now;
+    if (t->action == 1) {
+        if (desk_locked) {
+            sched_hist_add(t->name,
+                L("launch skipped (locked)",
+                  "起動見送り (ロック中)"));
+            serial_write_line("scheduler: launch skipped (locked)");
+        } else if (t->app < (uint32_t)DESK_APP_COUNT &&
+                   desk_mode_visible((desktop_mode)t->app)) {
+            sched_hist_add(t->name, how);
+            audit_log_event("scheduler-run", t->name);
+            serial_write_line("scheduler: launched app");
+            switch_mode((desktop_mode)t->app);
+        } else {
+            sched_hist_add(t->name,
+                L("launch refused (app unavailable)",
+                  "起動拒否 (アプリ利用不可)"));
+            audit_log_event("scheduler-deny", t->name);
+        }
+    } else {
+        char msg[64]; msg[0] = '\0';
+        inst_append(msg, sizeof(msg),
+                    L("Scheduled: ", "スケジュール: "));
+        inst_append(msg, sizeof(msg), t->name);
+        desktop_notify(msg);
+        sched_hist_add(t->name, how);
+        audit_log_event("scheduler-run", t->name);
+        serial_write_line("scheduler: notified");
+    }
+    sched_save();
+}
+static void sched_poll(void) {
+    sched_load();
+    uint32_t now = lock_now_epoch();
+    if (now == 0) return;
+    for (int i = 0; i < SCHED_MAX; i++) {
+        sched_task *t = &sched_tasks[i];
+        if (!t->used || !t->enabled) continue;
+        uint32_t next = sched_next_run(t->kind, t->hour, t->minute,
+                                       t->interval, now,
+                                       t->last_epoch);
+        /* 次回が未来なら未到達。last が今分なら実行済み。 */
+        if (t->last_epoch != 0 && now - t->last_epoch < 60u)
+            continue;
+        if (t->kind == SCHED_KIND_INTERVAL) {
+            if (t->last_epoch != 0 &&
+                sched_due(t->last_epoch + t->interval * 60u, now))
+                sched_run_task(t, L("interval run", "間隔実行"));
+        } else {
+            uint32_t day = now - (now % 86400u);
+            uint32_t target = day + t->hour * 3600u +
+                              t->minute * 60u;
+            if (now >= target && t->last_epoch < target)
+                sched_run_task(t, L("daily run", "毎日実行"));
+        }
+        (void)next;
+    }
+}
+static void scheduler_enter(void) {
+    sched_load();
+    serial_write_line("scheduler: opened");
+}
+static void draw_scheduler_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Task Scheduler could not start.",
+                      "タスクスケジューラを起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_scheduler_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SCHEDULER)) {
+        serial_write_line("appisol: no scheduler session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SCHEDULER, &ev);
+}
+static int sess_scheduler_io(compat_gui_scheduler *a) {
+    if (!sess_caller_is(DESK_SCHEDULER,
+                        "scheduler delegation from another app")) {
+        return -1;
+    }
+    sched_load();
+    a->rows = (uint32_t)sched_count();
+    a->hist_rows = (uint32_t)sched_hist_count;
+    a->result = 0;
+    uint32_t now = lock_now_epoch();
+    switch (a->op) {
+    case COMPAT_GUI_SCHEDULER_LIST:
+        break;
+    case COMPAT_GUI_SCHEDULER_GET: {
+        sched_task *t = sched_at((int)a->index);
+        if (t == NULL) { a->result = 1; break; }
+        a->enabled = (uint32_t)t->enabled;
+        a->kind = t->kind; a->hour = t->hour;
+        a->minute = t->minute; a->interval = t->interval;
+        a->action = t->action; a->app = t->app;
+        a->last_epoch = t->last_epoch;
+        a->next_epoch = t->enabled
+            ? sched_next_run(t->kind, t->hour, t->minute,
+                             t->interval, now, t->last_epoch)
+            : 0;
+        inst_copy(a->name, sizeof(a->name), t->name);
+        break;
+    }
+    case COMPAT_GUI_SCHEDULER_ADD: {
+        int slot = -1;
+        for (int i = 0; i < SCHED_MAX; i++)
+            if (!sched_tasks[i].used) { slot = i; break; }
+        if (slot < 0) { a->result = 1; break; }
+        sched_task *t = &sched_tasks[slot];
+        memset(t, 0, sizeof(*t));
+        t->used = 1; t->enabled = 1;
+        t->kind = SCHED_KIND_INTERVAL; t->interval = 60;
+        t->action = 0;
+        t->last_epoch = now;
+        char name[32]; name[0] = '\0';
+        inst_append(name, sizeof(name), "Task ");
+        devmgr_append_num(name, sizeof(name),
+                          (uint32_t)sched_count());
+        inst_copy(t->name, sizeof(t->name), name);
+        sched_save();
+        audit_log_event("scheduler-add", t->name);
+        serial_write_line("scheduler: task added");
+        a->rows = (uint32_t)sched_count();
+        break;
+    }
+    case COMPAT_GUI_SCHEDULER_TOGGLE: {
+        sched_task *t = sched_at((int)a->index);
+        if (t == NULL) { a->result = 1; break; }
+        t->enabled = !t->enabled;
+        if (t->enabled) t->last_epoch = now;
+        sched_save();
+        break;
+    }
+    case COMPAT_GUI_SCHEDULER_DELETE: {
+        sched_task *t = sched_at((int)a->index);
+        if (t == NULL) { a->result = 1; break; }
+        audit_log_event("scheduler-delete", t->name);
+        memset(t, 0, sizeof(*t));
+        sched_save();
+        a->rows = (uint32_t)sched_count();
+        break;
+    }
+    case COMPAT_GUI_SCHEDULER_RUN: {
+        sched_task *t = sched_at((int)a->index);
+        if (t == NULL) { a->result = 1; break; }
+        sched_run_task(t, L("manual run", "手動実行"));
+        a->hist_rows = (uint32_t)sched_hist_count;
+        break;
+    }
+    case COMPAT_GUI_SCHEDULER_HIST: {
+        int idx = sched_hist_count - 1 - (int)a->index;
+        if (idx < 0) { a->result = 1; break; }
+        inst_copy(a->hist, sizeof(a->hist), sched_hist[idx]);
+        break;
+    }
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- クリップボード履歴 (第37弾、委譲型) ----
+ * RAM のみに保持しディスクへ書かないため暗号化は不要
+ * (再起動で消える)。コピー経路は desktop_clipboard_set
+ * のみで、パスワード等の保護入力欄にはコピー操作自体が
+ * 無い。ロック中のコピーは記録しない。 */
+#define CLIPHIST_MAX 32
+typedef struct {
+    char text[CLIP_MAX];
+    size_t len;
+    int pinned;
+    uint32_t epoch;
+} cliphist_entry;
+static cliphist_entry cliphist[CLIPHIST_MAX];
+static int cliphist_count;
+static int cliphist_enabled = 1;
+static uint32_t cliphist_max = 20;
+static uint32_t cliphist_expire = 60;
+static void cliphist_prune(void) {
+    uint32_t now = lock_now_epoch();
+    int w = 0;
+    for (int i = 0; i < cliphist_count; i++) {
+        if (clip_expired(cliphist[i].epoch, now,
+                         cliphist_expire, cliphist[i].pinned))
+            continue;
+        if (w != i) cliphist[w] = cliphist[i];
+        w++;
+    }
+    cliphist_count = w;
+    /* 上限超過は古い未固定から捨てる */
+    while ((uint32_t)cliphist_count > cliphist_max) {
+        int victim = -1;
+        for (int i = cliphist_count - 1; i >= 0; i--) {
+            if (!cliphist[i].pinned) { victim = i; break; }
+        }
+        if (victim < 0) break;
+        for (int i = victim + 1; i < cliphist_count; i++)
+            cliphist[i - 1] = cliphist[i];
+        cliphist_count--;
+    }
+}
+static void cliphist_record(const char *s, size_t n) {
+    if (!cliphist_enabled || desk_locked || n == 0) return;
+    if (n > CLIP_MAX - 1) n = CLIP_MAX - 1;
+    /* 同じ内容は先頭へ移動 (固定は保持) */
+    int pinned = 0;
+    for (int i = 0; i < cliphist_count; i++) {
+        if (cliphist[i].len == n &&
+            memcmp(cliphist[i].text, s, n) == 0) {
+            pinned = cliphist[i].pinned;
+            for (int k = i + 1; k < cliphist_count; k++)
+                cliphist[k - 1] = cliphist[k];
+            cliphist_count--;
+            break;
+        }
+    }
+    if (cliphist_count >= CLIPHIST_MAX) cliphist_count--;
+    for (int i = cliphist_count; i > 0; i--)
+        cliphist[i] = cliphist[i - 1];
+    memcpy(cliphist[0].text, s, n);
+    cliphist[0].text[n] = '\0';
+    cliphist[0].len = n;
+    cliphist[0].pinned = pinned;
+    cliphist[0].epoch = lock_now_epoch();
+    cliphist_count++;
+    cliphist_prune();
+}
+static void cliphist_enter(void) {
+    serial_write_line("cliphist: opened");
+}
+static void draw_cliphist_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Clipboard History could not start.",
+                      "クリップボード履歴を起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_cliphist_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CLIPHIST)) {
+        serial_write_line("appisol: no cliphist session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CLIPHIST, &ev);
+}
+static int sess_cliphist_io(compat_gui_cliphist *a) {
+    if (!sess_caller_is(DESK_CLIPHIST,
+                        "cliphist delegation from another app")) {
+        return -1;
+    }
+    cliphist_prune();
+    a->rows = (uint32_t)cliphist_count;
+    a->enabled = (uint32_t)cliphist_enabled;
+    a->max = cliphist_max;
+    a->expire = cliphist_expire;
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_CLIPHIST_LIST:
+        break;
+    case COMPAT_GUI_CLIPHIST_GET: {
+        if ((int)a->index >= cliphist_count) { a->result = 1; break; }
+        cliphist_entry *e = &cliphist[a->index];
+        a->pinned = (uint32_t)e->pinned;
+        a->len = (uint32_t)e->len;
+        inst_copy(a->text, sizeof(a->text), e->text);
+        break;
+    }
+    case COMPAT_GUI_CLIPHIST_RECOPY: {
+        if ((int)a->index >= cliphist_count) { a->result = 1; break; }
+        char tmp[CLIP_MAX];
+        size_t n = cliphist[a->index].len;
+        memcpy(tmp, cliphist[a->index].text, n + 1);
+        desktop_clipboard_set(tmp, n);
+        memset(tmp, 0, sizeof(tmp));
+        serial_write_line("cliphist: recopied to clipboard");
+        a->rows = (uint32_t)cliphist_count;
+        break;
+    }
+    case COMPAT_GUI_CLIPHIST_PIN:
+        if ((int)a->index >= cliphist_count) { a->result = 1; break; }
+        cliphist[a->index].pinned = !cliphist[a->index].pinned;
+        break;
+    case COMPAT_GUI_CLIPHIST_DELETE: {
+        if ((int)a->index >= cliphist_count) { a->result = 1; break; }
+        memset(&cliphist[a->index], 0, sizeof(cliphist_entry));
+        for (int i = (int)a->index + 1; i < cliphist_count; i++)
+            cliphist[i - 1] = cliphist[i];
+        cliphist_count--;
+        a->rows = (uint32_t)cliphist_count;
+        break;
+    }
+    case COMPAT_GUI_CLIPHIST_CLEAR:
+        memset(cliphist, 0, sizeof(cliphist));
+        cliphist_count = 0;
+        a->rows = 0;
+        serial_write_line("cliphist: cleared");
+        break;
+    case COMPAT_GUI_CLIPHIST_TOGGLE:
+        cliphist_enabled = !cliphist_enabled;
+        a->enabled = (uint32_t)cliphist_enabled;
+        break;
+    case COMPAT_GUI_CLIPHIST_MAX:
+        cliphist_max = clip_next_max(cliphist_max);
+        cliphist_prune();
+        a->max = cliphist_max;
+        a->rows = (uint32_t)cliphist_count;
+        break;
+    case COMPAT_GUI_CLIPHIST_EXPIRE:
+        cliphist_expire = clip_next_expire(cliphist_expire);
+        cliphist_prune();
+        a->expire = cliphist_expire;
+        a->rows = (uint32_t)cliphist_count;
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- パスワードマネージャー (第38弾、委譲型) ----
+ * 秘密情報はすべてシェル側でのみ扱う。マスターパス
+ * ワードと項目パスワードの入力は vault_secret_key が
+ * ゲストへ届く前に横取りし、ゲストはマスク済みの
+ * 長さと非秘密フィールド (サービス名・ID・メモ) だけを
+ * 受け取って描画する。パスワード表示もシェルが
+ * サーフェスの上に重ね描きし、ゲストへは渡さない。
+ * コピーは履歴に残らない経路を使う。
+ *
+ * 保管庫ファイル vault.dat は保護ファイル扱い
+ * (compat_path_protected と整合性ベースライン対象)。
+ * 中身は seccore の認証付き暗号化コンテナ
+ * (AES-256-CTR + HMAC-SHA-256、KDF 反復 30000 回)
+ * で、平文では書かない。解錠中だけ項目とマスター
+ * パスワードを RAM に置き、自動ロック (5 分)・画面
+ * ロック・明示ロックでゼロ化する。 */
+#define VAULT_FILE "vault.dat"
+#define VAULT_AUTOLOCK_SEC 300
+#define VAULT_REVEAL_SEC 10
+enum {
+    VAULT_ST_CREATE = 0,  /* 新規: マスター入力 */
+    VAULT_ST_CONFIRM = 1, /* 新規: 確認入力 */
+    VAULT_ST_LOCKED = 2,
+    VAULT_ST_OPEN = 3,
+    VAULT_ST_EDIT = 4,
+    VAULT_ST_SEARCH = 5,
+    VAULT_ST_DELETE = 6
+};
+static int vault_state = VAULT_ST_LOCKED;
+static sec_vault_entry vault_entries[SEC_VAULT_MAX_ENTRIES];
+static int vault_count;
+static char vault_master[128];
+static char vault_input[128]; /* マスター入力 (シェルのみ) */
+static char vault_status[160];
+static char vault_query[64];
+static int vault_filter[SEC_VAULT_MAX_ENTRIES];
+static int vault_filter_count;
+static int vault_edit_index; /* -1 = 新規 */
+static int vault_edit_field;
+static sec_vault_entry vault_edit;
+static int vault_delete_index;
+static int vault_reveal_index = -1;
+static uint32_t vault_reveal_until;
+static uint32_t vault_last_use;
+
+static void vault_set_status(const char *en, const char *ja) {
+    inst_copy(vault_status, sizeof(vault_status), L(en, ja));
+}
+static void vault_refilter(void) {
+    vault_filter_count = 0;
+    for (int i = 0; i < vault_count; i++) {
+        if (vault_query[0] == '\0' ||
+            strstr(vault_entries[i].service, vault_query) != NULL ||
+            strstr(vault_entries[i].id, vault_query) != NULL) {
+            vault_filter[vault_filter_count++] = i;
+        }
+    }
+}
+static void vault_lock_now(const char *why) {
+    totpapp_lock_now();
+    secnotes_lock_now();
+    memset(vault_entries, 0, sizeof(vault_entries));
+    memset(vault_master, 0, sizeof(vault_master));
+    memset(vault_input, 0, sizeof(vault_input));
+    memset(&vault_edit, 0, sizeof(vault_edit));
+    vault_count = 0;
+    vault_filter_count = 0;
+    vault_query[0] = '\0';
+    vault_reveal_index = -1;
+    vault_state = vfs_exists(VAULT_FILE) ? VAULT_ST_LOCKED
+                                         : VAULT_ST_CREATE;
+    vault_set_status("Locked. Enter the master password.",
+                     "ロック中です。マスターパスワードを入力してください");
+    serial_write("vault: locked (");
+    serial_write(why);
+    serial_write_line(")");
+}
+static int vault_save(void) {
+    static char plain[32768];
+    static uint8_t sealed[32768 + SEC_OVERHEAD];
+    size_t plen = sec_vault_serialize(vault_entries, vault_count,
+                                      plain, sizeof(plain));
+    if (plen == 0 && vault_count > 0) return -1;
+    uint8_t salt[SEC_SALT_LEN], iv[SEC_IV_LEN];
+    entropy_reseed();
+    entropy_bytes(salt, sizeof(salt));
+    entropy_bytes(iv, sizeof(iv));
+    size_t slen = sec_seal(SEC_MAGIC_VAULT, vault_master, salt, iv,
+                           SEC_DEFAULT_ITERATIONS,
+                           (const uint8_t *)plain, plen, sealed,
+                           sizeof(sealed));
+    memset(plain, 0, sizeof(plain));
+    if (slen == 0) return -1;
+    int rc = vfs_write(VAULT_FILE, (const char *)sealed, slen);
+    memset(sealed, 0, sizeof(sealed));
+    if (rc != 0) return -1;
+    (void)persist_force_sync();
+    return 0;
+}
+static int vault_try_unlock(void) {
+    size_t len = 0;
+    const char *data = vfs_read_ptr(VAULT_FILE, &len);
+    if (data == NULL) return -1;
+    static char plain[32768];
+    long n = sec_open(SEC_MAGIC_VAULT, vault_input,
+                      (const uint8_t *)data, len,
+                      (uint8_t *)plain, sizeof(plain) - 1);
+    if (n < 0) {
+        memset(plain, 0, sizeof(plain));
+        return -1;
+    }
+    plain[n] = '\0';
+    vault_count = sec_vault_parse(plain, (size_t)n, vault_entries,
+                                  SEC_VAULT_MAX_ENTRIES);
+    memset(plain, 0, sizeof(plain));
+    inst_copy(vault_master, sizeof(vault_master), vault_input);
+    vault_state = VAULT_ST_OPEN;
+    vault_last_use = lock_now_epoch();
+    vault_refilter();
+    return 0;
+}
+static void vault_enter(void) {
+    if (vault_state != VAULT_ST_OPEN &&
+        vault_state != VAULT_ST_EDIT &&
+        vault_state != VAULT_ST_SEARCH &&
+        vault_state != VAULT_ST_DELETE) {
+        vault_state = vfs_exists(VAULT_FILE) ? VAULT_ST_LOCKED
+                                             : VAULT_ST_CREATE;
+        memset(vault_input, 0, sizeof(vault_input));
+        if (vault_state == VAULT_ST_CREATE) {
+            vault_set_status(
+                "No vault yet. Choose a master password "
+                "(8+ chars), then Enter.",
+                "保管庫がありません。マスターパスワード"
+                "(8文字以上)を決めて Enter");
+        } else {
+            vault_set_status("Locked. Enter the master password.",
+                             "ロック中です。マスターパスワードを"
+                             "入力してください");
+        }
+    }
+    serial_write_line("vault: opened");
+}
+static void draw_vault_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Password Manager could not start.",
+                      "パスワードマネージャーを起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_vault_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_VAULT)) {
+        serial_write_line("appisol: no vault session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_VAULT, &ev);
+}
+/* 表示中のパスワードをシェルが重ね描きする (ゲストへは
+ * 渡さない)。10 秒で自動的に再マスクする。 */
+static void vault_draw_overlay(void) {
+    if (vault_reveal_index < 0 ||
+        vault_reveal_index >= vault_count) {
+        return;
+    }
+    if (lock_now_epoch() >= vault_reveal_until) {
+        vault_reveal_index = -1;
+        return;
+    }
+    char buf[192];
+    inst_copy(buf, sizeof(buf),
+              L("Password: ", "パスワード: "));
+    size_t p = strlen(buf);
+    const char *pw = vault_entries[vault_reveal_index].password;
+    for (size_t i = 0; pw[i] && p + 1 < sizeof(buf); i++) {
+        buf[p++] = pw[i];
+    }
+    buf[p] = '\0';
+    uint64_t y = text_y() + (uint64_t)(20 * CELL_H);
+    fb_fill_rect(text_x(), y, win_w() - 16, (uint64_t)CELL_H,
+                 col_window_bg());
+    draw_text_small(text_x(), y, buf, col_accent(),
+                    col_window_bg());
+    memset(buf, 0, sizeof(buf));
+}
+static void vault_poll(void) {
+    if (vault_state == VAULT_ST_OPEN ||
+        vault_state == VAULT_ST_EDIT ||
+        vault_state == VAULT_ST_SEARCH ||
+        vault_state == VAULT_ST_DELETE) {
+        if (desk_locked) {
+            vault_lock_now("screen lock");
+            return;
+        }
+        if (lock_now_epoch() - vault_last_use >=
+            VAULT_AUTOLOCK_SEC) {
+            vault_lock_now("auto");
+            if (desk_mode == DESK_VAULT) desktop_redraw();
+            return;
+        }
+    }
+    if (vault_reveal_index >= 0 &&
+        lock_now_epoch() >= vault_reveal_until) {
+        vault_reveal_index = -1;
+        if (desk_mode == DESK_VAULT) desktop_redraw();
+    }
+}
+static char *vault_edit_buf(int field, size_t *cap) {
+    switch (field) {
+    case 0: *cap = sizeof(vault_edit.service); return vault_edit.service;
+    case 1: *cap = sizeof(vault_edit.id); return vault_edit.id;
+    case 2: *cap = sizeof(vault_edit.password); return vault_edit.password;
+    default: *cap = sizeof(vault_edit.memo); return vault_edit.memo;
+    }
+}
+static void vault_edit_save(void) {
+    if (vault_edit.service[0] == '\0') {
+        vault_set_status("Service name is required.",
+                         "サービス名が必要です");
+        return;
+    }
+    if (vault_edit.password[0] == '\0') {
+        vault_set_status("Password is required.",
+                         "パスワードが必要です");
+        return;
+    }
+    if (!sec_field_ok(vault_edit.service) ||
+        !sec_field_ok(vault_edit.id) ||
+        !sec_field_ok(vault_edit.password) ||
+        !sec_field_ok(vault_edit.memo)) {
+        vault_set_status("Tab/newline cannot be used in fields.",
+                         "項目にタブや改行は使えません");
+        return;
+    }
+    if (vault_edit_index < 0) {
+        if (vault_count >= SEC_VAULT_MAX_ENTRIES) {
+            vault_set_status("Vault is full (64 entries).",
+                             "保管庫が上限です (64件)");
+            return;
+        }
+        vault_entries[vault_count++] = vault_edit;
+    } else {
+        vault_entries[vault_edit_index] = vault_edit;
+    }
+    memset(&vault_edit, 0, sizeof(vault_edit));
+    vault_state = VAULT_ST_OPEN;
+    vault_refilter();
+    if (vault_save() == 0) {
+        vault_set_status("Saved (encrypted).",
+                         "保存しました (暗号化済み)");
+        serial_write_line("vault: entry saved");
+        audit_log_event("vault-save", "entry saved");
+    } else {
+        vault_set_status("Could not save the vault file.",
+                         "保管庫ファイルを保存できませんでした");
+    }
+}
+/* 秘密入力の横取り。1 = 消費した (ゲストへ渡さない)。
+ * 解錠・作成・編集・検索・削除確認の間は全キーを
+ * シェルで処理し、ゲストには再描画だけを届ける。 */
+static int vault_secret_key(int c) {
+    if (vault_state == VAULT_ST_OPEN) return 0;
+    vault_last_use = lock_now_epoch();
+    if (vault_state == VAULT_ST_CREATE ||
+        vault_state == VAULT_ST_CONFIRM ||
+        vault_state == VAULT_ST_LOCKED) {
+        if (c == '\n' || c == '\r') {
+            if (vault_state == VAULT_ST_CREATE) {
+                if (strlen(vault_input) < 8) {
+                    vault_set_status(
+                        "Master password needs 8+ chars.",
+                        "マスターパスワードは8文字以上です");
+                } else {
+                    inst_copy(vault_master, sizeof(vault_master),
+                              vault_input);
+                    memset(vault_input, 0, sizeof(vault_input));
+                    vault_state = VAULT_ST_CONFIRM;
+                    vault_set_status(
+                        "Enter the same password again.",
+                        "同じパスワードをもう一度入力してください");
+                }
+            } else if (vault_state == VAULT_ST_CONFIRM) {
+                if (strcmp(vault_input, vault_master) != 0) {
+                    memset(vault_master, 0, sizeof(vault_master));
+                    memset(vault_input, 0, sizeof(vault_input));
+                    vault_state = VAULT_ST_CREATE;
+                    vault_set_status(
+                        "Did not match. Start over.",
+                        "一致しませんでした。最初からどうぞ");
+                    serial_write_line("vault: create mismatch");
+                } else {
+                    vault_count = 0;
+                    memset(vault_input, 0, sizeof(vault_input));
+                    if (vault_save() == 0) {
+                        vault_state = VAULT_ST_OPEN;
+                        vault_refilter();
+                        vault_set_status(
+                            "Vault created. N = add entry.",
+                            "保管庫を作成しました。N = 項目追加");
+                        serial_write_line("vault: created");
+                        audit_log_event("vault-create",
+                                        "vault created");
+                    } else {
+                        vault_set_status(
+                            "Could not create the vault file.",
+                            "保管庫ファイルを作成できませんでした");
+                        vault_state = VAULT_ST_CREATE;
+                    }
+                }
+            } else {
+                if (vault_try_unlock() == 0) {
+                    memset(vault_input, 0, sizeof(vault_input));
+                    vault_set_status("Unlocked.",
+                                     "解錠しました");
+                    serial_write_line("vault: unlocked");
+                    audit_log_event("vault-unlock", "unlocked");
+                } else {
+                    memset(vault_input, 0, sizeof(vault_input));
+                    vault_set_status(
+                        "Wrong master password (or damaged vault).",
+                        "マスターパスワードが違います"
+                        "(または保管庫が壊れています)");
+                    serial_write_line("vault: unlock refused");
+                    audit_log_event("vault-unlock-fail",
+                                    "wrong master password");
+                }
+            }
+        } else if (c == 0x7F || c == 0x08) {
+            size_t n = strlen(vault_input);
+            if (n > 0) vault_input[n - 1] = '\0';
+        } else if (c >= 32 && c < 127) {
+            size_t n = strlen(vault_input);
+            if (n + 1 < sizeof(vault_input)) {
+                vault_input[n] = (char)c;
+                vault_input[n + 1] = '\0';
+            }
+        } else if (c == 0x1B) {
+            memset(vault_input, 0, sizeof(vault_input));
+            switch_mode(DESK_TERMINAL);
+            return 1;
+        }
+        (void)sess_redraw_event(DESK_VAULT);
+        desktop_redraw();
+        return 1;
+    }
+    if (vault_state == VAULT_ST_EDIT) {
+        size_t cap = 0;
+        char *buf = vault_edit_buf(vault_edit_field, &cap);
+        if (c == '\t') {
+            vault_edit_field = (vault_edit_field + 1) % 4;
+        } else if (c == '\n' || c == '\r') {
+            if (vault_edit_field < 3) {
+                vault_edit_field++;
+            } else {
+                vault_edit_save();
+            }
+        } else if (c == 0x1B) {
+            memset(&vault_edit, 0, sizeof(vault_edit));
+            vault_state = VAULT_ST_OPEN;
+            vault_set_status("Edit cancelled.",
+                             "編集を取り消しました");
+        } else if (c == 0x7F || c == 0x08) {
+            size_t n = strlen(buf);
+            if (n > 0) buf[n - 1] = '\0';
+        } else if (c >= 32 && c < 127) {
+            size_t n = strlen(buf);
+            if (n + 1 < cap) {
+                buf[n] = (char)c;
+                buf[n + 1] = '\0';
+            }
+        }
+        (void)sess_redraw_event(DESK_VAULT);
+        desktop_redraw();
+        return 1;
+    }
+    if (vault_state == VAULT_ST_SEARCH) {
+        if (c == '\n' || c == '\r' || c == 0x1B) {
+            vault_state = VAULT_ST_OPEN;
+        } else if (c == 0x7F || c == 0x08) {
+            size_t n = strlen(vault_query);
+            if (n > 0) vault_query[n - 1] = '\0';
+            vault_refilter();
+        } else if (c >= 32 && c < 127) {
+            size_t n = strlen(vault_query);
+            if (n + 1 < sizeof(vault_query)) {
+                vault_query[n] = (char)c;
+                vault_query[n + 1] = '\0';
+            }
+            vault_refilter();
+        }
+        (void)sess_redraw_event(DESK_VAULT);
+        desktop_redraw();
+        return 1;
+    }
+    if (vault_state == VAULT_ST_DELETE) {
+        if (c == 'y' || c == 'Y') {
+            int idx = vault_delete_index;
+            if (idx >= 0 && idx < vault_count) {
+                memset(&vault_entries[idx], 0,
+                       sizeof(sec_vault_entry));
+                for (int i = idx + 1; i < vault_count; i++) {
+                    vault_entries[i - 1] = vault_entries[i];
+                }
+                vault_count--;
+                vault_refilter();
+                if (vault_save() == 0) {
+                    vault_set_status("Deleted.",
+                                     "削除しました");
+                    serial_write_line("vault: entry deleted");
+                    audit_log_event("vault-delete",
+                                    "entry deleted");
+                } else {
+                    vault_set_status(
+                        "Could not save the vault file.",
+                        "保管庫ファイルを保存できませんでした");
+                }
+            }
+            vault_state = VAULT_ST_OPEN;
+        } else {
+            vault_state = VAULT_ST_OPEN;
+            vault_set_status("Delete cancelled.",
+                             "削除を取り消しました");
+        }
+        (void)sess_redraw_event(DESK_VAULT);
+        desktop_redraw();
+        return 1;
+    }
+    return 0;
+}
+static int sess_vault_io(compat_gui_vault *a) {
+    if (!sess_caller_is(DESK_VAULT,
+                        "vault delegation from another app")) {
+        return -1;
+    }
+    vault_poll();
+    a->result = 0;
+    a->state = (uint32_t)vault_state;
+    a->rows = (uint32_t)vault_filter_count;
+    a->revealed = vault_reveal_index >= 0 ? 1u : 0u;
+    a->input_len = (uint32_t)strlen(vault_input);
+    inst_copy(a->status, sizeof(a->status), vault_status);
+    a->service[0] = '\0';
+    a->id[0] = '\0';
+    a->memo[0] = '\0';
+    if (vault_state == VAULT_ST_EDIT) {
+        a->index = (uint32_t)vault_edit_field;
+        inst_copy(a->service, sizeof(a->service),
+                  vault_edit.service);
+        inst_copy(a->id, sizeof(a->id), vault_edit.id);
+        inst_copy(a->memo, sizeof(a->memo), vault_edit.memo);
+        a->input_len = (uint32_t)strlen(vault_edit.password);
+    }
+    if (vault_state == VAULT_ST_SEARCH ||
+        (vault_state == VAULT_ST_OPEN && vault_query[0])) {
+        inst_copy(a->memo, sizeof(a->memo), vault_query);
+    }
+    switch (a->op) {
+    case COMPAT_GUI_VAULT_LIST:
+        break;
+    case COMPAT_GUI_VAULT_GET: {
+        if (vault_state != VAULT_ST_OPEN &&
+            vault_state != VAULT_ST_SEARCH &&
+            vault_state != VAULT_ST_DELETE) {
+            a->result = 1;
+            break;
+        }
+        if ((int)a->index >= vault_filter_count) {
+            a->result = 1;
+            break;
+        }
+        sec_vault_entry *e =
+            &vault_entries[vault_filter[a->index]];
+        inst_copy(a->service, sizeof(a->service), e->service);
+        inst_copy(a->id, sizeof(a->id), e->id);
+        inst_copy(a->memo, sizeof(a->memo), e->memo);
+        a->input_len = (uint32_t)strlen(e->password);
+        break;
+    }
+    case COMPAT_GUI_VAULT_BEGIN_ADD:
+        if (vault_state != VAULT_ST_OPEN) { a->result = 1; break; }
+        memset(&vault_edit, 0, sizeof(vault_edit));
+        vault_edit_index = -1;
+        vault_edit_field = 0;
+        vault_state = VAULT_ST_EDIT;
+        a->state = (uint32_t)vault_state;
+        vault_set_status(
+            "Tab = next field, Enter = next/save, Esc = cancel.",
+            "Tab = 次の項目、Enter = 次へ/保存、Esc = 取消");
+        inst_copy(a->status, sizeof(a->status), vault_status);
+        break;
+    case COMPAT_GUI_VAULT_BEGIN_EDIT: {
+        if (vault_state != VAULT_ST_OPEN ||
+            (int)a->index >= vault_filter_count) {
+            a->result = 1;
+            break;
+        }
+        vault_edit_index = vault_filter[a->index];
+        vault_edit = vault_entries[vault_edit_index];
+        vault_edit_field = 0;
+        vault_state = VAULT_ST_EDIT;
+        a->state = (uint32_t)vault_state;
+        break;
+    }
+    case COMPAT_GUI_VAULT_DELETE: {
+        if (vault_state != VAULT_ST_OPEN ||
+            (int)a->index >= vault_filter_count) {
+            a->result = 1;
+            break;
+        }
+        vault_delete_index = vault_filter[a->index];
+        vault_state = VAULT_ST_DELETE;
+        a->state = (uint32_t)vault_state;
+        vault_set_status("Delete this entry? Y = yes, other = no.",
+                         "この項目を削除しますか。Y = はい、他 = いいえ");
+        inst_copy(a->status, sizeof(a->status), vault_status);
+        break;
+    }
+    case COMPAT_GUI_VAULT_REVEAL: {
+        if (vault_state != VAULT_ST_OPEN ||
+            (int)a->index >= vault_filter_count) {
+            a->result = 1;
+            break;
+        }
+        vault_reveal_index = vault_filter[a->index];
+        vault_reveal_until =
+            lock_now_epoch() + VAULT_REVEAL_SEC;
+        a->revealed = 1;
+        serial_write_line("vault: revealed");
+        break;
+    }
+    case COMPAT_GUI_VAULT_COPY: {
+        if (vault_state != VAULT_ST_OPEN ||
+            (int)a->index >= vault_filter_count) {
+            a->result = 1;
+            break;
+        }
+        sec_vault_entry *e =
+            &vault_entries[vault_filter[a->index]];
+        desktop_clipboard_set_secret(e->password,
+                                     strlen(e->password));
+        vault_set_status(
+            "Copied (not kept in clipboard history).",
+            "コピーしました (履歴には残りません)");
+        inst_copy(a->status, sizeof(a->status), vault_status);
+        serial_write_line("vault: copied (no history)");
+        break;
+    }
+    case COMPAT_GUI_VAULT_LOCK:
+        vault_lock_now("manual");
+        a->state = (uint32_t)vault_state;
+        a->rows = 0;
+        inst_copy(a->status, sizeof(a->status), vault_status);
+        break;
+    case COMPAT_GUI_VAULT_SEARCH:
+        if (vault_state != VAULT_ST_OPEN) { a->result = 1; break; }
+        vault_state = VAULT_ST_SEARCH;
+        a->state = (uint32_t)vault_state;
+        break;
+    case COMPAT_GUI_VAULT_CLEAR_SEARCH:
+        vault_query[0] = '\0';
+        vault_refilter();
+        a->rows = (uint32_t)vault_filter_count;
+        break;
+    default:
+        return -1;
+    }
+    if (vault_state == VAULT_ST_OPEN) {
+        vault_last_use = lock_now_epoch();
+    }
+    a->rows = (uint32_t)vault_filter_count;
+    return 0;
+}
+
+/* ---- パスワード生成器 (第38弾、委譲型) ----
+ * 生成したパスワードはシェル側にだけ置き、表示は
+ * シェルの重ね描き、コピーは履歴に残らない経路、
+ * 保管庫への保存もシェル内で完結する。ゲストは
+ * 長さ・文字種・エントロピー概算だけを受け取る。
+ * 乱数はエントロピープール (RDRAND があれば混ざる)
+ * から取り、棄却サンプリングで偏りを除く。選択した
+ * 文字種が全部含まれるまで作り直す。 */
+static int pwgen_len = 16;
+static int pwgen_classes = SEC_PW_LOWER | SEC_PW_UPPER |
+                           SEC_PW_DIGIT | SEC_PW_SYMBOL;
+static char pwgen_generated[80];
+static char pwgen_status[160];
+
+static void pwgen_set_status(const char *en, const char *ja) {
+    inst_copy(pwgen_status, sizeof(pwgen_status), L(en, ja));
+}
+static void pwgen_enter(void) {
+    if (pwgen_status[0] == '\0') {
+        pwgen_set_status("G = generate.",
+                         "G = 生成");
+    }
+    serial_write_line("pwgen: opened");
+}
+static void draw_pwgen_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Password Generator could not start.",
+                      "パスワード生成器を起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_pwgen_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PWGEN)) {
+        serial_write_line("appisol: no pwgen session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PWGEN, &ev);
+}
+static void pwgen_draw_overlay(void) {
+    if (pwgen_generated[0] == '\0') return;
+    char buf[128];
+    inst_copy(buf, sizeof(buf), L("Generated: ", "生成結果: "));
+    size_t p = strlen(buf);
+    for (size_t i = 0; pwgen_generated[i] && p + 1 < sizeof(buf);
+         i++) {
+        buf[p++] = pwgen_generated[i];
+    }
+    buf[p] = '\0';
+    uint64_t y = text_y() + (uint64_t)(12 * CELL_H);
+    fb_fill_rect(text_x(), y, win_w() - 16, (uint64_t)CELL_H,
+                 col_window_bg());
+    draw_text_small(text_x(), y, buf, col_accent(),
+                    col_window_bg());
+    memset(buf, 0, sizeof(buf));
+}
+static int pwgen_generate(void) {
+    char charset[96];
+    int cs = sec_pw_charset(pwgen_classes, charset,
+                            sizeof(charset));
+    if (cs == 0) return -1;
+    for (int attempt = 0; attempt < 64; attempt++) {
+        uint8_t rnd[256];
+        entropy_reseed();
+        entropy_bytes(rnd, sizeof(rnd));
+        long used = sec_pw_generate(charset, cs, pwgen_len, rnd,
+                                    sizeof(rnd), pwgen_generated,
+                                    sizeof(pwgen_generated));
+        memset(rnd, 0, sizeof(rnd));
+        if (used < 0) continue;
+        if (sec_pw_classes_present(pwgen_generated,
+                                   pwgen_classes)) {
+            return 0;
+        }
+    }
+    memset(pwgen_generated, 0, sizeof(pwgen_generated));
+    return -1;
+}
+static int sess_pwgen_io(compat_gui_pwgen *a) {
+    if (!sess_caller_is(DESK_PWGEN,
+                        "pwgen delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_PWGEN_STATE:
+        break;
+    case COMPAT_GUI_PWGEN_GENERATE:
+        if (pwgen_generate() == 0) {
+            pwgen_set_status(
+                "Generated. C = copy, V = save to vault.",
+                "生成しました。C = コピー、V = 保管庫へ保存");
+            serial_write_line("pwgen: generated");
+        } else {
+            a->result = 1;
+            pwgen_set_status("Generation failed.",
+                             "生成に失敗しました");
+        }
+        break;
+    case COMPAT_GUI_PWGEN_COPY:
+        if (pwgen_generated[0] == '\0') {
+            a->result = 1;
+            pwgen_set_status("Generate first (G).",
+                             "先に生成してください (G)");
+            break;
+        }
+        desktop_clipboard_set_secret(pwgen_generated,
+                                     strlen(pwgen_generated));
+        pwgen_set_status(
+            "Copied (not kept in clipboard history).",
+            "コピーしました (履歴には残りません)");
+        serial_write_line("pwgen: copied (no history)");
+        break;
+    case COMPAT_GUI_PWGEN_SAVE_VAULT: {
+        /* サービス名・ID は非秘密なのでゲストから受け取る。
+         * パスワード自体はシェル内で保管庫へ移す。 */
+        if (pwgen_generated[0] == '\0') {
+            a->result = 1;
+            pwgen_set_status("Generate first (G).",
+                             "先に生成してください (G)");
+            break;
+        }
+        if (vault_state != VAULT_ST_OPEN) {
+            a->result = 1;
+            pwgen_set_status(
+                "Unlock the Password Manager first, then save.",
+                "先にパスワードマネージャーを解錠してください");
+            break;
+        }
+        a->service[sizeof(a->service) - 1] = '\0';
+        a->id[sizeof(a->id) - 1] = '\0';
+        if (a->service[0] == '\0' ||
+            !sec_field_ok(a->service) || !sec_field_ok(a->id)) {
+            a->result = 1;
+            pwgen_set_status(
+                "Type a service name first (Tab = ID).",
+                "サービス名を入力してください (Tab = ID)");
+            break;
+        }
+        if (vault_count >= SEC_VAULT_MAX_ENTRIES) {
+            a->result = 1;
+            pwgen_set_status("Vault is full (64 entries).",
+                             "保管庫が上限です (64件)");
+            break;
+        }
+        sec_vault_entry *e = &vault_entries[vault_count];
+        memset(e, 0, sizeof(*e));
+        inst_copy(e->service, sizeof(e->service), a->service);
+        inst_copy(e->id, sizeof(e->id), a->id);
+        inst_copy(e->password, sizeof(e->password),
+                  pwgen_generated);
+        inst_copy(e->memo, sizeof(e->memo),
+                  L("generated", "生成器から保存"));
+        vault_count++;
+        vault_refilter();
+        if (vault_save() == 0) {
+            memset(pwgen_generated, 0, sizeof(pwgen_generated));
+            pwgen_set_status("Saved to the vault.",
+                             "保管庫へ保存しました");
+            serial_write_line("pwgen: saved to vault");
+            audit_log_event("vault-save",
+                            "generated password saved");
+        } else {
+            vault_count--;
+            memset(e, 0, sizeof(*e));
+            a->result = 1;
+            pwgen_set_status("Could not save the vault file.",
+                             "保管庫ファイルを保存できませんでした");
+        }
+        break;
+    }
+    case COMPAT_GUI_PWGEN_SET_LEN: {
+        int delta = (int)a->index;
+        pwgen_len += delta;
+        if (pwgen_len < 8) pwgen_len = 8;
+        if (pwgen_len > 64) pwgen_len = 64;
+        break;
+    }
+    case COMPAT_GUI_PWGEN_TOGGLE: {
+        int bit = 1 << (a->index & 3);
+        int next = pwgen_classes ^ bit;
+        if (next != 0) pwgen_classes = next;
+        break;
+    }
+    default:
+        return -1;
+    }
+    char charset[96];
+    int cs = sec_pw_charset(pwgen_classes, charset,
+                            sizeof(charset));
+    a->len = (uint32_t)pwgen_len;
+    a->classes = (uint32_t)pwgen_classes;
+    a->entropy_bits =
+        (uint32_t)sec_pw_entropy_bits(cs, pwgen_len);
+    a->has_generated = pwgen_generated[0] ? 1u : 0u;
+    a->vault_state = (uint32_t)vault_state;
+    a->rows = (uint32_t)cs;
+    inst_copy(a->status, sizeof(a->status), pwgen_status);
+    return 0;
+}
+
+/* ---- ファイル暗号化ツール (第38弾、委譲型) ----
+ * パスワード入力はシェルが横取りし、ゲストへは渡さ
+ * ない。形式は seccore の認証付き暗号化コンテナ
+ * (magic PRSMENC1、AES-256-CTR + HMAC-SHA-256
+ * encrypt-then-MAC、KDF 反復 30000 回) で、平文側は
+ * 元ファイル名長(1) || 元ファイル名 || 中身。
+ * 拡張子 .penc を付けて新規作成し、元ファイルは残す。
+ * 復号は認証が通ってからだけ書き出すので、誤パス
+ * ワード・改ざんでは壊れた出力を残さない。保護
+ * ファイルと組み込みファイルは対象外 (一覧にも出さ
+ * ない)。上限 512KB。 */
+#define FILECRYPT_MAX_SIZE 524288
+#define FILECRYPT_MAX_ROWS 128
+enum {
+    FC_ST_LIST = 0,
+    FC_ST_ENC_PW = 1,
+    FC_ST_ENC_CONFIRM = 2,
+    FC_ST_DEC_PW = 3
+};
+static int fc_state = FC_ST_LIST;
+static char fc_names[FILECRYPT_MAX_ROWS][32];
+static uint32_t fc_sizes[FILECRYPT_MAX_ROWS];
+static int fc_count;
+static char fc_target[32];
+static char fc_pw[128];
+static char fc_pw_first[128];
+static char fc_status[160];
+
+static void fc_set_status(const char *en, const char *ja) {
+    inst_copy(fc_status, sizeof(fc_status), L(en, ja));
+}
+static int fc_name_protected(const char *name) {
+    static const char *const names[] = {
+        ".account", "settings.txt", "allowlist.txt", "audit.log",
+        "remote.conf", "remote.lock", "mail.conf", "bio.db",
+        "pqkem.key", "pqsign.key", "security.baseline",
+        "startup.txt", "schedule.txt", "vault.dat", "fw.txt",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcmp(name, names[i]) == 0) return 1;
+    }
+    size_t n = strlen(name);
+    if (n >= 4 && strcmp(name + n - 4, ".key") == 0) return 1;
+    return 0;
+}
+static void fc_rescan(void) {
+    fc_count = 0;
+    int total = vfs_file_count();
+    for (int i = 0; i < total && fc_count < FILECRYPT_MAX_ROWS;
+         i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL || name[0] == '\0') continue;
+        if (vfs_is_builtin(name)) continue;
+        if (fc_name_protected(name)) continue;
+        if (strchr(name, '/') != NULL) continue;
+        size_t len = 0;
+        if (vfs_read_ptr(name, &len) == NULL) continue;
+        inst_copy(fc_names[fc_count], 32, name);
+        fc_sizes[fc_count] = (uint32_t)len;
+        fc_count++;
+    }
+    /* 名前順に並べる (表示を決定的にする) */
+    for (int i = 1; i < fc_count; i++) {
+        char tmp[32];
+        uint32_t ts = fc_sizes[i];
+        inst_copy(tmp, sizeof(tmp), fc_names[i]);
+        int j = i - 1;
+        while (j >= 0 && strcmp(fc_names[j], tmp) > 0) {
+            inst_copy(fc_names[j + 1], 32, fc_names[j]);
+            fc_sizes[j + 1] = fc_sizes[j];
+            j--;
+        }
+        inst_copy(fc_names[j + 1], 32, tmp);
+        fc_sizes[j + 1] = ts;
+    }
+}
+static void filecrypt_enter(void) {
+    fc_state = FC_ST_LIST;
+    memset(fc_pw, 0, sizeof(fc_pw));
+    memset(fc_pw_first, 0, sizeof(fc_pw_first));
+    if (fc_status[0] == '\0') {
+        fc_set_status("E = encrypt, D = decrypt.",
+                      "E = 暗号化、D = 復号");
+    }
+    serial_write_line("filecrypt: opened");
+}
+static void draw_filecrypt_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("File Encryption could not start.",
+                      "ファイル暗号化を起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_filecrypt_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FILECRYPT)) {
+        serial_write_line("appisol: no filecrypt session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FILECRYPT, &ev);
+}
+static void fc_do_encrypt(void) {
+    size_t len = 0;
+    const char *data = vfs_read_ptr(fc_target, &len);
+    if (data == NULL || fc_name_protected(fc_target) ||
+        vfs_is_builtin(fc_target)) {
+        fc_set_status("That file cannot be encrypted.",
+                      "そのファイルは暗号化できません");
+        return;
+    }
+    if (len > FILECRYPT_MAX_SIZE) {
+        fc_set_status("File is over the 512KB limit.",
+                      "512KB の上限を超えています");
+        return;
+    }
+    char out_name[32];
+    size_t nl = strlen(fc_target);
+    if (nl + 5 >= sizeof(out_name)) {
+        fc_set_status("File name is too long for .penc.",
+                      "ファイル名が長すぎて .penc を付けられません");
+        return;
+    }
+    memcpy(out_name, fc_target, nl);
+    memcpy(out_name + nl, ".penc", 6);
+    if (vfs_exists(out_name)) {
+        fc_set_status("Output file already exists; not overwritten.",
+                      "出力ファイルが既にあります。上書きしません");
+        return;
+    }
+    static uint8_t plain[FILECRYPT_MAX_SIZE + 64];
+    static uint8_t sealed[FILECRYPT_MAX_SIZE + 64 + SEC_OVERHEAD];
+    plain[0] = (uint8_t)nl;
+    memcpy(plain + 1, fc_target, nl);
+    memcpy(plain + 1 + nl, data, len);
+    uint8_t salt[SEC_SALT_LEN], iv[SEC_IV_LEN];
+    entropy_reseed();
+    entropy_bytes(salt, sizeof(salt));
+    entropy_bytes(iv, sizeof(iv));
+    size_t slen = sec_seal(SEC_MAGIC_FILE, fc_pw, salt, iv,
+                           SEC_DEFAULT_ITERATIONS, plain,
+                           1 + nl + len, sealed, sizeof(sealed));
+    memset(plain, 0, 1 + nl + len);
+    if (slen == 0 ||
+        vfs_write(out_name, (const char *)sealed, slen) != 0) {
+        memset(sealed, 0, sizeof(sealed));
+        fc_set_status("Could not write the encrypted file.",
+                      "暗号化ファイルを書けませんでした");
+        return;
+    }
+    memset(sealed, 0, sizeof(sealed));
+    (void)persist_force_sync();
+    fc_set_status("Encrypted (original kept).",
+                  "暗号化しました (元ファイルは残ります)");
+    serial_write_line("filecrypt: encrypted");
+    audit_log_event("file-encrypt", out_name);
+    fc_rescan();
+}
+static void fc_do_decrypt(void) {
+    size_t len = 0;
+    const char *data = vfs_read_ptr(fc_target, &len);
+    if (data == NULL) {
+        fc_set_status("File not found.",
+                      "ファイルが見つかりません");
+        return;
+    }
+    if (len > FILECRYPT_MAX_SIZE + 64 + SEC_OVERHEAD) {
+        fc_set_status("File is over the size limit.",
+                      "サイズ上限を超えています");
+        return;
+    }
+    static uint8_t plain[FILECRYPT_MAX_SIZE + 64];
+    long n = sec_open(SEC_MAGIC_FILE, fc_pw,
+                      (const uint8_t *)data, len, plain,
+                      sizeof(plain));
+    if (n < 1 || plain[0] == 0 || plain[0] >= 32 ||
+        1 + (long)plain[0] > n) {
+        memset(plain, 0, sizeof(plain));
+        fc_set_status(
+            "Wrong password or damaged file. Nothing written.",
+            "パスワードが違うかファイルが壊れています。"
+            "何も書き出していません");
+        serial_write_line("filecrypt: decrypt refused");
+        audit_log_event("file-decrypt-fail", fc_target);
+        return;
+    }
+    char out_name[32];
+    memcpy(out_name, plain + 1, plain[0]);
+    out_name[plain[0]] = '\0';
+    if (fc_name_protected(out_name) ||
+        strchr(out_name, '/') != NULL ||
+        vfs_is_builtin(out_name)) {
+        memset(plain, 0, sizeof(plain));
+        fc_set_status("Refused: unsafe original name.",
+                      "拒否しました: 元ファイル名が安全ではありません");
+        serial_write_line("filecrypt: decrypt refused (name)");
+        return;
+    }
+    if (vfs_exists(out_name)) {
+        memset(plain, 0, sizeof(plain));
+        fc_set_status(
+            "Original file already exists; delete or rename it "
+            "first. Nothing overwritten.",
+            "元ファイルが既にあります。先に削除か改名を。"
+            "上書きしません");
+        serial_write_line("filecrypt: decrypt exists");
+        return;
+    }
+    size_t body = (size_t)n - 1 - plain[0];
+    int rc = vfs_write(out_name,
+                       (const char *)(plain + 1 + plain[0]), body);
+    memset(plain, 0, sizeof(plain));
+    if (rc != 0) {
+        fc_set_status("Could not write the decrypted file.",
+                      "復号ファイルを書けませんでした");
+        return;
+    }
+    (void)persist_force_sync();
+    fc_set_status("Decrypted.", "復号しました");
+    serial_write_line("filecrypt: decrypted");
+    audit_log_event("file-decrypt", out_name);
+    fc_rescan();
+}
+/* パスワード入力の横取り。1 = 消費 (ゲストへ渡さない)。 */
+static int filecrypt_secret_key(int c) {
+    if (fc_state == FC_ST_LIST) return 0;
+    if (c == '\n' || c == '\r') {
+        if (fc_state == FC_ST_ENC_PW) {
+            if (strlen(fc_pw) < 8) {
+                fc_set_status("Password needs 8+ chars.",
+                              "パスワードは8文字以上です");
+            } else {
+                inst_copy(fc_pw_first, sizeof(fc_pw_first), fc_pw);
+                memset(fc_pw, 0, sizeof(fc_pw));
+                fc_state = FC_ST_ENC_CONFIRM;
+                fc_set_status("Enter the same password again.",
+                              "同じパスワードをもう一度入力してください");
+            }
+        } else if (fc_state == FC_ST_ENC_CONFIRM) {
+            if (strcmp(fc_pw, fc_pw_first) != 0) {
+                fc_set_status("Did not match. Cancelled.",
+                              "一致しませんでした。取り消しました");
+                serial_write_line("filecrypt: confirm mismatch");
+            } else {
+                fc_do_encrypt();
+            }
+            memset(fc_pw, 0, sizeof(fc_pw));
+            memset(fc_pw_first, 0, sizeof(fc_pw_first));
+            fc_state = FC_ST_LIST;
+        } else if (fc_state == FC_ST_DEC_PW) {
+            fc_do_decrypt();
+            memset(fc_pw, 0, sizeof(fc_pw));
+            fc_state = FC_ST_LIST;
+        }
+    } else if (c == 0x1B) {
+        memset(fc_pw, 0, sizeof(fc_pw));
+        memset(fc_pw_first, 0, sizeof(fc_pw_first));
+        fc_state = FC_ST_LIST;
+        fc_set_status("Cancelled.", "取り消しました");
+    } else if (c == 0x7F || c == 0x08) {
+        size_t n = strlen(fc_pw);
+        if (n > 0) fc_pw[n - 1] = '\0';
+    } else if (c >= 32 && c < 127) {
+        size_t n = strlen(fc_pw);
+        if (n + 1 < sizeof(fc_pw)) {
+            fc_pw[n] = (char)c;
+            fc_pw[n + 1] = '\0';
+        }
+    }
+    (void)sess_redraw_event(DESK_FILECRYPT);
+    desktop_redraw();
+    return 1;
+}
+static int sess_filecrypt_io(compat_gui_filecrypt *a) {
+    if (!sess_caller_is(DESK_FILECRYPT,
+                        "filecrypt delegation from another app")) {
+        return -1;
+    }
+    if (fc_state == FC_ST_LIST) fc_rescan();
+    a->result = 0;
+    a->state = (uint32_t)fc_state;
+    a->rows = (uint32_t)fc_count;
+    a->input_len = (uint32_t)strlen(fc_pw);
+    inst_copy(a->status, sizeof(a->status), fc_status);
+    inst_copy(a->name, sizeof(a->name), fc_target);
+    a->size = 0;
+    a->is_encrypted = 0;
+    switch (a->op) {
+    case COMPAT_GUI_FILECRYPT_LIST:
+        break;
+    case COMPAT_GUI_FILECRYPT_GET: {
+        if ((int)a->index >= fc_count) { a->result = 1; break; }
+        inst_copy(a->name, sizeof(a->name), fc_names[a->index]);
+        a->size = fc_sizes[a->index];
+        size_t nl = strlen(fc_names[a->index]);
+        a->is_encrypted =
+            nl >= 5 &&
+            strcmp(fc_names[a->index] + nl - 5, ".penc") == 0;
+        break;
+    }
+    case COMPAT_GUI_FILECRYPT_SELECT:
+        if ((int)a->index >= fc_count) { a->result = 1; break; }
+        inst_copy(fc_target, sizeof(fc_target),
+                  fc_names[a->index]);
+        inst_copy(a->name, sizeof(a->name), fc_target);
+        break;
+    case COMPAT_GUI_FILECRYPT_ENCRYPT:
+        if ((int)a->index >= fc_count) { a->result = 1; break; }
+        inst_copy(fc_target, sizeof(fc_target),
+                  fc_names[a->index]);
+        memset(fc_pw, 0, sizeof(fc_pw));
+        fc_state = FC_ST_ENC_PW;
+        a->state = (uint32_t)fc_state;
+        fc_set_status("Password for encryption (8+ chars):",
+                      "暗号化パスワード (8文字以上):");
+        inst_copy(a->status, sizeof(a->status), fc_status);
+        inst_copy(a->name, sizeof(a->name), fc_target);
+        break;
+    case COMPAT_GUI_FILECRYPT_DECRYPT:
+        if ((int)a->index >= fc_count) { a->result = 1; break; }
+        inst_copy(fc_target, sizeof(fc_target),
+                  fc_names[a->index]);
+        memset(fc_pw, 0, sizeof(fc_pw));
+        fc_state = FC_ST_DEC_PW;
+        a->state = (uint32_t)fc_state;
+        fc_set_status("Password for decryption:",
+                      "復号パスワード:");
+        inst_copy(a->status, sizeof(a->status), fc_status);
+        inst_copy(a->name, sizeof(a->name), fc_target);
+        break;
+    case COMPAT_GUI_FILECRYPT_CANCEL_PW:
+        memset(fc_pw, 0, sizeof(fc_pw));
+        memset(fc_pw_first, 0, sizeof(fc_pw_first));
+        fc_state = FC_ST_LIST;
+        a->state = (uint32_t)fc_state;
+        break;
+    default:
+        return -1;
+    }
+    a->rows = (uint32_t)fc_count;
+    a->state = (uint32_t)fc_state;
+    return 0;
+}
+
+/* ---- 認証アプリ (第39弾、委譲型) ----
+ * RFC 6238 の TOTP コード表示。シークレットとコードは
+ * すべてシェル側でのみ扱う: 登録入力 (Base32 手入力・
+ * otpauth URI) とマスターパスワード入力は
+ * totpapp_secret_key がゲストへ届く前に横取りし、
+ * ゲストはマスク済みの長さと非秘密フィールド (発行者・
+ * アカウント・桁数・周期・方式・残り秒) だけを受け
+ * 取って描画する。コード表示はシェルがサーフェスの
+ * 上に重ね描きし、コピーは履歴に残らない経路を使う。
+ *
+ * 保管方式: パスワード保管庫 (vault.dat) へ項目として
+ * 混ぜると、保管庫の一覧・表示・編集でシークレットが
+ * 通常パスワードとして露出してしまうため、別ファイル
+ * totp.dat (保護ファイル、完全性ベースライン対象) に
+ * seccore の認証付き暗号化コンテナで封じる。ただし
+ * マスターパスワードは保管庫と共通で、解錠・自動
+ * ロック (5 分)・画面ロック・明示ロックは保管庫と
+ * 一体で動く (どちらかで解錠すれば両方開き、ロック
+ * すれば両方ゼロ化される)。ログイン用ユーザーTOTP
+ * とは別物で、混同しない。 */
+#define TOTPAPP_FILE "totp.dat"
+enum {
+    TOTPAPP_ST_CREATE = 0,  /* 新規: マスター入力 */
+    TOTPAPP_ST_CONFIRM = 1, /* 新規: 確認入力 */
+    TOTPAPP_ST_LOCKED = 2,
+    TOTPAPP_ST_OPEN = 3,
+    TOTPAPP_ST_ADD_MANUAL = 4,
+    TOTPAPP_ST_ADD_URI = 5,
+    TOTPAPP_ST_DELETE = 6
+};
+static int totpapp_state = TOTPAPP_ST_LOCKED;
+static totpapp_entry totpapp_entries[TOTPAPP_MAX_ENTRIES];
+static int totpapp_count;
+static int totpapp_loaded;
+static int totpapp_load_failed;
+static char totpapp_status[160];
+static char totpapp_input[512]; /* URI 入力 (シェルのみ) */
+static char totpapp_edit_issuer[TOTPAPP_ISSUER_CAP];
+static char totpapp_edit_account[TOTPAPP_ACCOUNT_CAP];
+static char totpapp_edit_secret[160]; /* シェルのみ */
+static int totpapp_edit_field;
+static int totpapp_delete_index;
+static uint32_t totpapp_last_second;
+
+static void totpapp_set_status(const char *en, const char *ja) {
+    inst_copy(totpapp_status, sizeof(totpapp_status), L(en, ja));
+}
+/* コード生成用の Unix 時刻。lock_now_epoch は 2000 年
+ * 起点の単調時刻なので使えない。ログイン用TOTP と同じ
+ * 解釈 (RTC は現地時刻、UTC = RTC - tz_offset) にする。 */
+static uint64_t totpapp_unix_now(void) {
+    prism_rtc_time t;
+    if (rtc_read(&t) != 0) return 0;
+    int64_t unix = (int64_t)rtc_to_unix(&t) -
+                   (int64_t)desk_settings.tz_offset * 60;
+    return unix < 0 ? 0 : (uint64_t)unix;
+}
+static void totpapp_reason_status(int rc) {
+    switch (rc) {
+    case TOTPAPP_ERR_SCHEME:
+        totpapp_set_status(
+            "Not an otpauth:// URI.",
+            "otpauth:// URI ではありません");
+        break;
+    case TOTPAPP_ERR_TYPE:
+        totpapp_set_status(
+            "Only totp URIs are supported (not hotp).",
+            "対応は totp のみです (hotp は不可)");
+        break;
+    case TOTPAPP_ERR_NO_SECRET:
+        totpapp_set_status("The URI has no secret.",
+                           "URI に secret がありません");
+        break;
+    case TOTPAPP_ERR_SECRET_B32:
+        totpapp_set_status(
+            "Secret is not valid Base32.",
+            "シークレットが Base32 として不正です");
+        break;
+    case TOTPAPP_ERR_SECRET_SHORT:
+        totpapp_set_status(
+            "Secret is too short (need 80+ bits).",
+            "シークレットが短すぎます (80ビット以上必要)");
+        break;
+    case TOTPAPP_ERR_ALGO:
+        totpapp_set_status(
+            "Unsupported algorithm (SHA1/SHA256 only).",
+            "未対応のアルゴリズムです (SHA1/SHA256 のみ)");
+        break;
+    case TOTPAPP_ERR_DIGITS:
+        totpapp_set_status("Digits must be 6 or 8.",
+                           "桁数は 6 または 8 です");
+        break;
+    case TOTPAPP_ERR_PERIOD:
+        totpapp_set_status("Period must be 5-300 seconds.",
+                           "周期は 5〜300 秒です");
+        break;
+    case TOTPAPP_ERR_LABEL:
+        totpapp_set_status("Issuer or account is required.",
+                           "発行者かアカウントが必要です");
+        break;
+    case TOTPAPP_ERR_ENCODING:
+        totpapp_set_status("Bad % encoding in the URI.",
+                           "URI の %エンコードが不正です");
+        break;
+    case TOTPAPP_ERR_TOO_LONG:
+        totpapp_set_status("A field is too long.",
+                           "項目が長すぎます");
+        break;
+    default:
+        totpapp_set_status(
+            "Fields cannot contain control characters.",
+            "項目に制御文字は使えません");
+        break;
+    }
+}
+static void totpapp_lock_now(void) {
+    memset(totpapp_entries, 0, sizeof(totpapp_entries));
+    memset(totpapp_input, 0, sizeof(totpapp_input));
+    memset(totpapp_edit_secret, 0, sizeof(totpapp_edit_secret));
+    totpapp_edit_issuer[0] = '\0';
+    totpapp_edit_account[0] = '\0';
+    totpapp_count = 0;
+    totpapp_loaded = 0;
+    totpapp_load_failed = 0;
+    totpapp_state = vfs_exists(VAULT_FILE) ? TOTPAPP_ST_LOCKED
+                                           : TOTPAPP_ST_CREATE;
+}
+static int totpapp_save(void) {
+    if (totpapp_load_failed) return -1;
+    static char plain[16384];
+    static uint8_t sealed[16384 + SEC_OVERHEAD];
+    size_t plen = totpapp_serialize(totpapp_entries, totpapp_count,
+                                    plain, sizeof(plain));
+    if (plen == 0 && totpapp_count > 0) return -1;
+    uint8_t salt[SEC_SALT_LEN], iv[SEC_IV_LEN];
+    entropy_reseed();
+    entropy_bytes(salt, sizeof(salt));
+    entropy_bytes(iv, sizeof(iv));
+    size_t slen = sec_seal(SEC_MAGIC_TOTP, vault_master, salt, iv,
+                           SEC_DEFAULT_ITERATIONS,
+                           (const uint8_t *)plain, plen, sealed,
+                           sizeof(sealed));
+    memset(plain, 0, sizeof(plain));
+    if (slen == 0) return -1;
+    int rc = vfs_write(TOTPAPP_FILE, (const char *)sealed, slen);
+    memset(sealed, 0, sizeof(sealed));
+    if (rc != 0) return -1;
+    (void)persist_force_sync();
+    return 0;
+}
+static void totpapp_load(void) {
+    totpapp_loaded = 1;
+    totpapp_load_failed = 0;
+    totpapp_count = 0;
+    if (!vfs_exists(TOTPAPP_FILE)) return;
+    size_t len = 0;
+    const char *data = vfs_read_ptr(TOTPAPP_FILE, &len);
+    static char plain[16384];
+    long n = data ? sec_open(SEC_MAGIC_TOTP, vault_master,
+                             (const uint8_t *)data, len,
+                             (uint8_t *)plain, sizeof(plain) - 1)
+                  : -1;
+    if (n < 0) {
+        memset(plain, 0, sizeof(plain));
+        totpapp_load_failed = 1;
+        totpapp_set_status(
+            "Authenticator data could not be opened "
+            "(damaged, or a different master password). "
+            "It will not be overwritten.",
+            "認証アプリのデータを開けませんでした"
+            "(破損、または別のマスターパスワード)。"
+            "上書きはしません");
+        serial_write_line("totpapp: load refused");
+        audit_log_event("totpapp-load-fail",
+                        "totp.dat could not be opened");
+        return;
+    }
+    plain[n] = '\0';
+    totpapp_count = totpapp_parse(plain, (size_t)n,
+                                  totpapp_entries,
+                                  TOTPAPP_MAX_ENTRIES);
+    memset(plain, 0, sizeof(plain));
+}
+static int totpapp_vault_open(void) {
+    return vault_state == VAULT_ST_OPEN ||
+           vault_state == VAULT_ST_EDIT ||
+           vault_state == VAULT_ST_SEARCH ||
+           vault_state == VAULT_ST_DELETE;
+}
+/* 保管庫の解錠状態へ追随する。追加・削除確認の最中は
+ * その状態を保つ。 */
+static void totpapp_sync_state(void) {
+    if (totpapp_state == TOTPAPP_ST_CONFIRM) {
+        /* 作成の確認入力中はまだ解錠前なので保つ。 */
+        return;
+    }
+    if (totpapp_state == TOTPAPP_ST_ADD_MANUAL ||
+        totpapp_state == TOTPAPP_ST_ADD_URI ||
+        totpapp_state == TOTPAPP_ST_DELETE) {
+        if (totpapp_vault_open()) return;
+        totpapp_lock_now();
+        return;
+    }
+    if (totpapp_vault_open()) {
+        if (!totpapp_loaded) totpapp_load();
+        totpapp_state = TOTPAPP_ST_OPEN;
+    } else {
+        totpapp_state = vfs_exists(VAULT_FILE)
+                            ? TOTPAPP_ST_LOCKED
+                            : TOTPAPP_ST_CREATE;
+    }
+}
+static void totpapp_enter(void) {
+    totpapp_sync_state();
+    if (totpapp_state == TOTPAPP_ST_CREATE) {
+        totpapp_set_status(
+            "No vault yet. Choose a master password "
+            "(8+ chars), then Enter.",
+            "保管庫がありません。マスターパスワード"
+            "(8文字以上)を決めて Enter");
+    } else if (totpapp_state == TOTPAPP_ST_LOCKED) {
+        totpapp_set_status("Locked. Enter the master password.",
+                           "ロック中です。マスターパスワードを"
+                           "入力してください");
+    } else if (!totpapp_load_failed) {
+        totpapp_set_status("Unlocked.", "解錠中です");
+    }
+    memset(vault_input, 0, sizeof(vault_input));
+    serial_write_line("totpapp: opened");
+}
+static void draw_totpapp_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Authenticator could not start.",
+                      "認証アプリを起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_totpapp_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TOTPAPP)) {
+        serial_write_line("appisol: no totpapp session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TOTPAPP, &ev);
+}
+/* コードをゼロ詰め文字列へ (表示は空白区切り)。 */
+static void totpapp_format_code(const totpapp_entry *e,
+                                uint64_t now, char *buf,
+                                size_t cap, int grouped) {
+    uint32_t code = totpapp_code(e, now);
+    int digits = (e->digits == 8) ? 8 : 6;
+    char rev[12];
+    int n = 0;
+    for (int i = 0; i < digits; i++) {
+        rev[n++] = (char)('0' + code % 10u);
+        code /= 10u;
+    }
+    size_t p = 0;
+    for (int i = 0; i < digits && p + 1 < cap; i++) {
+        if (grouped && i == digits / 2 && p + 1 < cap) {
+            buf[p++] = ' ';
+        }
+        buf[p++] = rev[digits - 1 - i];
+    }
+    buf[p] = '\0';
+    memset(rev, 0, sizeof(rev));
+}
+/* コードと残り秒をシェルが重ね描きする (ゲストへは
+ * 渡さない)。行位置はゲスト一覧と同じ 4 行目から。 */
+static void totpapp_draw_overlay(void) {
+    if (totpapp_state != TOTPAPP_ST_OPEN || !totpapp_loaded) {
+        return;
+    }
+    uint64_t now = totpapp_unix_now();
+    int shown = totpapp_count < 16 ? totpapp_count : 16;
+    for (int i = 0; i < shown; i++) {
+        const totpapp_entry *e = &totpapp_entries[i];
+        char code[16];
+        totpapp_format_code(e, now, code, sizeof(code), 1);
+        char buf[48];
+        inst_copy(buf, sizeof(buf), code);
+        size_t p = strlen(buf);
+        const char *tail = L("  (", "  (残り");
+        for (size_t k = 0; tail[k] && p + 1 < sizeof(buf); k++) {
+            buf[p++] = tail[k];
+        }
+        char num[12];
+        inst_u64(num, sizeof(num), totpapp_remaining(e, now));
+        for (size_t k = 0; num[k] && p + 1 < sizeof(buf); k++) {
+            buf[p++] = num[k];
+        }
+        const char *unit = L("s left)", "秒)");
+        for (size_t k = 0; unit[k] && p + 1 < sizeof(buf); k++) {
+            buf[p++] = unit[k];
+        }
+        buf[p] = '\0';
+        uint64_t x = text_x() + 560;
+        uint64_t y = text_y() + (uint64_t)((4 + i) * CELL_H);
+        if (x + 200 > text_x() + win_w()) {
+            memset(code, 0, sizeof(code));
+            memset(buf, 0, sizeof(buf));
+            continue;
+        }
+        fb_fill_rect(x, y, win_w() - 576, (uint64_t)CELL_H,
+                     col_window_bg());
+        draw_text_small(x, y, buf, col_accent(),
+                        col_window_bg());
+        memset(code, 0, sizeof(code));
+        memset(buf, 0, sizeof(buf));
+    }
+}
+/* 秒が変わったら再描画してカウントダウンとコードを
+ * 自動更新する。自動ロックは vault_poll が担い、
+ * ロック時は totpapp_lock_now でゼロ化済み。 */
+static void totpapp_poll(void) {
+    if (desk_mode != DESK_TOTPAPP) return;
+    uint32_t now = (uint32_t)totpapp_unix_now();
+    if (now == totpapp_last_second) return;
+    totpapp_last_second = now;
+    totpapp_sync_state();
+    (void)sess_redraw_event(DESK_TOTPAPP);
+    desktop_redraw();
+}
+static void totpapp_add_entry(const totpapp_entry *e) {
+    if (totpapp_count >= TOTPAPP_MAX_ENTRIES) {
+        totpapp_set_status("Authenticator is full (64 entries).",
+                           "認証アプリが上限です (64件)");
+        serial_write_line("totpapp: add refused (full)");
+        return;
+    }
+    totpapp_entries[totpapp_count++] = *e;
+    if (totpapp_save() == 0) {
+        totpapp_state = TOTPAPP_ST_OPEN;
+        totpapp_set_status("Saved (encrypted).",
+                           "保存しました (暗号化済み)");
+        serial_write_line("totpapp: entry added");
+        audit_log_event("totpapp-add",
+                        e->issuer[0] ? e->issuer : e->account);
+    } else {
+        totpapp_count--;
+        memset(&totpapp_entries[totpapp_count], 0,
+               sizeof(totpapp_entry));
+        totpapp_set_status(
+            "Could not save the authenticator file.",
+            "認証アプリのファイルを保存できませんでした");
+        serial_write_line("totpapp: add refused (save)");
+    }
+}
+/* 秘密入力の横取り。1 = 消費した (ゲストへ渡さない)。
+ * 解錠・作成・追加・削除確認の間は全キーをシェルで
+ * 処理し、ゲストには再描画だけを届ける。 */
+static int totpapp_secret_key(int c) {
+    totpapp_sync_state();
+    if (totpapp_state == TOTPAPP_ST_OPEN) return 0;
+    vault_last_use = lock_now_epoch();
+    if (totpapp_state == TOTPAPP_ST_CREATE ||
+        totpapp_state == TOTPAPP_ST_CONFIRM ||
+        totpapp_state == TOTPAPP_ST_LOCKED) {
+        if (c == '\n' || c == '\r') {
+            if (totpapp_state == TOTPAPP_ST_CREATE) {
+                if (strlen(vault_input) < 8) {
+                    totpapp_set_status(
+                        "Master password needs 8+ chars.",
+                        "マスターパスワードは8文字以上です");
+                } else {
+                    inst_copy(vault_master, sizeof(vault_master),
+                              vault_input);
+                    memset(vault_input, 0, sizeof(vault_input));
+                    totpapp_state = TOTPAPP_ST_CONFIRM;
+                    totpapp_set_status(
+                        "Enter the same password again.",
+                        "同じパスワードをもう一度"
+                        "入力してください");
+                }
+            } else if (totpapp_state == TOTPAPP_ST_CONFIRM) {
+                if (strcmp(vault_input, vault_master) != 0) {
+                    memset(vault_master, 0, sizeof(vault_master));
+                    memset(vault_input, 0, sizeof(vault_input));
+                    totpapp_state = TOTPAPP_ST_CREATE;
+                    totpapp_set_status(
+                        "Did not match. Start over.",
+                        "一致しませんでした。最初からどうぞ");
+                    serial_write_line(
+                        "totpapp: create mismatch");
+                } else {
+                    vault_count = 0;
+                    memset(vault_input, 0, sizeof(vault_input));
+                    totpapp_count = 0;
+                    totpapp_loaded = 1;
+                    totpapp_load_failed = 0;
+                    if (vault_save() == 0 &&
+                        totpapp_save() == 0) {
+                        vault_state = VAULT_ST_OPEN;
+                        vault_refilter();
+                        vault_last_use = lock_now_epoch();
+                        totpapp_state = TOTPAPP_ST_OPEN;
+                        totpapp_set_status(
+                            "Created. N = add entry.",
+                            "作成しました。N = 項目追加");
+                        serial_write_line("totpapp: created");
+                        audit_log_event(
+                            "totpapp-create",
+                            "vault and authenticator created");
+                    } else {
+                        totpapp_set_status(
+                            "Could not create the files.",
+                            "ファイルを作成できませんでした");
+                        totpapp_state = TOTPAPP_ST_CREATE;
+                    }
+                }
+            } else {
+                if (vault_try_unlock() == 0) {
+                    memset(vault_input, 0, sizeof(vault_input));
+                    totpapp_loaded = 0;
+                    totpapp_sync_state();
+                    if (!totpapp_load_failed) {
+                        totpapp_set_status("Unlocked.",
+                                           "解錠しました");
+                    }
+                    serial_write_line("totpapp: unlocked");
+                    audit_log_event("totpapp-unlock",
+                                    "unlocked");
+                } else {
+                    memset(vault_input, 0, sizeof(vault_input));
+                    totpapp_set_status(
+                        "Wrong master password (or damaged "
+                        "vault).",
+                        "マスターパスワードが違います"
+                        "(または保管庫が壊れています)");
+                    serial_write_line(
+                        "totpapp: unlock refused");
+                    audit_log_event(
+                        "totpapp-unlock-fail",
+                        "wrong master password");
+                }
+            }
+        } else if (c == 0x7F || c == 0x08) {
+            size_t n = strlen(vault_input);
+            if (n > 0) vault_input[n - 1] = '\0';
+        } else if (c >= 32 && c < 127) {
+            size_t n = strlen(vault_input);
+            if (n + 1 < sizeof(vault_input)) {
+                vault_input[n] = (char)c;
+                vault_input[n + 1] = '\0';
+            }
+        } else if (c == 0x1B) {
+            memset(vault_input, 0, sizeof(vault_input));
+            switch_mode(DESK_TERMINAL);
+            return 1;
+        }
+        (void)sess_redraw_event(DESK_TOTPAPP);
+        desktop_redraw();
+        return 1;
+    }
+    if (totpapp_state == TOTPAPP_ST_ADD_MANUAL ||
+        totpapp_state == TOTPAPP_ST_ADD_URI) {
+        int uri_mode = totpapp_state == TOTPAPP_ST_ADD_URI;
+        char *buf;
+        size_t cap;
+        if (uri_mode) {
+            buf = totpapp_input;
+            cap = sizeof(totpapp_input);
+        } else if (totpapp_edit_field == 0) {
+            buf = totpapp_edit_issuer;
+            cap = sizeof(totpapp_edit_issuer);
+        } else if (totpapp_edit_field == 1) {
+            buf = totpapp_edit_account;
+            cap = sizeof(totpapp_edit_account);
+        } else {
+            buf = totpapp_edit_secret;
+            cap = sizeof(totpapp_edit_secret);
+        }
+        if (c == 0xA2) {
+            /* Ctrl+V: クリップボードからシェル側で貼る
+             * (ゲストへは渡さない)。 */
+            size_t n = 0;
+            const char *clip = desktop_clipboard_get(&n);
+            if (clip != NULL) {
+                size_t cur = strlen(buf);
+                for (size_t i = 0; i < n && cur + 1 < cap; i++) {
+                    if (clip[i] >= 32 && clip[i] < 127) {
+                        buf[cur++] = clip[i];
+                    }
+                }
+                buf[cur] = '\0';
+            }
+        } else if (c == '\t' && !uri_mode) {
+            totpapp_edit_field = (totpapp_edit_field + 1) % 3;
+        } else if (c == '\n' || c == '\r') {
+            if (!uri_mode && totpapp_edit_field < 2) {
+                totpapp_edit_field++;
+            } else {
+                totpapp_entry e;
+                int rc = uri_mode
+                             ? totpapp_parse_uri(totpapp_input,
+                                                 &e)
+                             : totpapp_entry_manual(
+                                   totpapp_edit_issuer,
+                                   totpapp_edit_account,
+                                   totpapp_edit_secret, &e);
+                if (rc == TOTPAPP_OK) {
+                    memset(totpapp_input, 0,
+                           sizeof(totpapp_input));
+                    memset(totpapp_edit_secret, 0,
+                           sizeof(totpapp_edit_secret));
+                    totpapp_edit_issuer[0] = '\0';
+                    totpapp_edit_account[0] = '\0';
+                    totpapp_add_entry(&e);
+                } else {
+                    totpapp_reason_status(rc);
+                    serial_write_line("totpapp: add refused");
+                    audit_log_event("totpapp-add-fail",
+                                    "invalid entry");
+                    if (uri_mode) {
+                        /* マスク表示では直せないので消す。 */
+                        memset(totpapp_input, 0,
+                               sizeof(totpapp_input));
+                    }
+                }
+                memset(&e, 0, sizeof(e));
+            }
+        } else if (c == 0x1B) {
+            memset(totpapp_input, 0, sizeof(totpapp_input));
+            memset(totpapp_edit_secret, 0,
+                   sizeof(totpapp_edit_secret));
+            totpapp_edit_issuer[0] = '\0';
+            totpapp_edit_account[0] = '\0';
+            totpapp_state = TOTPAPP_ST_OPEN;
+            totpapp_set_status("Add cancelled.",
+                               "追加を取り消しました");
+        } else if (c == 0x7F || c == 0x08) {
+            size_t n = strlen(buf);
+            if (n > 0) buf[n - 1] = '\0';
+        } else if (c >= 32 && c < 127) {
+            size_t n = strlen(buf);
+            if (n + 1 < cap) {
+                buf[n] = (char)c;
+                buf[n + 1] = '\0';
+            }
+        }
+        (void)sess_redraw_event(DESK_TOTPAPP);
+        desktop_redraw();
+        return 1;
+    }
+    if (totpapp_state == TOTPAPP_ST_DELETE) {
+        if (c == 'y' || c == 'Y') {
+            int idx = totpapp_delete_index;
+            if (idx >= 0 && idx < totpapp_count) {
+                char who[TOTPAPP_ISSUER_CAP];
+                inst_copy(who, sizeof(who),
+                          totpapp_entries[idx].issuer[0]
+                              ? totpapp_entries[idx].issuer
+                              : totpapp_entries[idx].account);
+                memset(&totpapp_entries[idx], 0,
+                       sizeof(totpapp_entry));
+                for (int i = idx + 1; i < totpapp_count; i++) {
+                    totpapp_entries[i - 1] = totpapp_entries[i];
+                }
+                totpapp_count--;
+                memset(&totpapp_entries[totpapp_count], 0,
+                       sizeof(totpapp_entry));
+                if (totpapp_save() == 0) {
+                    totpapp_set_status("Deleted.",
+                                       "削除しました");
+                    serial_write_line(
+                        "totpapp: entry deleted");
+                    audit_log_event("totpapp-delete", who);
+                } else {
+                    totpapp_set_status(
+                        "Could not save the authenticator "
+                        "file.",
+                        "認証アプリのファイルを"
+                        "保存できませんでした");
+                }
+            }
+            totpapp_state = TOTPAPP_ST_OPEN;
+        } else {
+            totpapp_state = TOTPAPP_ST_OPEN;
+            totpapp_set_status("Delete cancelled.",
+                               "削除を取り消しました");
+        }
+        (void)sess_redraw_event(DESK_TOTPAPP);
+        desktop_redraw();
+        return 1;
+    }
+    return 0;
+}
+static int sess_totpapp_io(compat_gui_totpapp *a) {
+    if (!sess_caller_is(DESK_TOTPAPP,
+                        "totpapp delegation from another app")) {
+        return -1;
+    }
+    vault_poll();
+    totpapp_sync_state();
+    a->result = 0;
+    a->state = (uint32_t)totpapp_state;
+    a->rows = totpapp_loaded ? (uint32_t)totpapp_count : 0;
+    a->digits = 0;
+    a->period = 0;
+    a->algo = 0;
+    a->remaining = 0;
+    a->field = (uint32_t)totpapp_edit_field;
+    a->issuer[0] = '\0';
+    a->account[0] = '\0';
+    if (totpapp_state == TOTPAPP_ST_ADD_MANUAL) {
+        inst_copy(a->issuer, sizeof(a->issuer),
+                  totpapp_edit_issuer);
+        inst_copy(a->account, sizeof(a->account),
+                  totpapp_edit_account);
+        a->input_len = (uint32_t)strlen(totpapp_edit_secret);
+    } else if (totpapp_state == TOTPAPP_ST_ADD_URI) {
+        a->input_len = (uint32_t)strlen(totpapp_input);
+    } else if (totpapp_state == TOTPAPP_ST_OPEN) {
+        a->input_len = 0;
+    } else {
+        a->input_len = (uint32_t)strlen(vault_input);
+    }
+    inst_copy(a->status, sizeof(a->status), totpapp_status);
+    switch (a->op) {
+    case COMPAT_GUI_TOTPAPP_LIST:
+        break;
+    case COMPAT_GUI_TOTPAPP_GET: {
+        if (totpapp_state != TOTPAPP_ST_OPEN ||
+            (int)a->index >= totpapp_count) {
+            a->result = 1;
+            break;
+        }
+        const totpapp_entry *e = &totpapp_entries[a->index];
+        inst_copy(a->issuer, sizeof(a->issuer), e->issuer);
+        inst_copy(a->account, sizeof(a->account), e->account);
+        a->digits = e->digits;
+        a->period = e->period;
+        a->algo = e->algo;
+        a->remaining =
+            totpapp_remaining(e, totpapp_unix_now());
+        break;
+    }
+    case COMPAT_GUI_TOTPAPP_BEGIN_ADD:
+        if (totpapp_state != TOTPAPP_ST_OPEN ||
+            totpapp_load_failed) {
+            a->result = 1;
+            break;
+        }
+        memset(totpapp_input, 0, sizeof(totpapp_input));
+        memset(totpapp_edit_secret, 0,
+               sizeof(totpapp_edit_secret));
+        totpapp_edit_issuer[0] = '\0';
+        totpapp_edit_account[0] = '\0';
+        totpapp_edit_field = 0;
+        totpapp_state = a->index == 1 ? TOTPAPP_ST_ADD_URI
+                                      : TOTPAPP_ST_ADD_MANUAL;
+        a->state = (uint32_t)totpapp_state;
+        a->input_len = 0;
+        totpapp_set_status(
+            a->index == 1 ? "Paste or type the otpauth URI."
+                          : "Issuer, account, Base32 secret.",
+            a->index == 1 ? "otpauth URI を貼り付けまたは入力"
+                          : "発行者、アカウント、"
+                            "Base32 シークレット");
+        inst_copy(a->status, sizeof(a->status), totpapp_status);
+        vault_last_use = lock_now_epoch();
+        break;
+    case COMPAT_GUI_TOTPAPP_COPY: {
+        if (totpapp_state != TOTPAPP_ST_OPEN ||
+            (int)a->index >= totpapp_count) {
+            a->result = 1;
+            break;
+        }
+        char code[16];
+        totpapp_format_code(&totpapp_entries[a->index],
+                            totpapp_unix_now(), code,
+                            sizeof(code), 0);
+        desktop_clipboard_set_secret(code, strlen(code));
+        memset(code, 0, sizeof(code));
+        totpapp_set_status(
+            "Copied (not kept in clipboard history).",
+            "コピーしました (履歴には残りません)");
+        inst_copy(a->status, sizeof(a->status), totpapp_status);
+        serial_write_line("totpapp: copied (no history)");
+        vault_last_use = lock_now_epoch();
+        break;
+    }
+    case COMPAT_GUI_TOTPAPP_DELETE:
+        if (totpapp_state != TOTPAPP_ST_OPEN ||
+            (int)a->index >= totpapp_count) {
+            a->result = 1;
+            break;
+        }
+        totpapp_delete_index = (int)a->index;
+        totpapp_state = TOTPAPP_ST_DELETE;
+        a->state = (uint32_t)totpapp_state;
+        totpapp_set_status("Delete this entry? Y = yes, "
+                           "other = no.",
+                           "この項目を削除しますか。"
+                           "Y = はい、他 = いいえ");
+        inst_copy(a->status, sizeof(a->status), totpapp_status);
+        vault_last_use = lock_now_epoch();
+        break;
+    case COMPAT_GUI_TOTPAPP_LOCK:
+        vault_lock_now("manual");
+        totpapp_set_status("Locked. Enter the master password.",
+                           "ロック中です。マスターパスワードを"
+                           "入力してください");
+        a->state = (uint32_t)totpapp_state;
+        a->rows = 0;
+        a->input_len = 0;
+        inst_copy(a->status, sizeof(a->status), totpapp_status);
+        serial_write_line("totpapp: locked");
+        break;
+    default:
+        return -1;
+    }
+    a->rows = totpapp_loaded ? (uint32_t)totpapp_count : 0;
+    return 0;
+}
+
+/* ---- 秘密メモ (第40弾 50/110、委譲型) ----
+ * 暗号化ノート。タイトルも本文もマスターパスワードも
+ * すべてシェル側でのみ扱う: 入力は secnotes_secret_key
+ * がゲストへ届く前に横取りし (日本語入力の確定文字列も
+ * ime_key_common 経由でシェル側のバッファへ入る)、
+ * 一覧・表示・編集の平文はシェルがサーフェスの上に
+ * 重ね描きする。ゲストは件数・状態・入力長・状態文
+ * だけを受け取る。コピーは履歴に残らない経路を使う
+ * (クリップボード上限 1023 バイトで切り詰める場合は
+ * 状態文に明示する)。
+ *
+ * 保管方式: 認証アプリと同じ判断で、保管庫
+ * (vault.dat) へ項目として混ぜず、別ファイル
+ * secnotes.dat (保護ファイル、完全性ベースライン
+ * 対象) に seccore の認証付き暗号化コンテナ
+ * (AES-256-CTR + HMAC-SHA-256、KDF 反復 30000 回)
+ * で封じる。平文はディスクに書かない。マスター
+ * パスワードは保管庫と共通で、解錠・自動ロック
+ * (5 分)・画面ロック・明示ロックは保管庫と一体で
+ * 動く (どちらかで解錠すれば両方開き、ロックすれば
+ * 両方ゼロ化される)。開けない secnotes.dat は
+ * 上書きしない (保存を拒否する)。
+ * 上限: 32 件、タイトル 95 バイト、本文 2047 バイト。
+ * 編集は末尾への追加とバックスペースのみ (カーソル
+ * 移動なし)。監査記録にタイトル・本文・検索語は
+ * 含めない。 */
+#define SECNOTES_FILE "secnotes.dat"
+enum {
+    SECNOTES_ST_CREATE = 0,  /* 新規: マスター入力 */
+    SECNOTES_ST_CONFIRM = 1, /* 新規: 確認入力 */
+    SECNOTES_ST_LOCKED = 2,
+    SECNOTES_ST_OPEN = 3,    /* 一覧 */
+    SECNOTES_ST_VIEW = 4,    /* 表示 */
+    SECNOTES_ST_EDIT = 5,
+    SECNOTES_ST_SEARCH = 6,
+    SECNOTES_ST_DELETE = 7
+};
+static int secnotes_state = SECNOTES_ST_LOCKED;
+static secnotes_entry secnotes_entries[SECNOTES_MAX_ENTRIES];
+static int secnotes_count;
+static int secnotes_loaded;
+static int secnotes_load_failed;
+static char secnotes_status[160];
+static char secnotes_query[64];
+static int secnotes_filter[SECNOTES_MAX_ENTRIES];
+static int secnotes_filter_count;
+static int secnotes_edit_index; /* -1 = 新規 */
+static int secnotes_edit_field; /* 0 = タイトル 1 = 本文 */
+static secnotes_entry secnotes_edit;
+static int secnotes_view_index;
+static int secnotes_delete_index;
+static int secnotes_list_top;   /* ゲスト一覧の先頭行 */
+static int secnotes_view_scroll; /* ゲスト表示の開始行 */
+
+static void secnotes_set_status(const char *en, const char *ja) {
+    inst_copy(secnotes_status, sizeof(secnotes_status),
+              L(en, ja));
+}
+static void secnotes_refilter(void) {
+    secnotes_filter_count = 0;
+    for (int i = 0; i < secnotes_count; i++) {
+        if (secnotes_match(&secnotes_entries[i],
+                           secnotes_query)) {
+            secnotes_filter[secnotes_filter_count++] = i;
+        }
+    }
+}
+static void secnotes_lock_now(void) {
+    memset(secnotes_entries, 0, sizeof(secnotes_entries));
+    memset(&secnotes_edit, 0, sizeof(secnotes_edit));
+    memset(secnotes_query, 0, sizeof(secnotes_query));
+    secnotes_count = 0;
+    secnotes_filter_count = 0;
+    secnotes_loaded = 0;
+    secnotes_load_failed = 0;
+    secnotes_list_top = 0;
+    secnotes_view_scroll = 0;
+    secnotes_state = vfs_exists(VAULT_FILE)
+                         ? SECNOTES_ST_LOCKED
+                         : SECNOTES_ST_CREATE;
+}
+static int secnotes_save(void) {
+    if (secnotes_load_failed) return -1;
+    static char plain[SECNOTES_MAX_ENTRIES *
+                      (SECNOTES_TITLE_CAP +
+                       SECNOTES_BODY_CAP + 16)];
+    static uint8_t sealed[sizeof(plain) + SEC_OVERHEAD];
+    size_t plen = secnotes_serialize(secnotes_entries,
+                                     secnotes_count, plain,
+                                     sizeof(plain));
+    if (plen == 0 && secnotes_count > 0) return -1;
+    uint8_t salt[SEC_SALT_LEN], iv[SEC_IV_LEN];
+    entropy_reseed();
+    entropy_bytes(salt, sizeof(salt));
+    entropy_bytes(iv, sizeof(iv));
+    size_t slen = sec_seal(SEC_MAGIC_NOTES, vault_master, salt,
+                           iv, SEC_DEFAULT_ITERATIONS,
+                           (const uint8_t *)plain, plen, sealed,
+                           sizeof(sealed));
+    memset(plain, 0, sizeof(plain));
+    if (slen == 0) return -1;
+    int rc = vfs_write(SECNOTES_FILE, (const char *)sealed,
+                       slen);
+    memset(sealed, 0, sizeof(sealed));
+    if (rc != 0) return -1;
+    (void)persist_force_sync();
+    return 0;
+}
+static void secnotes_load(void) {
+    secnotes_loaded = 1;
+    secnotes_load_failed = 0;
+    secnotes_count = 0;
+    secnotes_refilter();
+    if (!vfs_exists(SECNOTES_FILE)) return;
+    size_t len = 0;
+    const char *data = vfs_read_ptr(SECNOTES_FILE, &len);
+    static char plain[SECNOTES_MAX_ENTRIES *
+                      (SECNOTES_TITLE_CAP +
+                       SECNOTES_BODY_CAP + 16)];
+    long n = data ? sec_open(SEC_MAGIC_NOTES, vault_master,
+                             (const uint8_t *)data, len,
+                             (uint8_t *)plain, sizeof(plain) - 1)
+                  : -1;
+    int parsed = -1;
+    if (n >= 0) {
+        plain[n] = '\0';
+        parsed = secnotes_parse(plain, (size_t)n,
+                                secnotes_entries,
+                                SECNOTES_MAX_ENTRIES);
+    }
+    memset(plain, 0, sizeof(plain));
+    if (parsed < 0) {
+        memset(secnotes_entries, 0, sizeof(secnotes_entries));
+        secnotes_count = 0;
+        secnotes_refilter();
+        secnotes_load_failed = 1;
+        secnotes_set_status(
+            "Secret Notes data could not be opened "
+            "(damaged, or a different master password). "
+            "It will not be overwritten.",
+            "秘密メモのデータを開けませんでした"
+            "(破損、または別のマスターパスワード)。"
+            "上書きはしません");
+        serial_write_line("secnotes: load refused");
+        audit_log_event("secnotes-load-fail",
+                        "secnotes.dat could not be opened");
+        return;
+    }
+    secnotes_count = parsed;
+    secnotes_refilter();
+}
+static int secnotes_vault_open(void) {
+    return vault_state == VAULT_ST_OPEN ||
+           vault_state == VAULT_ST_EDIT ||
+           vault_state == VAULT_ST_SEARCH ||
+           vault_state == VAULT_ST_DELETE;
+}
+/* 保管庫の解錠状態へ追随する。表示・編集・検索・
+ * 削除確認の最中はその状態を保つ。 */
+static void secnotes_sync_state(void) {
+    if (secnotes_state == SECNOTES_ST_CONFIRM) {
+        /* 作成の確認入力中はまだ解錠前なので保つ。 */
+        return;
+    }
+    if (secnotes_state == SECNOTES_ST_VIEW ||
+        secnotes_state == SECNOTES_ST_EDIT ||
+        secnotes_state == SECNOTES_ST_SEARCH ||
+        secnotes_state == SECNOTES_ST_DELETE) {
+        if (secnotes_vault_open()) return;
+        secnotes_lock_now();
+        return;
+    }
+    if (secnotes_vault_open()) {
+        if (!secnotes_loaded) secnotes_load();
+        secnotes_state = SECNOTES_ST_OPEN;
+    } else {
+        secnotes_state = vfs_exists(VAULT_FILE)
+                             ? SECNOTES_ST_LOCKED
+                             : SECNOTES_ST_CREATE;
+    }
+}
+static void secnotes_enter(void) {
+    secnotes_sync_state();
+    if (secnotes_state == SECNOTES_ST_CREATE) {
+        secnotes_set_status(
+            "No vault yet. Choose a master password "
+            "(8+ chars), then Enter.",
+            "保管庫がありません。マスターパスワード"
+            "(8文字以上)を決めて Enter");
+    } else if (secnotes_state == SECNOTES_ST_LOCKED) {
+        secnotes_set_status("Locked. Enter the master password.",
+                            "ロック中です。マスターパスワードを"
+                            "入力してください");
+    } else if (!secnotes_load_failed &&
+               secnotes_state == SECNOTES_ST_OPEN) {
+        secnotes_set_status("Unlocked.", "解錠中です");
+    }
+    memset(vault_input, 0, sizeof(vault_input));
+    serial_write_line("secnotes: opened");
+}
+static void draw_secnotes_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Secret Notes could not start.",
+                      "秘密メモを起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+void desktop_secnotes_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SECNOTES)) {
+        serial_write_line("appisol: no secnotes session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SECNOTES, &ev);
+}
+/* 折り返し桁数。ウィンドウ幅に合わせ、上限 76 桁。 */
+static int secnotes_cols(void) {
+    int cols = text_cols() - 2;
+    if (cols > 76) cols = 76;
+    if (cols < 20) cols = 20;
+    return cols;
+}
+/* ゲストの行 row (8px + row * CELL_H) へ平文を
+ * 重ね描きする。xoff は選択印などを避ける字下げ。 */
+static void secnotes_draw_line(int row, uint64_t xoff,
+                               const char *text, uint32_t fg) {
+    uint64_t y = text_y() + (uint64_t)(row * CELL_H);
+    uint64_t w = win_w() > 16 + xoff ? win_w() - 16 - xoff : 0;
+    fb_fill_rect(text_x() + xoff, y, w, (uint64_t)CELL_H,
+                 col_window_bg());
+    draw_text_small(text_x() + xoff, y, text, fg,
+                    col_window_bg());
+}
+/* 本文を rows 行分、scroll 行目から重ね描きする。
+ * scroll が負なら末尾が見えるよう自動で合わせる
+ * (編集中)。 */
+static void secnotes_draw_body(const char *body, int first_row,
+                               int rows, int scroll) {
+    int cols = secnotes_cols();
+    size_t len = strlen(body);
+    int total = secnotes_line_count(body, cols);
+    if (scroll < 0) {
+        scroll = total > rows ? total - rows : 0;
+    }
+    size_t pos = 0;
+    int line_no = 0;
+    while (pos < len && line_no < scroll + rows) {
+        size_t ll = 0;
+        size_t next = secnotes_wrap_next(body, len, pos, cols,
+                                         &ll);
+        if (line_no >= scroll) {
+            char buf[256];
+            size_t n = ll < sizeof(buf) - 1 ? ll
+                                            : sizeof(buf) - 1;
+            for (size_t k = 0; k < n; k++) buf[k] = body[pos + k];
+            buf[n] = '\0';
+            secnotes_draw_line(first_row + (line_no - scroll),
+                               0, buf, col_text());
+            memset(buf, 0, sizeof(buf));
+        }
+        if (next <= pos) break;
+        pos = next;
+        line_no++;
+        if (pos == len && len > 0 && body[len - 1] == '\n' &&
+            line_no < scroll + rows && line_no >= scroll) {
+            secnotes_draw_line(first_row + (line_no - scroll),
+                               0, "", col_text());
+            line_no++;
+        }
+    }
+    if (len == 0) {
+        secnotes_draw_line(first_row, 0,
+                           L("(empty body)", "(本文は空です)"),
+                           col_dim());
+    }
+}
+static void secnotes_draw_overlay(void) {
+    secnotes_sync_state();
+    if (!secnotes_loaded || secnotes_load_failed) return;
+    if (secnotes_state == SECNOTES_ST_OPEN ||
+        secnotes_state == SECNOTES_ST_SEARCH) {
+        if (secnotes_state == SECNOTES_ST_SEARCH) {
+            char buf[128];
+            inst_copy(buf, sizeof(buf), L("Search: ", "検索: "));
+            size_t p = strlen(buf);
+            for (size_t i = 0; secnotes_query[i] &&
+                               p + 2 < sizeof(buf); i++) {
+                buf[p++] = secnotes_query[i];
+            }
+            buf[p++] = '_';
+            buf[p] = '\0';
+            secnotes_draw_line(3, 0, buf, col_accent());
+            memset(buf, 0, sizeof(buf));
+        }
+        for (int i = 0; i < 16; i++) {
+            int idx = secnotes_list_top + i;
+            if (idx < 0 || idx >= secnotes_filter_count) break;
+            const secnotes_entry *e =
+                &secnotes_entries[secnotes_filter[idx]];
+            secnotes_draw_line(4 + i, 24, e->title, col_text());
+        }
+    } else if (secnotes_state == SECNOTES_ST_VIEW) {
+        if (secnotes_view_index < 0 ||
+            secnotes_view_index >= secnotes_count) {
+            return;
+        }
+        const secnotes_entry *e =
+            &secnotes_entries[secnotes_view_index];
+        secnotes_draw_line(3, 0, e->title, col_accent());
+        secnotes_draw_body(e->body, 4, 16,
+                           secnotes_view_scroll);
+    } else if (secnotes_state == SECNOTES_ST_EDIT) {
+        char buf[SECNOTES_TITLE_CAP + 2];
+        inst_copy(buf, sizeof(buf), secnotes_edit.title);
+        size_t p = strlen(buf);
+        if (secnotes_edit_field == 0 && p + 1 < sizeof(buf)) {
+            buf[p++] = '_';
+            buf[p] = '\0';
+        }
+        secnotes_draw_line(3, 0, buf, col_text());
+        memset(buf, 0, sizeof(buf));
+        secnotes_draw_body(secnotes_edit.body, 5, 15, -1);
+    }
+}
+/* 編集・検索バッファへ文字列を足す (IME 確定・
+ * 貼り付け・通常入力の共通経路)。制御文字は本文の
+ * 改行・タブ以外を捨てる。 */
+static char *secnotes_target_buf(size_t *cap, int *is_body) {
+    *is_body = 0;
+    if (secnotes_state == SECNOTES_ST_SEARCH) {
+        *cap = sizeof(secnotes_query);
+        return secnotes_query;
+    }
+    if (secnotes_edit_field == 0) {
+        *cap = sizeof(secnotes_edit.title);
+        return secnotes_edit.title;
+    }
+    *cap = sizeof(secnotes_edit.body);
+    *is_body = 1;
+    return secnotes_edit.body;
+}
+static void secnotes_append_text(const char *text) {
+    size_t cap = 0;
+    int is_body = 0;
+    char *buf = secnotes_target_buf(&cap, &is_body);
+    size_t n = strlen(buf);
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c < 0x20 || c == 0x7F) {
+            if (!(is_body && (c == '\n' || c == '\t'))) {
+                continue;
+            }
+        }
+        if (n + 1 >= cap) break;
+        buf[n++] = (char)c;
+        buf[n] = '\0';
+    }
+    if (secnotes_state == SECNOTES_ST_SEARCH) {
+        secnotes_refilter();
+    }
+}
+static void secnotes_backspace(void) {
+    size_t cap = 0;
+    int is_body = 0;
+    char *buf = secnotes_target_buf(&cap, &is_body);
+    (void)cap;
+    (void)is_body;
+    size_t n = strlen(buf);
+    if (n == 0) return;
+    size_t cut = secnotes_utf8_prev_len(buf, n);
+    memset(buf + n - cut, 0, cut);
+    buf[n - cut] = '\0';
+    if (secnotes_state == SECNOTES_ST_SEARCH) {
+        secnotes_refilter();
+    }
+}
+static void secnotes_edit_save(void) {
+    if (!secnotes_title_ok(secnotes_edit.title)) {
+        secnotes_set_status(
+            "Title is required (max 95 bytes, no tab/newline).",
+            "タイトルが必要です (最大95バイト、タブ・改行不可)");
+        return;
+    }
+    if (!secnotes_body_ok(secnotes_edit.body)) {
+        secnotes_set_status(
+            "Body has characters that cannot be stored.",
+            "本文に保存できない文字があります");
+        return;
+    }
+    int is_new = secnotes_edit_index < 0;
+    static secnotes_entry backup;
+    if (is_new) {
+        if (secnotes_count >= SECNOTES_MAX_ENTRIES) {
+            secnotes_set_status("Secret Notes is full (32 notes).",
+                                "秘密メモが上限です (32件)");
+            return;
+        }
+        secnotes_entries[secnotes_count++] = secnotes_edit;
+    } else {
+        backup = secnotes_entries[secnotes_edit_index];
+        secnotes_entries[secnotes_edit_index] = secnotes_edit;
+    }
+    if (secnotes_save() != 0) {
+        /* 保存できなければメモリ側も戻す。 */
+        if (is_new) {
+            secnotes_count--;
+            memset(&secnotes_entries[secnotes_count], 0,
+                   sizeof(secnotes_entry));
+        } else {
+            secnotes_entries[secnotes_edit_index] = backup;
+        }
+        memset(&backup, 0, sizeof(backup));
+        secnotes_set_status(
+            "Could not save the Secret Notes file.",
+            "秘密メモのファイルを保存できませんでした");
+        serial_write_line("secnotes: save refused");
+        return;
+    }
+    memset(&backup, 0, sizeof(backup));
+    memset(&secnotes_edit, 0, sizeof(secnotes_edit));
+    secnotes_state = SECNOTES_ST_OPEN;
+    secnotes_refilter();
+    secnotes_set_status("Saved (encrypted).",
+                        "保存しました (暗号化済み)");
+    serial_write_line(is_new ? "secnotes: note added"
+                             : "secnotes: note edited");
+    audit_log_event(is_new ? "secnotes-add" : "secnotes-edit",
+                    is_new ? "note added" : "note edited");
+}
+/* 秘密入力の横取り。1 = 消費した (ゲストへ渡さない)。
+ * 作成・解錠・編集・検索・削除確認の間は全キーを
+ * シェルで処理し、ゲストには再描画だけを届ける。
+ * 表示中は Esc だけを扱い、他はゲストへ渡す。
+ * 検索中は上下キーをゲストの選択移動に渡す。 */
+static int secnotes_secret_key(int c) {
+    secnotes_sync_state();
+    if (secnotes_state == SECNOTES_ST_OPEN) return 0;
+    if (secnotes_state == SECNOTES_ST_VIEW) {
+        if (c != 0x1B) return 0;
+        secnotes_state = SECNOTES_ST_OPEN;
+        vault_last_use = lock_now_epoch();
+        (void)sess_redraw_event(DESK_SECNOTES);
+        desktop_redraw();
+        return 1;
+    }
+    if (secnotes_state == SECNOTES_ST_SEARCH &&
+        (c == DESK_KEY_UP || c == DESK_KEY_DOWN)) {
+        return 0;
+    }
+    vault_last_use = lock_now_epoch();
+    if (secnotes_state == SECNOTES_ST_CREATE ||
+        secnotes_state == SECNOTES_ST_CONFIRM ||
+        secnotes_state == SECNOTES_ST_LOCKED) {
+        if (c == '\n' || c == '\r') {
+            if (secnotes_state == SECNOTES_ST_CREATE) {
+                if (strlen(vault_input) < 8) {
+                    secnotes_set_status(
+                        "Master password needs 8+ chars.",
+                        "マスターパスワードは8文字以上です");
+                } else {
+                    inst_copy(vault_master, sizeof(vault_master),
+                              vault_input);
+                    memset(vault_input, 0, sizeof(vault_input));
+                    secnotes_state = SECNOTES_ST_CONFIRM;
+                    secnotes_set_status(
+                        "Enter the same password again.",
+                        "同じパスワードをもう一度"
+                        "入力してください");
+                }
+            } else if (secnotes_state == SECNOTES_ST_CONFIRM) {
+                if (strcmp(vault_input, vault_master) != 0) {
+                    memset(vault_master, 0, sizeof(vault_master));
+                    memset(vault_input, 0, sizeof(vault_input));
+                    secnotes_state = SECNOTES_ST_CREATE;
+                    secnotes_set_status(
+                        "Did not match. Start over.",
+                        "一致しませんでした。最初からどうぞ");
+                    serial_write_line(
+                        "secnotes: create mismatch");
+                } else {
+                    vault_count = 0;
+                    secnotes_count = 0;
+                    secnotes_loaded = 1;
+                    secnotes_load_failed = 0;
+                    secnotes_refilter();
+                    memset(vault_input, 0, sizeof(vault_input));
+                    if (vault_save() == 0 &&
+                        secnotes_save() == 0) {
+                        vault_state = VAULT_ST_OPEN;
+                        vault_refilter();
+                        vault_last_use = lock_now_epoch();
+                        secnotes_state = SECNOTES_ST_OPEN;
+                        secnotes_set_status(
+                            "Created. N = new note.",
+                            "作成しました。N = 新規メモ");
+                        serial_write_line("secnotes: created");
+                        audit_log_event(
+                            "secnotes-create",
+                            "vault and secret notes created");
+                    } else {
+                        secnotes_set_status(
+                            "Could not create the files.",
+                            "ファイルを作成できませんでした");
+                        secnotes_state = SECNOTES_ST_CREATE;
+                    }
+                }
+            } else {
+                if (vault_try_unlock() == 0) {
+                    memset(vault_input, 0, sizeof(vault_input));
+                    secnotes_loaded = 0;
+                    secnotes_sync_state();
+                    if (!secnotes_load_failed) {
+                        secnotes_set_status("Unlocked.",
+                                            "解錠しました");
+                    }
+                    serial_write_line("secnotes: unlocked");
+                    audit_log_event("secnotes-unlock",
+                                    "unlocked");
+                } else {
+                    memset(vault_input, 0, sizeof(vault_input));
+                    secnotes_set_status(
+                        "Wrong master password (or damaged "
+                        "vault).",
+                        "マスターパスワードが違います"
+                        "(または保管庫が壊れています)");
+                    serial_write_line(
+                        "secnotes: unlock refused");
+                    audit_log_event(
+                        "secnotes-unlock-fail",
+                        "wrong master password");
+                }
+            }
+        } else if (c == 0x7F || c == 0x08) {
+            size_t n = strlen(vault_input);
+            if (n > 0) vault_input[n - 1] = '\0';
+        } else if (c >= 32 && c < 127) {
+            size_t n = strlen(vault_input);
+            if (n + 1 < sizeof(vault_input)) {
+                vault_input[n] = (char)c;
+                vault_input[n + 1] = '\0';
+            }
+        } else if (c == 0x1B) {
+            memset(vault_input, 0, sizeof(vault_input));
+            switch_mode(DESK_TERMINAL);
+            return 1;
+        }
+        (void)sess_redraw_event(DESK_SECNOTES);
+        desktop_redraw();
+        return 1;
+    }
+    if (secnotes_state == SECNOTES_ST_EDIT ||
+        secnotes_state == SECNOTES_ST_SEARCH) {
+        int searching = secnotes_state == SECNOTES_ST_SEARCH;
+        if (c == 0x1B && ime_active()) {
+            /* 変換中はまず変換を取り消す。 */
+            char dummy[8];
+            ime_feed(0x1B, dummy, sizeof(dummy));
+            desktop_redraw();
+            return 1;
+        }
+        if (c == 0xA2) {
+            /* Ctrl+V: クリップボードからシェル側で貼る
+             * (ゲストへは渡さない)。 */
+            size_t n = 0;
+            const char *clip = desktop_clipboard_get(&n);
+            if (clip != NULL && n > 0) {
+                static char paste[SECNOTES_BODY_CAP];
+                size_t m = n < sizeof(paste) - 1
+                               ? n
+                               : sizeof(paste) - 1;
+                for (size_t i = 0; i < m; i++) paste[i] = clip[i];
+                paste[m] = '\0';
+                secnotes_append_text(paste);
+                memset(paste, 0, sizeof(paste));
+            }
+        } else if (c == 0xC2 && !searching) {
+            /* Ctrl+S: 保存。 */
+            secnotes_edit_save();
+        } else if (ime_key_common(c, secnotes_append_text)) {
+            /* IME が消費した (確定文字列はシェル側の
+             * バッファへ入った)。 */
+        } else if (c == '\t' && !searching) {
+            secnotes_edit_field = secnotes_edit_field ? 0 : 1;
+        } else if (c == '\n' || c == '\r') {
+            if (searching) {
+                secnotes_state = SECNOTES_ST_OPEN;
+            } else if (secnotes_edit_field == 0) {
+                secnotes_edit_field = 1;
+            } else {
+                secnotes_append_text("\n");
+            }
+        } else if (c == 0x1B) {
+            if (searching) {
+                secnotes_state = SECNOTES_ST_OPEN;
+            } else {
+                memset(&secnotes_edit, 0,
+                       sizeof(secnotes_edit));
+                secnotes_state = SECNOTES_ST_OPEN;
+                secnotes_set_status("Edit cancelled.",
+                                    "編集を取り消しました");
+            }
+        } else if (c == 0x7F || c == 0x08) {
+            secnotes_backspace();
+        } else if (c >= 32 && c < 127) {
+            char one[2] = {(char)c, '\0'};
+            secnotes_append_text(one);
+        }
+        (void)sess_redraw_event(DESK_SECNOTES);
+        desktop_redraw();
+        return 1;
+    }
+    if (secnotes_state == SECNOTES_ST_DELETE) {
+        if (c == 'y' || c == 'Y') {
+            int idx = secnotes_delete_index;
+            if (idx >= 0 && idx < secnotes_count) {
+                memset(&secnotes_entries[idx], 0,
+                       sizeof(secnotes_entry));
+                for (int i = idx + 1; i < secnotes_count; i++) {
+                    secnotes_entries[i - 1] =
+                        secnotes_entries[i];
+                }
+                secnotes_count--;
+                memset(&secnotes_entries[secnotes_count], 0,
+                       sizeof(secnotes_entry));
+                secnotes_refilter();
+                if (secnotes_save() == 0) {
+                    secnotes_set_status("Deleted.",
+                                        "削除しました");
+                    serial_write_line(
+                        "secnotes: note deleted");
+                    audit_log_event("secnotes-delete",
+                                    "note deleted");
+                } else {
+                    secnotes_set_status(
+                        "Could not save the Secret Notes file.",
+                        "秘密メモのファイルを"
+                        "保存できませんでした");
+                }
+            }
+            secnotes_state = SECNOTES_ST_OPEN;
+        } else {
+            secnotes_state = SECNOTES_ST_OPEN;
+            secnotes_set_status("Delete cancelled.",
+                                "削除を取り消しました");
+        }
+        (void)sess_redraw_event(DESK_SECNOTES);
+        desktop_redraw();
+        return 1;
+    }
+    return 0;
+}
+static int sess_secnotes_io(compat_gui_secnotes *a) {
+    if (!sess_caller_is(DESK_SECNOTES,
+                        "secnotes delegation from another app")) {
+        return -1;
+    }
+    vault_poll();
+    secnotes_sync_state();
+    a->result = 0;
+    a->state = (uint32_t)secnotes_state;
+    a->rows = secnotes_loaded
+                  ? (uint32_t)secnotes_filter_count
+                  : 0;
+    a->total = secnotes_loaded ? (uint32_t)secnotes_count : 0;
+    a->field = (uint32_t)secnotes_edit_field;
+    a->body_len = 0;
+    a->body_lines = 0;
+    if (secnotes_state == SECNOTES_ST_VIEW &&
+        secnotes_view_index >= 0 &&
+        secnotes_view_index < secnotes_count) {
+        const char *body =
+            secnotes_entries[secnotes_view_index].body;
+        a->body_len = (uint32_t)strlen(body);
+        a->body_lines =
+            (uint32_t)secnotes_line_count(body,
+                                          secnotes_cols());
+    }
+    if (secnotes_state == SECNOTES_ST_EDIT) {
+        a->input_len = (uint32_t)strlen(
+            secnotes_edit_field == 0 ? secnotes_edit.title
+                                     : secnotes_edit.body);
+    } else if (secnotes_state == SECNOTES_ST_SEARCH) {
+        a->input_len = (uint32_t)strlen(secnotes_query);
+    } else if (secnotes_state == SECNOTES_ST_OPEN ||
+               secnotes_state == SECNOTES_ST_VIEW ||
+               secnotes_state == SECNOTES_ST_DELETE) {
+        a->input_len = 0;
+    } else {
+        a->input_len = (uint32_t)strlen(vault_input);
+    }
+    inst_copy(a->status, sizeof(a->status), secnotes_status);
+    switch (a->op) {
+    case COMPAT_GUI_SECNOTES_LIST:
+        /* ゲストの表示範囲を重ね描きと合わせる。 */
+        secnotes_list_top = (int)a->index;
+        if (secnotes_list_top < 0) secnotes_list_top = 0;
+        if (secnotes_list_top > SECNOTES_MAX_ENTRIES) {
+            secnotes_list_top = SECNOTES_MAX_ENTRIES;
+        }
+        secnotes_view_scroll = (int)a->field;
+        if (secnotes_view_scroll < 0) secnotes_view_scroll = 0;
+        break;
+    case COMPAT_GUI_SECNOTES_BEGIN_ADD:
+        if (secnotes_state != SECNOTES_ST_OPEN ||
+            secnotes_load_failed) {
+            a->result = 1;
+            break;
+        }
+        if (secnotes_count >= SECNOTES_MAX_ENTRIES) {
+            secnotes_set_status("Secret Notes is full (32 notes).",
+                                "秘密メモが上限です (32件)");
+            inst_copy(a->status, sizeof(a->status),
+                      secnotes_status);
+            a->result = 1;
+            break;
+        }
+        memset(&secnotes_edit, 0, sizeof(secnotes_edit));
+        secnotes_edit_index = -1;
+        secnotes_edit_field = 0;
+        secnotes_state = SECNOTES_ST_EDIT;
+        a->state = (uint32_t)secnotes_state;
+        a->field = 0;
+        a->input_len = 0;
+        secnotes_set_status(
+            "Type the title, then Enter for the body. "
+            "Ctrl+S saves.",
+            "タイトルを入力し、Enter で本文へ。"
+            "Ctrl+S で保存");
+        inst_copy(a->status, sizeof(a->status), secnotes_status);
+        break;
+    case COMPAT_GUI_SECNOTES_BEGIN_EDIT:
+        if ((secnotes_state != SECNOTES_ST_OPEN &&
+             secnotes_state != SECNOTES_ST_VIEW) ||
+            secnotes_load_failed ||
+            (int)a->index >= secnotes_filter_count) {
+            a->result = 1;
+            break;
+        }
+        secnotes_edit_index = secnotes_filter[a->index];
+        secnotes_edit = secnotes_entries[secnotes_edit_index];
+        secnotes_edit_field = 0;
+        secnotes_state = SECNOTES_ST_EDIT;
+        a->state = (uint32_t)secnotes_state;
+        a->field = 0;
+        break;
+    case COMPAT_GUI_SECNOTES_VIEW:
+        if (secnotes_state != SECNOTES_ST_OPEN ||
+            (int)a->index >= secnotes_filter_count) {
+            a->result = 1;
+            break;
+        }
+        secnotes_view_index = secnotes_filter[a->index];
+        secnotes_view_scroll = 0;
+        secnotes_state = SECNOTES_ST_VIEW;
+        a->state = (uint32_t)secnotes_state;
+        a->body_len = (uint32_t)strlen(
+            secnotes_entries[secnotes_view_index].body);
+        a->body_lines = (uint32_t)secnotes_line_count(
+            secnotes_entries[secnotes_view_index].body,
+            secnotes_cols());
+        break;
+    case COMPAT_GUI_SECNOTES_DELETE:
+        if ((secnotes_state != SECNOTES_ST_OPEN &&
+             secnotes_state != SECNOTES_ST_VIEW) ||
+            secnotes_load_failed ||
+            (int)a->index >= secnotes_filter_count) {
+            a->result = 1;
+            break;
+        }
+        secnotes_delete_index = secnotes_filter[a->index];
+        secnotes_state = SECNOTES_ST_DELETE;
+        a->state = (uint32_t)secnotes_state;
+        secnotes_set_status(
+            "Delete this note? Y = yes, other = no.",
+            "このメモを削除しますか。Y = はい、他 = いいえ");
+        inst_copy(a->status, sizeof(a->status), secnotes_status);
+        break;
+    case COMPAT_GUI_SECNOTES_COPY: {
+        if ((secnotes_state != SECNOTES_ST_OPEN &&
+             secnotes_state != SECNOTES_ST_VIEW) ||
+            (int)a->index >= secnotes_filter_count) {
+            a->result = 1;
+            break;
+        }
+        const char *body =
+            secnotes_entries[secnotes_filter[a->index]].body;
+        size_t blen = strlen(body);
+        desktop_clipboard_set_secret(body, blen);
+        if (blen > 1023) {
+            secnotes_set_status(
+                "Copied first 1023 bytes (clipboard limit; "
+                "not kept in history).",
+                "先頭1023バイトをコピーしました"
+                "(クリップボード上限。履歴には残りません)");
+        } else {
+            secnotes_set_status(
+                "Copied (not kept in clipboard history).",
+                "コピーしました (履歴には残りません)");
+        }
+        inst_copy(a->status, sizeof(a->status), secnotes_status);
+        serial_write_line("secnotes: copied (no history)");
+        audit_log_event("secnotes-copy", "body copied");
+        break;
+    }
+    case COMPAT_GUI_SECNOTES_LOCK:
+        vault_lock_now("manual");
+        secnotes_set_status("Locked. Enter the master password.",
+                            "ロック中です。マスターパスワードを"
+                            "入力してください");
+        a->state = (uint32_t)secnotes_state;
+        a->rows = 0;
+        a->total = 0;
+        a->input_len = 0;
+        inst_copy(a->status, sizeof(a->status), secnotes_status);
+        serial_write_line("secnotes: locked");
+        audit_log_event("secnotes-lock", "manual lock");
+        break;
+    case COMPAT_GUI_SECNOTES_SEARCH:
+        if (secnotes_state != SECNOTES_ST_OPEN) {
+            a->result = 1;
+            break;
+        }
+        secnotes_state = SECNOTES_ST_SEARCH;
+        a->state = (uint32_t)secnotes_state;
+        audit_log_event("secnotes-search", "search started");
+        break;
+    case COMPAT_GUI_SECNOTES_CLEAR_SEARCH:
+        memset(secnotes_query, 0, sizeof(secnotes_query));
+        secnotes_refilter();
+        a->rows = (uint32_t)secnotes_filter_count;
+        break;
+    default:
+        return -1;
+    }
+    if (secnotes_vault_open()) {
+        vault_last_use = lock_now_epoch();
+    }
+    a->rows = secnotes_loaded
+                  ? (uint32_t)secnotes_filter_count
+                  : 0;
+    a->total = secnotes_loaded ? (uint32_t)secnotes_count : 0;
+    if (a->op == COMPAT_GUI_SECNOTES_LOCK) {
+        a->rows = 0;
+        a->total = 0;
+    }
+    return 0;
+}
+
+/* ---- 証明書マネージャー (第39弾、委譲型) ----
+ * 実在する信頼材料の一覧と詳細表示:
+ *  - TLS ピン: browser_pins.txt (ブラウザと API
+ *    クライアントが共有する trust-on-first-use の
+ *    ピンストア。"host 指紋" の行形式で、登録日時や
+ *    有効期限は記録されていない)。
+ *  - メールピン: mail.conf の cert_pin (単一)。
+ *  - 組み込み更新検証鍵: ML-DSA-44 公開鍵
+ *    (shell/pq_key.h)。対応する秘密鍵は OS の外。
+ *  - 公開鍵ファイル: store.pub (ストア署名の信頼の
+ *    根) / drvroot.pub (ドライバ署名の信頼の根) /
+ *    pqsign.pub (ML-DSA-44) / pqkem.pub (ML-KEM-768)。
+ *  - 秘密鍵ファイル: *.key の存在と用途だけ。中身も
+ *    指紋も出さない (ゲストからも保護対象)。
+ *  - 証明書ファイル: VFS 上の *.pem/*.der/*.crt を
+ *    certcore で解析表示。秘密鍵 PEM/DER は中身を
+ *    表示しない。
+ * ピン削除は信頼判断なので管理者専用。確認を挟み、
+ * 監査記録を残す。削除後は次回接続で提示された
+ * 証明書が新たにピン留めされる (TOFU) ことを UI に
+ * 明示する。一般ユーザーの削除試行は監査記録付きで
+ * 拒否する。一覧・詳細の閲覧は一般ユーザーも可
+ * (公開情報だけのため)。 */
+#define CERTMGR_MAX_ROWS 96
+#define CERTMGR_MAX_LINES 24
+typedef struct {
+    int kind;
+    char name[96];
+    char summary[128];
+    char fp[65];  /* ピン・公開鍵・更新鍵の指紋 */
+    char aux[96]; /* 用途キー / メールホスト等 */
+    uint32_t size;
+} certmgr_row;
+static certmgr_row certmgr_rows[CERTMGR_MAX_ROWS];
+static int certmgr_count;
+static int certmgr_state; /* 0 = 通常、1 = 削除確認中 */
+static int certmgr_detail_open; /* 詳細表示中 (Esc 配送判定) */
+static int certmgr_pending_kind;
+static char certmgr_pending_host[96];
+static char certmgr_status[192];
+static char certmgr_lines[CERTMGR_MAX_LINES][192];
+static int certmgr_line_count;
+static uint8_t certmgr_der[CERTCORE_MAX_INPUT];
+
+static void certmgr_set_status(const char *en, const char *ja) {
+    inst_copy(certmgr_status, sizeof(certmgr_status), L(en, ja));
+}
+
+static void certmgr_hex32(const uint8_t *data, size_t len,
+                          char *out) {
+    static const char hexd[] = "0123456789ABCDEF";
+    uint8_t digest[32];
+    crypto_sha256(data, len, digest);
+    for (int i = 0; i < 32; i++) {
+        out[i * 2] = hexd[digest[i] >> 4];
+        out[i * 2 + 1] = hexd[digest[i] & 0xF];
+    }
+    out[64] = '\0';
+}
+
+static certmgr_row *certmgr_add_row(int kind, const char *name) {
+    if (certmgr_count >= CERTMGR_MAX_ROWS) {
+        return NULL;
+    }
+    certmgr_row *r = &certmgr_rows[certmgr_count++];
+    memset(r, 0, sizeof(*r));
+    r->kind = kind;
+    inst_copy(r->name, sizeof(r->name), name);
+    return r;
+}
+
+/* 公開鍵/秘密鍵ファイルの用途表。expected は公開鍵の
+ * 既定長 (0 = 不定)。 */
+static const struct {
+    const char *file;
+    int kind;
+    uint32_t expected;
+    const char *alg_en;
+    const char *alg_ja;
+    const char *use_en;
+    const char *use_ja;
+} certmgr_key_files[] = {
+    {"store.pub", COMPAT_GUI_CERTMGR_KIND_PUBKEY, 1312,
+     "ML-DSA-44", "ML-DSA-44",
+     "Store package signing trust root",
+     "ストアのパッケージ署名の信頼の根"},
+    {"drvroot.pub", COMPAT_GUI_CERTMGR_KIND_PUBKEY, 1312,
+     "ML-DSA-44", "ML-DSA-44",
+     "Driver signing trust root",
+     "ドライバ署名の信頼の根"},
+    {"pqsign.pub", COMPAT_GUI_CERTMGR_KIND_PUBKEY, 1312,
+     "ML-DSA-44", "ML-DSA-44",
+     "ML-DSA signing public key",
+     "ML-DSA 署名用公開鍵"},
+    {"pqkem.pub", COMPAT_GUI_CERTMGR_KIND_PUBKEY, 1184,
+     "ML-KEM-768", "ML-KEM-768",
+     "ML-KEM key exchange public key",
+     "ML-KEM 鍵交換用公開鍵"},
+    {"store.key", COMPAT_GUI_CERTMGR_KIND_PRIVKEY, 0,
+     "ML-DSA-44", "ML-DSA-44",
+     "Store package signing private key",
+     "ストアのパッケージ署名用秘密鍵"},
+    {"drvroot.key", COMPAT_GUI_CERTMGR_KIND_PRIVKEY, 0,
+     "ML-DSA-44", "ML-DSA-44",
+     "Driver signing private key",
+     "ドライバ署名用秘密鍵"},
+    {"pqsign.key", COMPAT_GUI_CERTMGR_KIND_PRIVKEY, 0,
+     "ML-DSA-44", "ML-DSA-44",
+     "ML-DSA signing private key",
+     "ML-DSA 署名用秘密鍵"},
+    {"pqkem.key", COMPAT_GUI_CERTMGR_KIND_PRIVKEY, 0,
+     "ML-KEM-768", "ML-KEM-768",
+     "ML-KEM key exchange private key",
+     "ML-KEM 鍵交換用秘密鍵"},
+};
+#define CERTMGR_KEY_FILE_COUNT \
+    ((int)(sizeof(certmgr_key_files) / \
+           sizeof(certmgr_key_files[0])))
+
+static void certmgr_rescan(void) {
+    certmgr_count = 0;
+    /* TLS ピン (browser_pins.txt)。 */
+    size_t len = 0;
+    const char *pins = vfs_read_ptr("browser_pins.txt", &len);
+    if (pins != NULL) {
+        int n = certcore_pin_count(pins, len);
+        for (int i = 0; i < n; i++) {
+            char host[96];
+            char fp[65];
+            if (certcore_pin_get(pins, len, i, host,
+                                 sizeof(host), fp,
+                                 sizeof(fp)) != 0) {
+                continue;
+            }
+            certmgr_row *r = certmgr_add_row(
+                COMPAT_GUI_CERTMGR_KIND_PIN, host);
+            if (r == NULL) {
+                break;
+            }
+            inst_copy(r->fp, sizeof(r->fp), fp);
+            size_t p = 0;
+            buf_cat(r->summary, sizeof(r->summary), &p,
+                    L("SHA-256 ", "SHA-256 "));
+            /* 指紋の先頭 16 桁だけ一覧に出す。 */
+            char head[17];
+            memcpy(head, fp, 16);
+            head[16] = '\0';
+            buf_cat(r->summary, sizeof(r->summary), &p, head);
+            buf_cat(r->summary, sizeof(r->summary), &p, "...");
+        }
+    }
+    /* メールピン (mail.conf の cert_pin)。 */
+    {
+        mail_config cfg;
+        mail_config_defaults(&cfg);
+        size_t mlen = 0;
+        const char *mtext = vfs_read_ptr("mail.conf", &mlen);
+        if (mtext != NULL) {
+            mail_config_parse(&cfg, mtext, mlen);
+        }
+        if (cfg.cert_pin[0] != '\0') {
+            const char *host = cfg.imap_host[0] != '\0'
+                                   ? cfg.imap_host
+                               : cfg.pop3_host[0] != '\0'
+                                   ? cfg.pop3_host
+                                   : cfg.smtp_host;
+            certmgr_row *r = certmgr_add_row(
+                COMPAT_GUI_CERTMGR_KIND_MAILPIN,
+                host[0] != '\0' ? host : "mail.conf");
+            if (r != NULL) {
+                inst_copy(r->fp, sizeof(r->fp), cfg.cert_pin);
+                inst_copy(r->aux, sizeof(r->aux), host);
+                size_t p = 0;
+                buf_cat(r->summary, sizeof(r->summary), &p,
+                        L("SHA-256 ", "SHA-256 "));
+                char head[17];
+                size_t fl = strlen(cfg.cert_pin);
+                size_t hn = fl < 16 ? fl : 16;
+                memcpy(head, cfg.cert_pin, hn);
+                head[hn] = '\0';
+                buf_cat(r->summary, sizeof(r->summary), &p,
+                        head);
+                buf_cat(r->summary, sizeof(r->summary), &p,
+                        "...");
+            }
+        }
+    }
+    /* 組み込み更新検証鍵 (常時存在)。 */
+    {
+        certmgr_row *r = certmgr_add_row(
+            COMPAT_GUI_CERTMGR_KIND_UPDATEKEY,
+            L("Update verification key",
+              "更新検証鍵 (組み込み)"));
+        if (r != NULL) {
+            certmgr_hex32(PQ_UPDATE_PK, PQ_UPDATE_PK_LEN, r->fp);
+            r->size = PQ_UPDATE_PK_LEN;
+            inst_copy(r->summary, sizeof(r->summary),
+                      L("ML-DSA-44, built into the OS",
+                        "ML-DSA-44、OS 組み込み"));
+        }
+    }
+    /* 公開鍵 / 秘密鍵ファイル (存在するものだけ)。 */
+    for (int i = 0; i < CERTMGR_KEY_FILE_COUNT; i++) {
+        size_t klen = 0;
+        const char *data =
+            vfs_read_ptr(certmgr_key_files[i].file, &klen);
+        if (data == NULL) {
+            continue;
+        }
+        certmgr_row *r = certmgr_add_row(
+            certmgr_key_files[i].kind,
+            certmgr_key_files[i].file);
+        if (r == NULL) {
+            break;
+        }
+        r->size = (uint32_t)klen;
+        size_t p = 0;
+        /* aux には用途表の番号を入れる。 */
+        r->aux[0] = (char)('0' + i);
+        r->aux[1] = '\0';
+        p = 0;
+        buf_cat(r->summary, sizeof(r->summary), &p,
+                L(certmgr_key_files[i].alg_en,
+                  certmgr_key_files[i].alg_ja));
+        buf_cat(r->summary, sizeof(r->summary), &p, ", ");
+        buf_cat(r->summary, sizeof(r->summary), &p,
+                L(certmgr_key_files[i].use_en,
+                  certmgr_key_files[i].use_ja));
+        if (certmgr_key_files[i].kind ==
+            COMPAT_GUI_CERTMGR_KIND_PUBKEY) {
+            /* 公開鍵だけ指紋を出す。秘密鍵は出さない。 */
+            certmgr_hex32((const uint8_t *)data, klen, r->fp);
+        }
+    }
+    /* 証明書ファイル (名前順)。 */
+    int total = vfs_file_count();
+    int first_cert = certmgr_count;
+    for (int i = 0; i < total; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL || !certcore_name_is_cert(name)) {
+            continue;
+        }
+        if (strchr(name, '/') != NULL) {
+            continue;
+        }
+        size_t flen = 0;
+        if (vfs_read_ptr(name, &flen) == NULL) {
+            continue;
+        }
+        certmgr_row *r = certmgr_add_row(
+            COMPAT_GUI_CERTMGR_KIND_CERTFILE, name);
+        if (r == NULL) {
+            break;
+        }
+        r->size = (uint32_t)flen;
+        size_t p = 0;
+        buf_cat_uint(r->summary, sizeof(r->summary), &p,
+                     (unsigned)flen);
+        buf_cat(r->summary, sizeof(r->summary), &p, " B");
+        if (vfs_is_builtin(name)) {
+            buf_cat(r->summary, sizeof(r->summary), &p,
+                    L(" (built-in sample)",
+                      " (組み込みサンプル)"));
+        }
+    }
+    for (int i = first_cert + 1; i < certmgr_count; i++) {
+        certmgr_row tmp = certmgr_rows[i];
+        int j = i - 1;
+        while (j >= first_cert &&
+               strcmp(certmgr_rows[j].name, tmp.name) > 0) {
+            certmgr_rows[j + 1] = certmgr_rows[j];
+            j--;
+        }
+        certmgr_rows[j + 1] = tmp;
+    }
+}
+
+static void certmgr_enter(void) {
+    certmgr_state = 0;
+    certmgr_pending_host[0] = '\0';
+    if (certmgr_status[0] == '\0') {
+        certmgr_set_status(
+            "Pins, keys and certificate files on this device.",
+            "この端末にあるピン・鍵・証明書ファイルです");
+    }
+    certmgr_rescan();
+    serial_write_line("certmgr: opened");
+    serial_write("certmgr: rows=");
+    char num[12];
+    size_t p = 0;
+    num[0] = '\0';
+    buf_cat_uint(num, sizeof(num), &p, (unsigned)certmgr_count);
+    serial_write_line(num);
+}
+
+static void draw_certmgr_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Certificate Manager could not start.",
+                      "証明書マネージャーを起動できませんでした"),
+                    col_text(), col_window_bg());
+}
+
+void desktop_certmgr_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CERTMGR)) {
+        serial_write_line("appisol: no certmgr session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CERTMGR, &ev);
+}
+
+static void certmgr_line(const char *en_label,
+                         const char *ja_label,
+                         const char *value) {
+    if (certmgr_line_count >= CERTMGR_MAX_LINES) {
+        return;
+    }
+    char *dst = certmgr_lines[certmgr_line_count++];
+    size_t p = 0;
+    dst[0] = '\0';
+    if (en_label != NULL) {
+        buf_cat(dst, 192, &p, L(en_label, ja_label));
+        buf_cat(dst, 192, &p, ": ");
+    }
+    buf_cat(dst, 192, &p, value);
+}
+
+static const char *certmgr_reason_en(int rc) {
+    switch (rc) {
+    case CERTCORE_ERR_TOO_LARGE: return "file is too large";
+    case CERTCORE_ERR_TRUNCATED:
+        return "truncated or inconsistent lengths";
+    case CERTCORE_ERR_DEPTH: return "nesting too deep";
+    case CERTCORE_ERR_ELEMENTS: return "too many elements";
+    case CERTCORE_ERR_PEM: return "not valid PEM";
+    case CERTCORE_ERR_PEM_LABEL:
+        return "unsupported PEM label";
+    case CERTCORE_ERR_TIME: return "invalid validity dates";
+    case CERTCORE_ERR_OID: return "invalid object identifier";
+    default: return "not an X.509 certificate structure";
+    }
+}
+static const char *certmgr_reason_ja(int rc) {
+    switch (rc) {
+    case CERTCORE_ERR_TOO_LARGE: return "ファイルが大きすぎます";
+    case CERTCORE_ERR_TRUNCATED:
+        return "切り詰め、または長さが不整合です";
+    case CERTCORE_ERR_DEPTH: return "入れ子が深すぎます";
+    case CERTCORE_ERR_ELEMENTS: return "要素が多すぎます";
+    case CERTCORE_ERR_PEM: return "PEM として不正です";
+    case CERTCORE_ERR_PEM_LABEL: return "未対応の PEM ラベルです";
+    case CERTCORE_ERR_TIME: return "有効期間の形式が不正です";
+    case CERTCORE_ERR_OID: return "OID が不正です";
+    default: return "X.509 証明書の構造ではありません";
+    }
+}
+
+static void certmgr_build_detail(const certmgr_row *r,
+                                 int log_it) {
+    certmgr_line_count = 0;
+    char num[32];
+    size_t p;
+    switch (r->kind) {
+    case COMPAT_GUI_CERTMGR_KIND_PIN:
+        certmgr_line("Host", "ホスト", r->name);
+        certmgr_line("Source", "登録経路",
+                     L("browser_pins.txt (browser / API "
+                       "client, trust on first use)",
+                       "browser_pins.txt (ブラウザ / API"
+                       "クライアント、初回接続時に信頼)"));
+        certmgr_line("SHA-256 fingerprint", "SHA-256 指紋",
+                     r->fp);
+        certmgr_line("Expiry", "有効期限",
+                     L("none recorded (the pin store keeps "
+                       "no dates)",
+                       "なし (ピンの記録に日付は含まれません)"));
+        certmgr_line(NULL, NULL,
+                     L("D deletes this pin (admin only). "
+                       "The next connection will pin the "
+                       "certificate it sees.",
+                       "D で削除 (管理者のみ)。次回接続時に"
+                       "提示された証明書を新たにピン留め"
+                       "します"));
+        break;
+    case COMPAT_GUI_CERTMGR_KIND_MAILPIN:
+        certmgr_line("Host", "ホスト",
+                     r->aux[0] != '\0'
+                         ? r->aux
+                         : L("(not set)", "(未設定)"));
+        certmgr_line("Source", "登録経路",
+                     L("mail.conf cert_pin (mail server)",
+                       "mail.conf の cert_pin (メールサーバー)"));
+        certmgr_line("SHA-256 fingerprint", "SHA-256 指紋",
+                     r->fp);
+        certmgr_line("Expiry", "有効期限",
+                     L("none recorded", "なし (記録なし)"));
+        certmgr_line(NULL, NULL,
+                     L("D deletes this pin (admin only). "
+                       "Mail over TLS will need a new pin.",
+                       "D で削除 (管理者のみ)。TLS メールには"
+                       "新しいピンが必要になります"));
+        break;
+    case COMPAT_GUI_CERTMGR_KIND_UPDATEKEY:
+        certmgr_line("Key", "鍵",
+                     L("Update verification key (built in)",
+                       "更新検証鍵 (OS 組み込み)"));
+        certmgr_line("Algorithm", "アルゴリズム", "ML-DSA-44");
+        certmgr_line("Use", "用途",
+                     L("Verifies update manifest signatures",
+                       "更新マニフェストの署名検証"));
+        p = 0;
+        num[0] = '\0';
+        buf_cat_uint(num, sizeof(num), &p, (unsigned)r->size);
+        buf_cat(num, sizeof(num), &p, " B");
+        certmgr_line("Public key size", "公開鍵サイズ", num);
+        certmgr_line("SHA-256 fingerprint", "SHA-256 指紋",
+                     r->fp);
+        certmgr_line("Expiry", "有効期限",
+                     L("none (built-in trust root)",
+                       "なし (組み込みの信頼の根)"));
+        break;
+    case COMPAT_GUI_CERTMGR_KIND_PUBKEY:
+    case COMPAT_GUI_CERTMGR_KIND_PRIVKEY: {
+        int ki = r->aux[0] - '0';
+        if (ki < 0 || ki >= CERTMGR_KEY_FILE_COUNT) {
+            ki = 0;
+        }
+        certmgr_line("File", "ファイル", r->name);
+        certmgr_line("Algorithm", "アルゴリズム",
+                     L(certmgr_key_files[ki].alg_en,
+                       certmgr_key_files[ki].alg_ja));
+        certmgr_line("Use", "用途",
+                     L(certmgr_key_files[ki].use_en,
+                       certmgr_key_files[ki].use_ja));
+        p = 0;
+        num[0] = '\0';
+        buf_cat_uint(num, sizeof(num), &p, (unsigned)r->size);
+        buf_cat(num, sizeof(num), &p, " B");
+        if (certmgr_key_files[ki].expected != 0) {
+            buf_cat(num, sizeof(num), &p,
+                    r->size == certmgr_key_files[ki].expected
+                        ? L(" (expected size)",
+                            " (既定サイズ)")
+                        : L(" (unexpected size!)",
+                            " (既定サイズと違います)"));
+        }
+        certmgr_line("Size", "サイズ", num);
+        if (r->kind == COMPAT_GUI_CERTMGR_KIND_PUBKEY) {
+            certmgr_line("SHA-256 fingerprint", "SHA-256 指紋",
+                         r->fp);
+        } else {
+            certmgr_line(NULL, NULL,
+                         L("Private key (not shown). Its "
+                           "contents and fingerprint are "
+                           "never displayed.",
+                           "秘密鍵 (表示しない)。中身も指紋も"
+                           "表示しません"));
+        }
+        certmgr_line("Expiry", "有効期限",
+                     L("none recorded", "なし (記録なし)"));
+        break;
+    }
+    default: { /* 証明書ファイル */
+        certmgr_line("File", "ファイル", r->name);
+        size_t flen = 0;
+        const char *data = vfs_read_ptr(r->name, &flen);
+        if (data == NULL) {
+            certmgr_line(NULL, NULL,
+                         L("File not found.",
+                           "ファイルが見つかりません"));
+            break;
+        }
+        if (flen > CERTCORE_MAX_INPUT) {
+            certmgr_line(NULL, NULL,
+                         L("Too large to parse (64KB limit).",
+                           "大きすぎて解析できません "
+                           "(上限 64KB)"));
+            break;
+        }
+        certcore_info info;
+        int rc;
+        /* PEM か DER かは中身で判定する。 */
+        int is_pem = 0;
+        for (size_t i = 0; i + 11 <= flen && i < 256; i++) {
+            if (memcmp(data + i, "-----BEGIN ", 11) == 0) {
+                is_pem = 1;
+                break;
+            }
+        }
+        if (is_pem) {
+            rc = certcore_parse_pem(data, flen, certmgr_der,
+                                    sizeof(certmgr_der), &info);
+        } else {
+            rc = certcore_parse_der((const uint8_t *)data, flen,
+                                    &info);
+        }
+        if (rc == CERTCORE_PRIVATE_KEY) {
+            certmgr_line(NULL, NULL,
+                         L("Private key (not shown).",
+                           "秘密鍵 (表示しない)"));
+            break;
+        }
+        if (rc != CERTCORE_OK) {
+            char msg[192];
+            p = 0;
+            msg[0] = '\0';
+            buf_cat(msg, sizeof(msg), &p,
+                    L("Cannot parse: ", "解析できません: "));
+            buf_cat(msg, sizeof(msg), &p,
+                    L(certmgr_reason_en(rc),
+                      certmgr_reason_ja(rc)));
+            certmgr_line(NULL, NULL, msg);
+            break;
+        }
+        certmgr_line("Subject", "主体",
+                     info.subject[0] != '\0'
+                         ? info.subject
+                         : L("(empty)", "(空)"));
+        certmgr_line("Issuer", "発行者",
+                     info.issuer[0] != '\0'
+                         ? info.issuer
+                         : L("(empty)", "(空)"));
+        certmgr_line("Serial", "シリアル", info.serial);
+        p = 0;
+        num[0] = '\0';
+        buf_cat(num, sizeof(num), &p, "v");
+        buf_cat_uint(num, sizeof(num), &p,
+                     (unsigned)info.version);
+        certmgr_line("Version", "バージョン", num);
+        {
+            char when[48];
+            p = 0;
+            when[0] = '\0';
+            buf_cat(when, sizeof(when), &p, info.not_before);
+            buf_cat(when, sizeof(when), &p, " UTC");
+            certmgr_line("Not before", "有効期間の開始", when);
+            p = 0;
+            when[0] = '\0';
+            buf_cat(when, sizeof(when), &p, info.not_after);
+            buf_cat(when, sizeof(when), &p, " UTC");
+            certmgr_line("Not after", "有効期間の終了", when);
+        }
+        {
+            char alg[160];
+            p = 0;
+            alg[0] = '\0';
+            if (info.sig_alg[0] != '\0') {
+                buf_cat(alg, sizeof(alg), &p, info.sig_alg);
+                buf_cat(alg, sizeof(alg), &p, " (");
+                buf_cat(alg, sizeof(alg), &p, info.sig_alg_oid);
+                buf_cat(alg, sizeof(alg), &p, ")");
+            } else {
+                buf_cat(alg, sizeof(alg), &p, info.sig_alg_oid);
+            }
+            certmgr_line("Signature algorithm",
+                         "署名アルゴリズム", alg);
+            p = 0;
+            alg[0] = '\0';
+            if (info.key_alg[0] != '\0') {
+                buf_cat(alg, sizeof(alg), &p, info.key_alg);
+            } else {
+                buf_cat(alg, sizeof(alg), &p, info.key_alg_oid);
+            }
+            if (info.key_bits != 0) {
+                buf_cat(alg, sizeof(alg), &p, ", ");
+                buf_cat_uint(alg, sizeof(alg), &p,
+                             (unsigned)info.key_bits);
+                buf_cat(alg, sizeof(alg), &p,
+                        L(" bits", " ビット"));
+            }
+            certmgr_line("Public key", "公開鍵", alg);
+        }
+        certmgr_line("Subject alternative names",
+                     "サブジェクト代替名 (SAN)",
+                     info.san[0] != '\0'
+                         ? info.san
+                         : L("none", "なし"));
+        certmgr_line("CA certificate", "CA 証明書",
+                     info.is_ca > 0
+                         ? L("yes", "はい")
+                         : info.is_ca == 0
+                               ? L("no", "いいえ")
+                               : L("not recorded",
+                                   "記録なし"));
+        certmgr_line("SHA-256 fingerprint", "SHA-256 指紋",
+                     info.fingerprint);
+        p = 0;
+        num[0] = '\0';
+        buf_cat_uint(num, sizeof(num), &p,
+                     (unsigned)info.der_len);
+        buf_cat(num, sizeof(num), &p, " B (DER)");
+        certmgr_line("Size", "サイズ", num);
+        /* テストと確認用に指紋をシリアルへ (公開情報)。 */
+        if (!log_it) {
+            break;
+        }
+        serial_write("certmgr: detail ");
+        serial_write(r->name);
+        serial_write(" sha256=");
+        serial_write_line(info.fingerprint);
+        break;
+    }
+    }
+}
+
+static int certmgr_delete_execute(void) {
+    /* 実行直前にも管理者判定を行う。 */
+    if (!shell_current_user_is_admin()) {
+        audit_log_event("certmgr-delete-deny",
+                        certmgr_pending_host);
+        serial_write_line("certmgr: delete denied (not admin)");
+        certmgr_set_status(
+            "Only an administrator can delete pins.",
+            "ピンの削除は管理者のみです");
+        return -1;
+    }
+    static char out_buf[8192];
+    size_t out_len = 0;
+    int rc;
+    if (certmgr_pending_kind == COMPAT_GUI_CERTMGR_KIND_PIN) {
+        size_t len = 0;
+        const char *pins = vfs_read_ptr("browser_pins.txt", &len);
+        if (pins == NULL || len >= sizeof(out_buf)) {
+            certmgr_set_status("Pin store not found.",
+                               "ピンの記録が見つかりません");
+            return -1;
+        }
+        /* vfs_write で中身が変わる前に写し取る。 */
+        static char in_buf[8192];
+        memcpy(in_buf, pins, len);
+        rc = certcore_pin_remove(in_buf, len,
+                                 certmgr_pending_host, out_buf,
+                                 sizeof(out_buf), &out_len);
+        if (rc != 0 ||
+            vfs_write("browser_pins.txt", out_buf, out_len) !=
+                0) {
+            certmgr_set_status("Could not delete the pin.",
+                               "ピンを削除できませんでした");
+            return -1;
+        }
+        audit_log_event("certmgr-pin-delete",
+                        certmgr_pending_host);
+        serial_write("certmgr: pin deleted ");
+        serial_write_line(certmgr_pending_host);
+    } else {
+        size_t len = 0;
+        const char *conf = vfs_read_ptr("mail.conf", &len);
+        if (conf == NULL || len >= sizeof(out_buf)) {
+            certmgr_set_status("mail.conf not found.",
+                               "mail.conf が見つかりません");
+            return -1;
+        }
+        static char in_buf[8192];
+        memcpy(in_buf, conf, len);
+        rc = certcore_config_remove_key(in_buf, len, "cert_pin",
+                                        out_buf, sizeof(out_buf),
+                                        &out_len);
+        if (rc != 0 ||
+            vfs_write("mail.conf", out_buf, out_len) != 0) {
+            certmgr_set_status("Could not delete the pin.",
+                               "ピンを削除できませんでした");
+            return -1;
+        }
+        audit_log_event("certmgr-mailpin-delete",
+                        certmgr_pending_host);
+        serial_write("certmgr: mail pin deleted ");
+        serial_write_line(certmgr_pending_host);
+    }
+    (void)persist_maybe_sync();
+    certmgr_set_status(
+        "Pin deleted. The next connection will pin the "
+        "certificate it sees (trust on first use).",
+        "ピンを削除しました。次回接続時に提示された"
+        "証明書を新たにピン留めします (初回信頼方式)");
+    return 0;
+}
+
+static int sess_certmgr_io(compat_gui_certmgr *a) {
+    if (!sess_caller_is(DESK_CERTMGR,
+                        "certmgr delegation from another app")) {
+        return -1;
+    }
+    certmgr_rescan();
+    a->result = 0;
+    a->rows = (uint32_t)certmgr_count;
+    a->state = (uint32_t)certmgr_state;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->can_delete = 0;
+    inst_copy(a->status, sizeof(a->status), certmgr_status);
+    switch (a->op) {
+    case COMPAT_GUI_CERTMGR_LIST:
+        certmgr_detail_open = 0;
+        break;
+    case COMPAT_GUI_CERTMGR_GET: {
+        if ((int)a->index >= certmgr_count) {
+            a->result = 1;
+            break;
+        }
+        const certmgr_row *r = &certmgr_rows[a->index];
+        a->kind = (uint32_t)r->kind;
+        a->can_delete =
+            r->kind == COMPAT_GUI_CERTMGR_KIND_PIN ||
+            r->kind == COMPAT_GUI_CERTMGR_KIND_MAILPIN;
+        inst_copy(a->name, sizeof(a->name), r->name);
+        inst_copy(a->summary, sizeof(a->summary), r->summary);
+        break;
+    }
+    case COMPAT_GUI_CERTMGR_DETAIL: {
+        certmgr_detail_open = 1;
+        if ((int)a->index >= certmgr_count) {
+            a->result = 1;
+            break;
+        }
+        const certmgr_row *r = &certmgr_rows[a->index];
+        a->kind = (uint32_t)r->kind;
+        a->can_delete =
+            r->kind == COMPAT_GUI_CERTMGR_KIND_PIN ||
+            r->kind == COMPAT_GUI_CERTMGR_KIND_MAILPIN;
+        inst_copy(a->name, sizeof(a->name), r->name);
+        certmgr_build_detail(r, a->detail_line == 0);
+        a->detail_rows = (uint32_t)certmgr_line_count;
+        if ((int)a->detail_line < certmgr_line_count) {
+            inst_copy(a->text, sizeof(a->text),
+                      certmgr_lines[a->detail_line]);
+        } else {
+            a->text[0] = '\0';
+        }
+        break;
+    }
+    case COMPAT_GUI_CERTMGR_BEGIN_DELETE: {
+        if ((int)a->index >= certmgr_count) {
+            a->result = 1;
+            break;
+        }
+        const certmgr_row *r = &certmgr_rows[a->index];
+        if (r->kind != COMPAT_GUI_CERTMGR_KIND_PIN &&
+            r->kind != COMPAT_GUI_CERTMGR_KIND_MAILPIN) {
+            a->result = 1;
+            certmgr_set_status(
+                "Only pins can be deleted here.",
+                "ここで削除できるのはピンだけです");
+            inst_copy(a->status, sizeof(a->status),
+                      certmgr_status);
+            break;
+        }
+        if (!shell_current_user_is_admin()) {
+            /* 信頼判断のため管理者専用。拒否も監査記録。 */
+            audit_log_event("certmgr-delete-deny", r->name);
+            serial_write_line(
+                "certmgr: delete denied (not admin)");
+            a->result = 2;
+            certmgr_set_status(
+                "Only an administrator can delete pins.",
+                "ピンの削除は管理者のみです");
+            inst_copy(a->status, sizeof(a->status),
+                      certmgr_status);
+            break;
+        }
+        certmgr_pending_kind = r->kind;
+        inst_copy(certmgr_pending_host,
+                  sizeof(certmgr_pending_host), r->name);
+        certmgr_state = 1;
+        a->state = 1;
+        {
+            char msg[192];
+            size_t p = 0;
+            msg[0] = '\0';
+            buf_cat(msg, sizeof(msg), &p,
+                    L("Delete the pin for ",
+                      "次のピンを削除しますか: "));
+            buf_cat(msg, sizeof(msg), &p, r->name);
+            buf_cat(msg, sizeof(msg), &p, "?");
+            inst_copy(certmgr_status, sizeof(certmgr_status),
+                      msg);
+        }
+        inst_copy(a->status, sizeof(a->status), certmgr_status);
+        break;
+    }
+    case COMPAT_GUI_CERTMGR_CONFIRM_DELETE:
+        if (certmgr_state != 1) {
+            a->result = 1;
+            break;
+        }
+        certmgr_state = 0;
+        a->state = 0;
+        if (certmgr_delete_execute() != 0) {
+            a->result = 2;
+        }
+        inst_copy(a->status, sizeof(a->status), certmgr_status);
+        certmgr_rescan();
+        a->rows = (uint32_t)certmgr_count;
+        break;
+    case COMPAT_GUI_CERTMGR_CANCEL_DELETE:
+        certmgr_state = 0;
+        a->state = 0;
+        certmgr_set_status("Cancelled.", "取り消しました");
+        inst_copy(a->status, sizeof(a->status), certmgr_status);
+        break;
+    default:
+        return -1;
+    }
+    a->rows = (uint32_t)certmgr_count;
+    a->state = (uint32_t)certmgr_state;
+    return 0;
+}
+
+/* ---- ファイアウォール管理 (第39弾 46/110) ----
+ * ルール評価は fwcore/netstack、永続化は fw.txt
+ * (保護ファイル)、権限判定と監査はここ。管理者
+ * 専用で、閲覧も含め非管理者は拒否して監査に残す。
+ * 確認ダイアログはゲスト側、実行直前に管理者を
+ * 再判定する。 */
+static char firewall_status[192];
+static int firewall_deny_logged;
+static int firewall_guest_mode; /* 0=一覧 1=フォーム 2=確認 */
+
+static void firewall_set_status(const char *en,
+                                const char *ja) {
+    inst_copy(firewall_status, sizeof(firewall_status),
+              L(en, ja));
+}
+
+static void firewall_enter(void) {
+    firewall_deny_logged = 0;
+    if (firewall_status[0] == '\0') {
+        firewall_set_status(
+            "First matching rule wins. Replies to "
+            "allowed outbound traffic pass.",
+            "最初に一致したルールで決まります。許可した"
+            "送信への戻りは通ります");
+    }
+    serial_write_line("firewall: opened");
+    serial_write("firewall: rules=");
+    char num[12];
+    size_t p = 0;
+    num[0] = '\0';
+    buf_cat_uint(num, sizeof(num), &p,
+                 (unsigned)net_fw_count());
+    serial_write(num);
+    serial_write(" default-in=");
+    serial_write(net_fw_default(FW_DIR_IN) == FW_DENY
+                     ? "deny"
+                     : "allow");
+    serial_write(" default-out=");
+    serial_write_line(net_fw_default(FW_DIR_OUT) == FW_DENY
+                          ? "deny"
+                          : "allow");
+}
+
+static void draw_firewall_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Firewall Manager could not start.",
+                      "ファイアウォール管理を起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+}
+
+void desktop_firewall_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FIREWALL)) {
+        serial_write_line(
+            "appisol: no firewall session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FIREWALL, &ev);
+}
+
+static int firewall_require_admin(compat_gui_firewall *a,
+                                  const char *what) {
+    if (shell_current_user_is_admin()) {
+        return 1;
+    }
+    audit_log_event("fw-deny", what);
+    serial_write_line("firewall: denied (not admin)");
+    a->result = 2;
+    firewall_set_status(
+        "Administrator only. This attempt was recorded "
+        "in the audit log.",
+        "管理者専用です。この試行は監査ログに記録"
+        "されました");
+    inst_copy(a->status, sizeof(a->status),
+              firewall_status);
+    return 0;
+}
+
+static void firewall_audit_rule(const char *event,
+                                const fw_rule *r) {
+    char line[96];
+    fw_format_rule(r, line, sizeof(line));
+    audit_log_event(event, line);
+    serial_write("firewall: ");
+    serial_write(event);
+    serial_write(" ");
+    serial_write_line(line);
+}
+
+static void firewall_fill(compat_gui_firewall *a) {
+    fw_state *st = net_fw_state();
+    a->rows = (uint32_t)st->count;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->default_in = st->default_in;
+    a->default_out = st->default_out;
+    a->default_hits_in = st->default_hits_in;
+    a->default_hits_out = st->default_hits_out;
+    a->established_hits = st->established_hits;
+    a->exception_hits = st->exception_hits;
+    inst_copy(a->status, sizeof(a->status),
+              firewall_status);
+}
+
+static int sess_firewall_io(compat_gui_firewall *a) {
+    if (!sess_caller_is(DESK_FIREWALL,
+                        "firewall delegation from "
+                        "another app")) {
+        return -1;
+    }
+    a->result = 0;
+    /* 管理者専用: 閲覧も含め全操作を拒否し、開いた
+     * ときの拒否は 1 回だけ監査に残す (一覧取得の
+     * たびに記録しない)。変更操作の拒否は毎回記録。 */
+    if (!shell_current_user_is_admin()) {
+        if (a->op == COMPAT_GUI_FIREWALL_LIST ||
+            a->op == COMPAT_GUI_FIREWALL_GET) {
+            if (!firewall_deny_logged) {
+                firewall_deny_logged = 1;
+                audit_log_event("fw-deny", "firewall open");
+                serial_write_line(
+                    "firewall: denied (not admin)");
+            }
+            a->result = 2;
+            a->rows = 0;
+            a->is_admin = 0;
+            firewall_set_status(
+                "Administrator only. This attempt was "
+                "recorded in the audit log.",
+                "管理者専用です。この試行は監査ログに"
+                "記録されました");
+            inst_copy(a->status, sizeof(a->status),
+                      firewall_status);
+            return 0;
+        }
+        firewall_fill(a);
+        (void)firewall_require_admin(a, "firewall change");
+        return 0;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_FIREWALL_LIST:
+        firewall_guest_mode = (int)a->index;
+        break;
+    case COMPAT_GUI_FIREWALL_GET: {
+        fw_rule r;
+        if (net_fw_rule_get((int)a->index, &r) != 0) {
+            a->result = 1;
+            break;
+        }
+        a->dir = r.dir;
+        a->action = r.action;
+        a->proto = r.proto;
+        a->enabled = r.enabled;
+        a->hits = r.hits;
+        fw_format_rule(&r, a->text, sizeof(a->text));
+        break;
+    }
+    case COMPAT_GUI_FIREWALL_ADD: {
+        fw_rule r;
+        memset(&r, 0, sizeof(r));
+        r.enabled = 1;
+        r.dir = (uint8_t)a->dir;
+        r.action = (uint8_t)a->action;
+        r.proto = (uint8_t)a->proto;
+        a->peer[sizeof(a->peer) - 1] = '\0';
+        a->port_text[sizeof(a->port_text) - 1] = '\0';
+        int ok = 1;
+        if (a->peer[0] == '\0') {
+            r.prefix = 0;
+        } else if (fw_parse_peer(a->peer, r.peer,
+                                 &r.prefix) != 0) {
+            ok = 0;
+        }
+        if (a->port_text[0] != '\0' &&
+            strcmp(a->port_text, "any") != 0) {
+            long v = 0;
+            for (const char *q = a->port_text; *q != '\0';
+                 q++) {
+                if (*q < '0' || *q > '9') {
+                    ok = 0;
+                    break;
+                }
+                v = v * 10 + (*q - '0');
+                if (v > 65535) {
+                    ok = 0;
+                    break;
+                }
+            }
+            if (v == 0) {
+                ok = 0;
+            }
+            r.port = (uint16_t)v;
+        }
+        if (!ok) {
+            a->result = 1;
+            firewall_set_status(
+                "Invalid peer or port. Peer is an IPv4 "
+                "address, address/prefix, or empty (any).",
+                "相手アドレスかポートが不正です。相手は"
+                "IPv4 アドレス、アドレス/プレフィックス、"
+                "空欄 (any) のいずれかです");
+            break;
+        }
+        int rc = net_fw_add_rule(&r);
+        if (rc == -1) {
+            a->result = 1;
+            firewall_set_status("Rule list is full (32).",
+                                "ルールが上限 (32 件) に"
+                                "達しています");
+            break;
+        }
+        if (rc == -3) {
+            a->result = 1;
+            firewall_set_status("That rule already exists.",
+                                "同じルールが既にあります");
+            break;
+        }
+        if (rc < 0) {
+            a->result = 1;
+            firewall_set_status(
+                "Invalid rule (a port needs TCP or UDP).",
+                "不正なルールです (ポート指定は TCP/UDP"
+                " のみ)");
+            break;
+        }
+        shell_fw_save();
+        firewall_audit_rule("fw-add", &r);
+        firewall_set_status("Rule added.",
+                            "ルールを追加しました");
+        break;
+    }
+    case COMPAT_GUI_FIREWALL_DELETE: {
+        fw_rule r;
+        if (net_fw_rule_get((int)a->index, &r) != 0) {
+            a->result = 1;
+            break;
+        }
+        net_fw_delete_rule((int)a->index);
+        shell_fw_save();
+        firewall_audit_rule("fw-delete", &r);
+        firewall_set_status("Rule deleted.",
+                            "ルールを削除しました");
+        break;
+    }
+    case COMPAT_GUI_FIREWALL_TOGGLE: {
+        fw_rule r;
+        if (net_fw_rule_get((int)a->index, &r) != 0) {
+            a->result = 1;
+            break;
+        }
+        net_fw_set_enabled((int)a->index, !r.enabled);
+        shell_fw_save();
+        net_fw_rule_get((int)a->index, &r);
+        firewall_audit_rule(r.enabled ? "fw-enable"
+                                      : "fw-disable",
+                            &r);
+        firewall_set_status(r.enabled ? "Rule enabled."
+                                      : "Rule disabled.",
+                            r.enabled
+                                ? "ルールを有効にしました"
+                                : "ルールを無効にしました");
+        break;
+    }
+    case COMPAT_GUI_FIREWALL_SET_DEFAULT: {
+        if (net_fw_set_default((int)a->dir,
+                               (int)a->action) != 0) {
+            a->result = 1;
+            break;
+        }
+        shell_fw_save();
+        char detail[32];
+        size_t p = 0;
+        detail[0] = '\0';
+        buf_cat(detail, sizeof(detail), &p,
+                a->dir == FW_DIR_IN ? "in " : "out ");
+        buf_cat(detail, sizeof(detail), &p,
+                a->action == FW_DENY ? "deny" : "allow");
+        audit_log_event("fw-default", detail);
+        serial_write("firewall: default ");
+        serial_write_line(detail);
+        firewall_set_status(
+            "Default policy changed. Established "
+            "connections were reset.",
+            "既定ポリシーを変更しました。確立済み接続は"
+            "リセットされました");
+        break;
+    }
+    case COMPAT_GUI_FIREWALL_CLEAR:
+        net_fw_clear_rules();
+        shell_fw_save();
+        audit_log_event("fw-clear", "all rules deleted");
+        serial_write_line("firewall: all rules deleted");
+        firewall_set_status(
+            "All rules deleted (default policies kept).",
+            "全ルールを削除しました (既定ポリシーは"
+            "そのままです)");
+        break;
+    default:
+        return -1;
+    }
+    firewall_fill(a);
+    return 0;
+}
+
+/* ---- セキュリティ診断 (第40弾 47/110) ----
+ * 設定の実測と判定 (seccheckcore)、保存の実行、権限
+ * 判定と監査はここ。管理者専用で、閲覧も含め非管理者
+ * は拒否して監査に残す。PIN・鍵・トークンなどの秘密は
+ * ゲストへ渡さない (有無と件数だけ)。測れない項目は
+ * 「確認できない」と正直に出す。Prism Security の
+ * 整合性・挙動スキャンとは役割が違う (設定の弱点診断)。 */
+static char seccheck_status[192];
+static int seccheck_deny_logged;
+static int seccheck_guest_mode; /* 0=一覧 1=上書き確認中 */
+typedef struct {
+    int grade;
+    char title[96];
+    char text[224];
+} seccheck_row;
+static seccheck_row seccheck_rows[SECCHECK_ITEM_COUNT];
+static int seccheck_counts[4];
+
+static void seccheck_set_status(const char *en,
+                                const char *ja) {
+    inst_copy(seccheck_status, sizeof(seccheck_status),
+              L(en, ja));
+}
+
+static void seccheck_enter(void) {
+    seccheck_deny_logged = 0;
+    seccheck_guest_mode = 0;
+    if (seccheck_status[0] == '\0') {
+        seccheck_set_status(
+            "S = save the report, C = copy it.",
+            "S = レポート保存、C = コピー");
+    }
+    serial_write_line("seccheck: opened");
+}
+
+static void draw_seccheck_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Security Check could not start.",
+                      "セキュリティ診断を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_seccheck_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SECCHECK)) {
+        serial_write_line(
+            "appisol: no seccheck session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SECCHECK, &ev);
+}
+
+/* 実測して全項目の行を作る。秘密は読んでも渡さない:
+ * トークンやピンの値は数えるだけで、行には入れない。 */
+static void seccheck_build(void) {
+    seccheck_input in;
+    memset(&in, 0, sizeof(in));
+    /* 設定は settings.txt を読み直して実測する。復号待ち
+     * の間はメモリ上の値を使う。 */
+    prism_settings st = desk_settings;
+    if (!persist_name_pending_decrypt("settings.txt")) {
+        settings_defaults(&st);
+        size_t slen = 0;
+        const char *saved = vfs_read_ptr("settings.txt", &slen);
+        if (saved != NULL && slen > 0) {
+            settings_parse(&st, saved, slen);
+        }
+    }
+    in.pin_min_len = st.pin_min_len;
+    in.pin_require_digit = st.pin_require_digit;
+    in.lockout_attempts = st.lockout_attempts;
+    in.lockout_seconds = st.lockout_seconds;
+    in.guest_login = st.guest_login;
+    in.store_admin_only = st.store_admin_only;
+    in.usb_blocked = st.usb_media;
+    in.update_auto = st.auto_security;
+    in.update_beta = st.update_channel != 0;
+    in.update_host_set = st.update_host[0] != '\0';
+    /* アカウントと管理者 TOTP (有無だけ)。 */
+    {
+        size_t alen = 0;
+        const char *acct = vfs_read_ptr(PRISM_ACCOUNT_FILE,
+                                        &alen);
+        in.account_version =
+            acct != NULL ? account_version(acct, alen) : -1;
+    }
+    acct_refresh();
+    in.admin_totp_on = acct_totp_on("admin");
+    for (int i = 0; i < acct_user_count; i++) {
+        char role[16];
+        if (users_role(acct_text, acct_text_len,
+                       acct_names[i], role,
+                       sizeof(role)) == 0 &&
+            strcmp(role, "admin") == 0) {
+            in.extra_admins++;
+            if (acct_totp_on(acct_names[i])) {
+                in.extra_admins_totp++;
+            }
+        }
+    }
+    /* 全ディスク暗号化。 */
+    in.fde_present = persist_fde_present();
+    in.fde_unlocked = persist_fde_unlocked();
+    in.fde_migration = in.fde_present &&
+                       persist_fde_migration_pending();
+    /* ファイアウォール (既定とルール件数)。 */
+    {
+        fw_state *fw = net_fw_state();
+        in.fw_default_in_deny = fw->default_in == FW_DENY;
+        in.fw_default_out_deny = fw->default_out == FW_DENY;
+        in.fw_rules = fw->count;
+        for (int i = 0; i < fw->count; i++) {
+            if (!fw->rules[i].enabled) {
+                continue;
+            }
+            if (fw->rules[i].action == FW_DENY) {
+                in.fw_enabled_deny++;
+            } else {
+                in.fw_enabled_allow++;
+            }
+        }
+    }
+    /* アプリ許可リスト。 */
+    desk_load_allowlist();
+    in.allowlist_total = SEC_APP_COUNT;
+    for (int i = 0; i < SEC_APP_COUNT; i++) {
+        if (!desk_allowed[i]) {
+            in.allowlist_denied++;
+        }
+    }
+    /* 保管庫と証明書ピン (有無と件数だけ)。 */
+    in.vault_exists = vfs_exists("vault.dat");
+    {
+        size_t plen = 0;
+        const char *pins = vfs_read_ptr("browser_pins.txt",
+                                        &plen);
+        in.browser_pins =
+            pins != NULL ? certcore_pin_count(pins, plen) : 0;
+        mail_config cfg;
+        mail_config_defaults(&cfg);
+        size_t mlen = 0;
+        const char *mtext = vfs_read_ptr("mail.conf", &mlen);
+        if (mtext != NULL) {
+            mail_config_parse(&cfg, mtext, mlen);
+        }
+        in.mail_pin = cfg.cert_pin[0] != '\0';
+        memset(cfg.cert_pin, 0, sizeof(cfg.cert_pin));
+    }
+    /* 監査ログのハッシュチェーン。 */
+    int audit_bad = 0;
+    if (persist_name_pending_decrypt("audit.log")) {
+        in.audit_known = 0;
+    } else {
+        size_t llen = 0;
+        const char *log = vfs_read_ptr("audit.log", &llen);
+        if (log == NULL) {
+            in.audit_known = 1;
+            in.audit_rc = 0;
+            in.audit_count = 0;
+        } else {
+            in.audit_known = 1;
+            in.audit_rc = audit_verify(log, llen,
+                                       &in.audit_count,
+                                       &audit_bad);
+        }
+    }
+    /* リモート操作 (有効かどうかだけ。トークンは消す)。 */
+    {
+        sec_remote_config cfg;
+        remote_config_defaults(&cfg);
+        size_t rlen = 0;
+        const char *rtext = vfs_read_ptr("remote.conf", &rlen);
+        if (rtext != NULL && rlen > 0) {
+            in.remote_known =
+                remote_config_parse(&cfg, rtext, rlen);
+        } else {
+            in.remote_known = 1; /* 無ければ無効が既定 */
+        }
+        in.remote_enabled = cfg.enabled;
+        memset(cfg.token, 0, sizeof(cfg.token));
+    }
+    /* 画面の自動ロックは設定項目自体が無い。捏造せず
+     * 確認できないにする (保管庫の 5 分自動ロックは
+     * 固定で別物)。 */
+    in.autolock_known = 0;
+
+    int grades[SECCHECK_ITEM_COUNT];
+    seccheck_run(&in, grades, seccheck_counts);
+    for (int i = 0; i < SECCHECK_ITEM_COUNT; i++) {
+        seccheck_rows[i].grade = grades[i];
+        seccheck_rows[i].title[0] = '\0';
+        seccheck_rows[i].text[0] = '\0';
+    }
+    size_t p;
+    /* PIN ポリシー */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_PIN].title, 96,
+              L("PIN policy", "PIN ポリシー"));
+    p = 0;
+    buf_cat(seccheck_rows[SECCHECK_ITEM_PIN].text, 224, &p,
+            L("Minimum length ", "最小長 "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_PIN].text, 224,
+                 &p, (uint64_t)in.pin_min_len);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_PIN].text, 224, &p,
+            in.pin_require_digit
+                ? L(", digit required. Fix: Settings > "
+                    "Security, length 8+.",
+                    "、数字必須。直し方: 設定 > セキュリティで"
+                    "最小長 8 以上に")
+                : L(", digit not required. Fix: Settings > "
+                    "Security, length 8+ and require a digit.",
+                    "、数字は任意。直し方: 設定 > セキュリティで"
+                    "最小長 8 以上・数字必須に"));
+    /* ロックアウト */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_LOCKOUT].title, 96,
+              L("Lockout", "ロックアウト"));
+    p = 0;
+    buf_cat(seccheck_rows[SECCHECK_ITEM_LOCKOUT].text, 224,
+            &p, L("Locks after ", "連続 "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_LOCKOUT].text,
+                 224, &p, (uint64_t)in.lockout_attempts);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_LOCKOUT].text, 224,
+            &p,
+            in.lockout_seconds == 0
+                ? L(" failures and stops. Fix: Settings > "
+                    "Security.",
+                    " 回失敗で停止します。直し方: 設定 > "
+                    "セキュリティ")
+                : L(" failures for ", " 回失敗で "));
+    if (in.lockout_seconds != 0) {
+        buf_cat_uint(seccheck_rows[SECCHECK_ITEM_LOCKOUT].text,
+                     224, &p, (uint64_t)in.lockout_seconds);
+        buf_cat(seccheck_rows[SECCHECK_ITEM_LOCKOUT].text, 224,
+                &p,
+                L(" sec. Fix: Settings > Security, "
+                  "3 tries / 300 sec.",
+                  " 秒ロック。直し方: 設定 > セキュリティで"
+                  "3 回 / 300 秒に"));
+    }
+    /* 管理者の二要素認証 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_TOTP].title, 96,
+              L("Admin two-factor (TOTP)",
+                "管理者の二要素認証 (TOTP)"));
+    p = 0;
+    buf_cat(seccheck_rows[SECCHECK_ITEM_TOTP].text, 224, &p,
+            in.admin_totp_on
+                ? L("Main admin: on. Extra admins ",
+                    "主管理者: オン。追加の管理者 ")
+                : L("Main admin: off. Extra admins ",
+                    "主管理者: オフ。追加の管理者 "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_TOTP].text, 224,
+                 &p, (uint64_t)in.extra_admins_totp);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_TOTP].text, 224, &p,
+            "/");
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_TOTP].text, 224,
+                 &p, (uint64_t)in.extra_admins);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_TOTP].text, 224, &p,
+            L(" on. Fix: Settings > Accounts, enable TOTP.",
+              " オン。直し方: 設定 > アカウントで TOTP を"
+              "有効に"));
+    /* アカウント保存形式 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_ACCOUNT].title, 96,
+              L("Account storage", "アカウント保存形式"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_ACCOUNT].text, 224,
+              in.account_version == 2
+                  ? L("Salted iterated hash (v2).",
+                      "ソルト付き反復ハッシュ (v2) です")
+              : in.account_version == 1
+                  ? L("Old weak hash (v1). Fix: change the "
+                      "PIN to migrate to v2.",
+                      "旧形式の弱いハッシュ (v1) です。直し方: "
+                      "PIN を変更して v2 へ移行")
+                  : L("Account file missing or unreadable; "
+                      "cannot check.",
+                      "アカウントファイルが無いか読めず、"
+                      "確認できません"));
+    /* ゲストログイン */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_GUEST].title, 96,
+              L("Guest login", "ゲストログイン"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_GUEST].text, 224,
+              in.guest_login
+                  ? L("Anyone can sign in as guest. Fix: "
+                      "Policy Editor, disable guest login.",
+                      "誰でもゲストで入れてしまいます。直し方: "
+                      "ポリシーエディターでゲストログインを禁止")
+                  : L("Guest login is disabled.",
+                      "ゲストログインは禁止されています"));
+    /* ストアの導入権限 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_STORE].title, 96,
+              L("Store installs", "ストアの導入権限"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_STORE].text, 224,
+              in.store_admin_only
+                  ? L("Admins only can install/remove apps.",
+                      "アプリの導入・削除は管理者のみです")
+                  : L("General users can install apps. Fix: "
+                      "Policy Editor, admin only.",
+                      "一般ユーザーもアプリを導入できます。"
+                      "直し方: ポリシーエディターで管理者のみに"));
+    /* 全ディスク暗号化 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_FDE].title, 96,
+              L("Disk encryption", "全ディスク暗号化"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_FDE].text, 224,
+              !in.fde_present
+                  ? L("Not enabled. Fix: Settings > Admin, "
+                      "enable disk encryption.",
+                      "有効になっていません。直し方: 設定 > "
+                      "管理でディスク暗号化を有効に")
+              : in.fde_migration
+                  ? L("Migration is unfinished. Fix: finish "
+                      "it before relying on encryption.",
+                      "移行が未完了です。直し方: 暗号化に頼る"
+                      "前に移行を完了させてください")
+              : in.fde_unlocked
+                  ? L("Enabled and unlocked.",
+                      "有効で、解除済みです")
+                  : L("Enabled but locked; state cannot be "
+                      "confirmed here.",
+                      "有効ですがロック中です。ここでは状態を"
+                      "確認できません"));
+    /* 更新設定 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_UPDATE].title, 96,
+              L("Updates", "更新設定"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_UPDATE].text, 224,
+              !in.update_host_set
+                  ? L("No update server is set, so updates "
+                      "cannot be checked. Fix: Settings > "
+                      "Updates.",
+                      "更新サーバが未設定で、更新を確認でき"
+                      "ません。直し方: 設定 > 更新")
+              : !in.update_auto
+                  ? L("Security updates are manual. Fix: "
+                      "Settings > Updates, enable automatic "
+                      "security updates.",
+                      "セキュリティ更新が手動です。直し方: "
+                      "設定 > 更新で自動適用を有効に")
+              : in.update_beta
+                  ? L("Automatic security updates on, beta "
+                      "channel. Fix: use the stable channel.",
+                      "セキュリティ更新は自動ですがベータ"
+                      "チャンネルです。直し方: 安定版に")
+                  : L("Automatic security updates on, "
+                      "stable channel.",
+                      "セキュリティ更新は自動、安定版"
+                      "チャンネルです"));
+    /* ファイアウォール */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_FIREWALL].title,
+              96, L("Firewall", "ファイアウォール"));
+    p = 0;
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p, L("Default in ", "既定 受信 "));
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p,
+            in.fw_default_in_deny ? L("deny", "遮断")
+                                  : L("allow", "許可"));
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p, L(", out ", "、送信 "));
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p,
+            in.fw_default_out_deny ? L("deny", "遮断")
+                                   : L("allow", "許可"));
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p, L("; rules ", "。ルール "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_FIREWALL].text,
+                 224, &p, (uint64_t)in.fw_rules);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p, L(" (deny ", " (遮断 "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_FIREWALL].text,
+                 224, &p, (uint64_t)in.fw_enabled_deny);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p, L(" / allow ", " / 許可 "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_FIREWALL].text,
+                 224, &p, (uint64_t)in.fw_enabled_allow);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_FIREWALL].text, 224,
+            &p,
+            L(" enabled). Fix: Firewall Manager, deny "
+              "inbound by default.",
+              " 有効)。直し方: ファイアウォール管理で受信の"
+              "既定を遮断に"));
+    /* アプリ許可リスト */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_ALLOWLIST].title,
+              96, L("App allowlist", "アプリ許可リスト"));
+    p = 0;
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_ALLOWLIST].text,
+                 224, &p, (uint64_t)in.allowlist_denied);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_ALLOWLIST].text, 224,
+            &p, L(" of ", " / "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_ALLOWLIST].text,
+                 224, &p, (uint64_t)in.allowlist_total);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_ALLOWLIST].text, 224,
+            &p,
+            in.allowlist_denied > 0
+                ? L(" apps denied. Fix: Settings > Security "
+                    "allowlist.",
+                    " アプリを拒否中。直し方: 設定 > "
+                    "セキュリティの許可リスト")
+                : L(" apps denied; every app can start. "
+                    "Fix: Settings > Security allowlist.",
+                    " アプリ拒否で、全アプリが起動できます。"
+                    "直し方: 設定 > セキュリティの許可リスト"));
+    /* 外部メディア制限 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_USB].title, 96,
+              L("External media", "外部メディア制限"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_USB].text, 224,
+              in.usb_blocked
+                  ? L("External media is blocked (applies "
+                      "from the next boot).",
+                      "外部メディアは禁止です (次回起動から"
+                      "有効)")
+                  : L("External media is allowed. Fix: "
+                      "Settings > Security, block it.",
+                      "外部メディアが許可されています。直し方: "
+                      "設定 > セキュリティで禁止に"));
+    /* パスワード保管庫 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_VAULT].title, 96,
+              L("Password vault", "パスワード保管庫"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_VAULT].text, 224,
+              in.vault_exists
+                  ? L("Vault file exists (contents are not "
+                      "read here).",
+                      "保管庫ファイルがあります (中身はここでは"
+                      "読みません)")
+                  : L("No vault yet. Fix: create one in "
+                      "Password Manager.",
+                      "保管庫がまだありません。直し方: "
+                      "パスワードマネージャーで作成"));
+    /* 証明書ピン */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_PINS].title, 96,
+              L("Certificate pins", "証明書ピン"));
+    p = 0;
+    buf_cat(seccheck_rows[SECCHECK_ITEM_PINS].text, 224, &p,
+            L("Browser pins ", "ブラウザのピン "));
+    buf_cat_uint(seccheck_rows[SECCHECK_ITEM_PINS].text, 224,
+                 &p, (uint64_t)in.browser_pins);
+    buf_cat(seccheck_rows[SECCHECK_ITEM_PINS].text, 224, &p,
+            in.mail_pin
+                ? L(", mail pin set. Pins are recorded on "
+                    "first connect; see Certificate Manager.",
+                    " 件、メールのピンあり。ピンは初回接続時に"
+                    "記録されます。証明書マネージャーで確認")
+                : L(", no mail pin. Pins are recorded on "
+                    "first connect; see Certificate Manager.",
+                    " 件、メールのピンなし。ピンは初回接続時に"
+                    "記録されます。証明書マネージャーで確認"));
+    /* 監査ログの連鎖 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_AUDIT].title, 96,
+              L("Audit log chain", "監査ログの連鎖"));
+    if (!in.audit_known) {
+        inst_copy(seccheck_rows[SECCHECK_ITEM_AUDIT].text, 224,
+                  L("Sealed until login; cannot verify now.",
+                    "ログインまで封印されており、今は検証"
+                    "できません"));
+    } else if (in.audit_rc == 0) {
+        p = 0;
+        buf_cat(seccheck_rows[SECCHECK_ITEM_AUDIT].text, 224,
+                &p,
+                in.audit_count > 0
+                    ? L("Hash chain OK, ", "ハッシュチェーン"
+                                           "正常、")
+                    : L("Hash chain OK but empty, ",
+                        "ハッシュチェーン正常ですが空です、"));
+        buf_cat_uint(seccheck_rows[SECCHECK_ITEM_AUDIT].text,
+                     224, &p, (uint64_t)in.audit_count);
+        buf_cat(seccheck_rows[SECCHECK_ITEM_AUDIT].text, 224,
+                &p, L(" entries.", " 件"));
+    } else {
+        p = 0;
+        buf_cat(seccheck_rows[SECCHECK_ITEM_AUDIT].text, 224,
+                &p,
+                in.audit_rc == -1
+                    ? L("Hash chain broken at seq ",
+                        "ハッシュチェーンが壊れています "
+                        "(seq ")
+                    : L("Log format broken at seq ",
+                        "ログ形式が壊れています (seq "));
+        buf_cat_uint(seccheck_rows[SECCHECK_ITEM_AUDIT].text,
+                     224, &p, (uint64_t)audit_bad);
+        buf_cat(seccheck_rows[SECCHECK_ITEM_AUDIT].text, 224,
+                &p,
+                L("). It may have been tampered with; "
+                  "check Audit Log Viewer.",
+                  ")。改ざんの可能性があります。監査ログ"
+                  "ビューアーで確認してください"));
+    }
+    /* リモート操作 */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_REMOTE].title, 96,
+              L("Remote management", "リモート操作"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_REMOTE].text, 224,
+              !in.remote_known
+                  ? L("Settings unreadable; cannot check.",
+                      "設定が読めず、確認できません")
+              : in.remote_enabled
+                  ? L("Remote management is enabled. Fix: "
+                      "disable it if it is not used.",
+                      "リモート操作が有効です。直し方: 使って"
+                      "いなければ無効に")
+                  : L("Remote management is disabled.",
+                      "リモート操作は無効です"));
+    /* 画面の自動ロック */
+    inst_copy(seccheck_rows[SECCHECK_ITEM_AUTOLOCK].title,
+              96, L("Screen auto-lock", "画面の自動ロック"));
+    inst_copy(seccheck_rows[SECCHECK_ITEM_AUTOLOCK].text, 224,
+              L("No auto-lock setting exists, so this "
+                "cannot be checked; lock manually. The "
+                "vault auto-locks after 5 min (fixed).",
+                "自動ロックの設定項目が無いため確認でき"
+                "ません。手動でロックしてください。保管庫は"
+                "5 分で自動ロックします (固定)"));
+}
+
+static void seccheck_fill(compat_gui_seccheck *a) {
+    a->rows = (uint32_t)SECCHECK_ITEM_COUNT;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->ok_count = (uint32_t)seccheck_counts[SECCHECK_OK];
+    a->warn_count = (uint32_t)seccheck_counts[SECCHECK_WARN];
+    a->bad_count = (uint32_t)seccheck_counts[SECCHECK_BAD];
+    a->unknown_count =
+        (uint32_t)seccheck_counts[SECCHECK_UNKNOWN];
+    inst_copy(a->status, sizeof(a->status), seccheck_status);
+}
+
+/* レポート本文を作る。秘密は含めない (行の内容だけ)。 */
+static size_t seccheck_report(char *buf, size_t cap) {
+    size_t p = 0;
+    buf[0] = '\0';
+    buf_cat(buf, cap, &p,
+            L("Security Check report\n"
+              "Settings weak-point check. Prism Security "
+              "scans integrity and behaviour instead.\n",
+              "セキュリティ診断レポート\n"
+              "設定の弱点診断です。整合性・挙動のスキャンは"
+              " Prism Security の役割です。\n"));
+    buf_cat(buf, cap, &p, "OK ");
+    buf_cat_uint(buf, cap, &p,
+                 (uint64_t)seccheck_counts[SECCHECK_OK]);
+    buf_cat(buf, cap, &p, L(" / warn ", " / 注意 "));
+    buf_cat_uint(buf, cap, &p,
+                 (uint64_t)seccheck_counts[SECCHECK_WARN]);
+    buf_cat(buf, cap, &p, L(" / fix ", " / 要対応 "));
+    buf_cat_uint(buf, cap, &p,
+                 (uint64_t)seccheck_counts[SECCHECK_BAD]);
+    buf_cat(buf, cap, &p, L(" / unknown ", " / 確認できない "));
+    buf_cat_uint(buf, cap, &p,
+                 (uint64_t)seccheck_counts[SECCHECK_UNKNOWN]);
+    buf_cat(buf, cap, &p, "\n");
+    for (int i = 0; i < SECCHECK_ITEM_COUNT; i++) {
+        const char *label =
+            seccheck_rows[i].grade == SECCHECK_OK
+                ? "[OK] "
+            : seccheck_rows[i].grade == SECCHECK_WARN
+                ? L("[warn] ", "[注意] ")
+            : seccheck_rows[i].grade == SECCHECK_BAD
+                ? L("[fix] ", "[要対応] ")
+                : L("[?] ", "[確認できない] ");
+        buf_cat(buf, cap, &p, label);
+        buf_cat(buf, cap, &p, seccheck_rows[i].title);
+        buf_cat(buf, cap, &p, ": ");
+        buf_cat(buf, cap, &p, seccheck_rows[i].text);
+        buf_cat(buf, cap, &p, "\n");
+    }
+    return p;
+}
+
+static int sess_seccheck_io(compat_gui_seccheck *a) {
+    if (!sess_caller_is(DESK_SECCHECK,
+                        "seccheck delegation from "
+                        "another app")) {
+        return -1;
+    }
+    a->result = 0;
+    /* 管理者専用: 閲覧も含め全操作を拒否し、開いた
+     * ときの拒否は 1 回だけ監査に残す (一覧取得の
+     * たびに記録しない)。保存の拒否は毎回記録。 */
+    if (!shell_current_user_is_admin()) {
+        if (a->op == COMPAT_GUI_SECCHECK_SAVE ||
+            !seccheck_deny_logged) {
+            seccheck_deny_logged = 1;
+            audit_log_event("seccheck-deny",
+                            a->op == COMPAT_GUI_SECCHECK_SAVE
+                                ? "seccheck save"
+                                : "seccheck open");
+            serial_write_line(
+                "seccheck: denied (not admin)");
+        }
+        a->result = 2;
+        a->rows = 0;
+        a->is_admin = 0;
+        a->ok_count = a->warn_count = a->bad_count =
+            a->unknown_count = 0;
+        seccheck_set_status(
+            "Administrator only. This attempt was "
+            "recorded in the audit log.",
+            "管理者専用です。この試行は監査ログに"
+            "記録されました");
+        inst_copy(a->status, sizeof(a->status),
+                  seccheck_status);
+        return 0;
+    }
+    seccheck_build();
+    switch (a->op) {
+    case COMPAT_GUI_SECCHECK_LIST:
+        seccheck_guest_mode = (int)a->index;
+        break;
+    case COMPAT_GUI_SECCHECK_GET:
+        if ((int)a->index >= SECCHECK_ITEM_COUNT) {
+            a->result = 1;
+            break;
+        }
+        a->grade = (uint32_t)seccheck_rows[a->index].grade;
+        inst_copy(a->title, sizeof(a->title),
+                  seccheck_rows[a->index].title);
+        inst_copy(a->text, sizeof(a->text),
+                  seccheck_rows[a->index].text);
+        break;
+    case COMPAT_GUI_SECCHECK_SAVE: {
+        /* 既存ファイルの上書きは確認済み (index=1) の
+         * ときだけ。確認はゲスト、再判定はここ。 */
+        if (a->index != 1 && vfs_exists("security-check.txt")) {
+            a->result = 3;
+            seccheck_set_status(
+                "security-check.txt exists. Confirm to "
+                "overwrite.",
+                "security-check.txt があります。上書きの"
+                "確認が必要です");
+            break;
+        }
+        static char report[8192];
+        size_t n = seccheck_report(report, sizeof(report));
+        if (vfs_write("security-check.txt", report, n) != 0) {
+            a->result = 1;
+            seccheck_set_status(
+                "Could not save security-check.txt.",
+                "security-check.txt を保存できませんでした");
+            serial_write_line("seccheck: save failed");
+            break;
+        }
+        persist_maybe_sync();
+        audit_log_event("seccheck-save",
+                        "report saved to security-check.txt");
+        serial_write_line("seccheck: report saved");
+        seccheck_set_status(
+            "Saved to security-check.txt.",
+            "security-check.txt に保存しました");
+        break;
+    }
+    default:
+        return -1;
+    }
+    seccheck_fill(a);
+    return 0;
+}
+
+/* ---- USB認証キー管理 (第40弾 48/110) ----
+ * 登録・失効・方式変更・媒体の読み書き・権限判定と
+ * 監査はここ (実処理は usbkey.c)。管理者専用で、閲覧も
+ * 含め非管理者は拒否して監査に残す。鍵の秘密・検証子・
+ * 回復コード・管理者PINはゲストへ渡さない: 変更操作は
+ * シェル側オーバーレイで管理者PINを再確認してから
+ * 実行し、回復コードも同じオーバーレイで一度だけ
+ * 表示する。 */
+static char usbkey_status[192];
+static int usbkey_deny_logged;
+static int usbkey_guest_mode; /* 0=一覧 1=ラベル入力
+                               * 2=失効確認 3=方式変更確認 */
+/* PIN 再確認オーバーレイの保留操作。 */
+static int usbkey_pin_op; /* 0=なし、他は COMPAT_GUI_USBKEY_* */
+static uint32_t usbkey_pin_index;
+static char usbkey_pin_label[32];
+static char usbkey_pin_buf[17];
+static int usbkey_pin_len;
+static int usbkey_pin_error;
+/* 回復コード表示オーバーレイ (空でなければ表示中)。 */
+static char usbkey_recovery_show[20];
+
+static void usbkey_set_status(const char *en, const char *ja) {
+    inst_copy(usbkey_status, sizeof(usbkey_status), L(en, ja));
+}
+
+static void usbkey_enter(void) {
+    usbkey_deny_logged = 0;
+    usbkey_guest_mode = 0;
+    if (usbkey_status[0] == '\0') {
+        usbkey_set_status(
+            "R = register medium, D = revoke, "
+            "M = change mode.",
+            "R = 媒体を登録、D = 失効、M = 方式変更");
+    }
+    serial_write_line("usbkey: opened");
+}
+
+static void draw_usbkey_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("USB Key Manager could not start.",
+                      "USB認証キー管理を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_usbkey_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_USBKEY)) {
+        serial_write_line(
+            "appisol: no usbkey session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_USBKEY, &ev);
+}
+
+/* 回復コード用の 3x5 ドット文字 (16進と '-')。大きく
+ * 読みやすく出すためのもので、画面から読み取る検証にも
+ * 使える。 */
+static const char *const usbkey_glyphs[17][5] = {
+    {"111", "101", "101", "101", "111"}, /* 0 */
+    {"010", "110", "010", "010", "111"}, /* 1 */
+    {"111", "001", "111", "100", "111"}, /* 2 */
+    {"111", "001", "111", "001", "111"}, /* 3 */
+    {"101", "101", "111", "001", "001"}, /* 4 */
+    {"111", "100", "111", "001", "111"}, /* 5 */
+    {"111", "100", "111", "101", "111"}, /* 6 */
+    {"111", "001", "010", "010", "010"}, /* 7 */
+    {"111", "101", "111", "101", "111"}, /* 8 */
+    {"111", "101", "111", "001", "111"}, /* 9 */
+    {"010", "101", "111", "101", "101"}, /* a */
+    {"110", "101", "110", "101", "110"}, /* b */
+    {"011", "100", "100", "100", "011"}, /* c */
+    {"110", "101", "101", "101", "110"}, /* d */
+    {"111", "100", "110", "100", "111"}, /* e */
+    {"111", "100", "110", "100", "100"}, /* f */
+    {"000", "000", "111", "000", "000"}, /* - */
+};
+
+static int usbkey_glyph_index(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    return 16;
+}
+
+/* PIN確認 / 回復コード表示のシェル側オーバーレイ。
+ * ゲストの描画の上に重ねる。秘密はここだけに出る。 */
+static void usbkey_draw_overlay(void) {
+    if (usbkey_pin_op == 0 && usbkey_recovery_show[0] == '\0') {
+        return;
+    }
+    uint64_t w = fb_width();
+    uint64_t h = fb_height();
+    uint64_t pw = 560;
+    uint64_t ph = 260;
+    uint64_t px = (w - pw) / 2;
+    uint64_t py = (h - ph) / 2;
+    const uint32_t panel = rgb(0x10182E);
+    fb_shadow_round_rect((int64_t)px, (int64_t)py, (int64_t)pw,
+                         (int64_t)ph, UI_R_WIN, 6);
+    fb_fill_round_rect((int64_t)px, (int64_t)py, (int64_t)pw,
+                       (int64_t)ph, UI_R_WIN, panel);
+    fb_stroke_round_rect((int64_t)px, (int64_t)py, (int64_t)pw,
+                         (int64_t)ph, UI_R_WIN, col_border());
+    if (usbkey_recovery_show[0] != '\0') {
+        draw_text_small(px + 24, py + 24,
+                        L("Recovery code (shown once)",
+                          "回復コード (表示は今回だけ)"),
+                        col_accent(), panel);
+        draw_text_small(px + 24, py + 24 + (uint64_t)CELL_H,
+                        L("Write it down and keep it apart "
+                          "from the USB key. With it you can "
+                          "unlock without the key; the mode "
+                          "then turns off.",
+                          "書き留めて、鍵とは別に保管して"
+                          "ください。鍵が無くても開けられ、"
+                          "方式はオフに戻ります"),
+                        rgb(0xC8D2E0), panel);
+        /* コード本体: 1文字 20px 幅 (3x5 を 5倍)。 */
+        uint64_t gx = px + 90;
+        uint64_t gy = py + 110;
+        for (int i = 0; usbkey_recovery_show[i] != '\0'; i++) {
+            const char *const *g =
+                usbkey_glyphs[usbkey_glyph_index(
+                    usbkey_recovery_show[i])];
+            for (int row = 0; row < 5; row++) {
+                for (int col = 0; col < 3; col++) {
+                    if (g[row][col] == '1') {
+                        fb_fill_rect(
+                            gx + (uint64_t)(i * 20 + col * 5),
+                            gy + (uint64_t)(row * 5), 5, 5,
+                            rgb(0xFFFFFF));
+                    }
+                }
+            }
+        }
+        draw_text_small(px + 24, py + ph - 40,
+                        L("Enter = I wrote it down",
+                          "Enter = 書き留めました"),
+                        rgb(0x8A94A6), panel);
+        return;
+    }
+    draw_text_small(px + 24, py + 24,
+                    L("Admin PIN required",
+                      "管理者PINが必要です"),
+                    col_accent(), panel);
+    draw_text_small(px + 24, py + 24 + (uint64_t)CELL_H,
+                    L("Confirm with the admin PIN to apply "
+                      "this change.",
+                      "この変更を適用するには管理者PINで"
+                      "確認してください"),
+                    rgb(0xC8D2E0), panel);
+    uint64_t bx = px + 24;
+    uint64_t by = py + 110;
+    fb_fill_round_rect((int64_t)bx, (int64_t)by, 300, 44,
+                       UI_R_CTL, rgb(0x0A0F22));
+    fb_stroke_round_rect((int64_t)bx, (int64_t)by, 300, 44,
+                         UI_R_CTL, col_accent());
+    char dots[20];
+    int n = usbkey_pin_len;
+    if (n > 16) n = 16;
+    for (int i = 0; i < n; i++) dots[i] = '*';
+    dots[n] = '\0';
+    if (n > 0) {
+        draw_text_small(bx + 12, by + 12, dots, rgb(0xFFFFFF),
+                        rgb(0x0A0F22));
+    }
+    if (usbkey_pin_error) {
+        draw_text_small(px + 24, by + 56,
+                        L("Wrong PIN.", "PINが違います"),
+                        rgb(0xFF8080), panel);
+    }
+    draw_text_small(px + 24, py + ph - 40,
+                    L("Enter = confirm, Esc = cancel",
+                      "Enter = 確認、Esc = 取消"),
+                    rgb(0x8A94A6), panel);
+}
+
+/* 保留操作の実行 (管理者PIN確認済み)。 */
+static void usbkey_execute_pending(void) {
+    int op = usbkey_pin_op;
+    uint32_t index = usbkey_pin_index;
+    usbkey_pin_op = 0;
+    if (op == COMPAT_GUI_USBKEY_REGISTER) {
+        char id[USBKEY_ID_LEN + 1];
+        int rc = usbkey_register(usbkey_pin_label, id);
+        if (rc == 0) {
+            audit_log_event("usbkey-register", id);
+            usbkey_set_status(
+                "Key registered on this medium.",
+                "この媒体に鍵を登録しました");
+        } else {
+            audit_log_event("usbkey-register-fail",
+                            "register refused");
+            serial_write_line("usbkey: register failed");
+            usbkey_set_status(
+                rc == -1 ? "No USB storage found."
+                : rc == -2
+                    ? "The medium is not FAT16; the key "
+                      "was not written."
+                : rc == -3
+                    ? "This medium already has a key file; "
+                      "it was not overwritten."
+                : rc == -4 ? "The key list is full (8)."
+                : rc == -5
+                    ? "Label must be 1-24 letters, digits, "
+                      "spaces, - or _."
+                : rc == -7
+                    ? "External media is blocked by policy."
+                    : "Registering the key failed.",
+                rc == -1 ? "USBストレージがありません"
+                : rc == -2
+                    ? "FAT16ではないため鍵を書きませんでした"
+                : rc == -3
+                    ? "既に鍵ファイルがあるため上書きしません"
+                      "でした"
+                : rc == -4 ? "鍵の一覧が上限です (8本)"
+                : rc == -5
+                    ? "名前は英数字・空白・-・_ の1〜24文字"
+                      "です"
+                : rc == -7 ? "外部メディア制限中です"
+                           : "鍵の登録に失敗しました");
+        }
+    } else if (op == COMPAT_GUI_USBKEY_REVOKE) {
+        usbkey_registry reg;
+        if (usbkey_load(&reg) != 0 ||
+            (int)index >= reg.count) {
+            usbkey_set_status("No such key.",
+                              "その鍵はありません");
+        } else {
+            char id[USBKEY_ID_LEN + 1];
+            memcpy(id, reg.keys[index].id, sizeof(id));
+            if (usbkey_revoke(id) == 0) {
+                audit_log_event("usbkey-revoke", id);
+                usbkey_set_status(
+                    "Key revoked. It no longer works here.",
+                    "鍵を失効させました。この本体では"
+                    "使えません");
+            } else {
+                usbkey_set_status("Revoking failed.",
+                                  "失効に失敗しました");
+            }
+        }
+    } else if (op == COMPAT_GUI_USBKEY_SETMODE) {
+        char code[20];
+        int rc = usbkey_set_mode((int)index, code);
+        if (rc == 0) {
+            audit_log_event("usbkey-mode",
+                            index == USBKEY_MODE_REQUIRE
+                                ? "require"
+                                : index == USBKEY_MODE_ALT
+                                      ? "alt"
+                                      : "off");
+            if (code[0] != '\0') {
+                memcpy(usbkey_recovery_show, code,
+                       sizeof(usbkey_recovery_show));
+                serial_write_line(
+                    "usbkey: recovery code shown");
+            }
+            usbkey_set_status("Mode changed.",
+                              "方式を変更しました");
+        } else {
+            audit_log_event("usbkey-mode-fail",
+                            "mode change refused");
+            serial_write_line("usbkey: mode change failed");
+            usbkey_set_status(
+                rc == -1
+                    ? "Register a key before enabling."
+                : rc == -2
+                    ? "External media is blocked by policy."
+                    : "Changing the mode failed.",
+                rc == -1 ? "先に鍵を登録してください"
+                : rc == -2 ? "外部メディア制限中です"
+                           : "方式の変更に失敗しました");
+        }
+        memset(code, 0, sizeof(code));
+    }
+    memset(usbkey_pin_label, 0, sizeof(usbkey_pin_label));
+    (void)sess_redraw_event(DESK_USBKEY);
+    desktop_redraw();
+}
+
+/* オーバーレイ表示中のキー横取り。1 = 消費した
+ * (ゲストへ渡さない)。 */
+static int usbkey_overlay_key(int c) {
+    if (usbkey_recovery_show[0] != '\0') {
+        if (c == '\n' || c == '\r' || c == 0x1B) {
+            memset(usbkey_recovery_show, 0,
+                   sizeof(usbkey_recovery_show));
+            serial_write_line(
+                "usbkey: recovery code dismissed");
+            (void)sess_redraw_event(DESK_USBKEY);
+            desktop_redraw();
+        }
+        return 1;
+    }
+    if (usbkey_pin_op == 0) {
+        return 0;
+    }
+    if (c == 0x1B) {
+        usbkey_pin_op = 0;
+        memset(usbkey_pin_buf, 0, sizeof(usbkey_pin_buf));
+        usbkey_pin_len = 0;
+        usbkey_set_status("Cancelled.", "取り消しました");
+        serial_write_line("usbkey: PIN confirmation cancelled");
+        (void)sess_redraw_event(DESK_USBKEY);
+        desktop_redraw();
+        return 1;
+    }
+    if (c == '\n' || c == '\r') {
+        usbkey_pin_buf[usbkey_pin_len] = '\0';
+        int ok = shell_admin_pin_verify(usbkey_pin_buf);
+        memset(usbkey_pin_buf, 0, sizeof(usbkey_pin_buf));
+        usbkey_pin_len = 0;
+        if (ok) {
+            usbkey_pin_error = 0;
+            usbkey_execute_pending();
+        } else {
+            usbkey_pin_error = 1;
+            audit_log_event("security-fail",
+                            "admin PIN rejected (usbkey)");
+            serial_write_line("usbkey: admin PIN rejected");
+            desktop_redraw();
+        }
+        return 1;
+    }
+    if (c == '\b' || c == 0x7F) {
+        if (usbkey_pin_len > 0) {
+            usbkey_pin_buf[--usbkey_pin_len] = '\0';
+        }
+        desktop_redraw();
+        return 1;
+    }
+    if (c >= 32 && c < 127 && usbkey_pin_len < 16) {
+        usbkey_pin_buf[usbkey_pin_len++] = (char)c;
+        usbkey_pin_buf[usbkey_pin_len] = '\0';
+        usbkey_pin_error = 0;
+        desktop_redraw();
+    }
+    return 1;
+}
+
+static void usbkey_fill(compat_gui_usbkey *a,
+                        const usbkey_registry *reg) {
+    a->rows = (uint32_t)reg->count;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->mode = (uint32_t)reg->mode;
+    a->media_blocked = persist_media_blocked() ? 1u : 0u;
+    char id[USBKEY_ID_LEN + 1];
+    int st = usbkey_medium_status(id);
+    a->medium = st == 0    ? 3u
+                : st == -1 ? 0u
+                : st == -2 ? 1u
+                           : 2u;
+    int present = usbkey_medium_check(reg);
+    a->present = present >= 0 ? (uint32_t)(present + 1) : 0u;
+    inst_copy(a->status, sizeof(a->status), usbkey_status);
+}
+
+static int sess_usbkey_io(compat_gui_usbkey *a) {
+    if (!sess_caller_is(DESK_USBKEY,
+                        "usbkey delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    a->title[0] = '\0';
+    a->text[0] = '\0';
+    usbkey_registry reg;
+    if (usbkey_load(&reg) != 0) {
+        /* 壊れた登録簿はオフとして扱い、監査に残す
+         * (締め出しにしない)。 */
+        memset(&reg, 0, sizeof(reg));
+        reg.mode = USBKEY_MODE_OFF;
+        if (!usbkey_deny_logged) {
+            usbkey_deny_logged = 1;
+            audit_log_event("usbkey-registry-damaged",
+                            "treated as off");
+            serial_write_line(
+                "usbkey: registry damaged, treated as off");
+        }
+    }
+    if (!shell_current_user_is_admin()) {
+        a->result = 2;
+        a->rows = 0;
+        a->is_admin = 0;
+        a->mode = 0;
+        a->medium = 0;
+        a->media_blocked = 0;
+        a->present = 0;
+        inst_copy(a->status, sizeof(a->status),
+                  L("Only an administrator can manage USB "
+                    "keys.",
+                    "USB認証キーの管理は管理者だけです"));
+        if (a->op != COMPAT_GUI_USBKEY_LIST ||
+            !usbkey_deny_logged) {
+            usbkey_deny_logged = 1;
+            audit_log_event("usbkey-deny",
+                            a->op == COMPAT_GUI_USBKEY_LIST
+                                ? "usbkey open"
+                                : "usbkey change");
+            serial_write_line(
+                "usbkey: denied (not admin)");
+        }
+        return 0;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_USBKEY_LIST:
+        usbkey_guest_mode = (int)a->index;
+        break;
+    case COMPAT_GUI_USBKEY_GET: {
+        if ((int)a->index >= reg.count) {
+            a->result = 1;
+            break;
+        }
+        const usbkey_entry *e = &reg.keys[a->index];
+        size_t p = 0;
+        a->title[0] = '\0';
+        buf_cat(a->title, sizeof(a->title), &p, e->label);
+        buf_cat(a->title, sizeof(a->title), &p, "  (");
+        buf_cat(a->title, sizeof(a->title), &p, e->id);
+        buf_cat(a->title, sizeof(a->title), &p, ")");
+        p = 0;
+        a->text[0] = '\0';
+        buf_cat(a->text, sizeof(a->text), &p,
+                L("registered ", "登録 "));
+        if (e->created != 0) {
+            /* epoch 秒をそのまま出す (日付変換はしない)。 */
+            buf_cat(a->text, sizeof(a->text), &p, "epoch ");
+            buf_cat_uint(a->text, sizeof(a->text), &p,
+                         e->created);
+        } else {
+            buf_cat(a->text, sizeof(a->text), &p,
+                    L("(date unknown)", "(日時不明)"));
+        }
+        buf_cat(a->text, sizeof(a->text), &p,
+                L("; verifier only is stored here",
+                  "。本体には検証子だけを保存"));
+        break;
+    }
+    case COMPAT_GUI_USBKEY_REGISTER:
+    case COMPAT_GUI_USBKEY_REVOKE:
+    case COMPAT_GUI_USBKEY_SETMODE: {
+        /* 実操作は管理者PINの再確認後 (オーバーレイ)。
+         * ここでは保留して PIN を求めるだけ。 */
+        if (a->op == COMPAT_GUI_USBKEY_REVOKE &&
+            (int)a->index >= reg.count) {
+            a->result = 1;
+            break;
+        }
+        if (a->op == COMPAT_GUI_USBKEY_SETMODE &&
+            a->index > USBKEY_MODE_REQUIRE) {
+            a->result = 1;
+            break;
+        }
+        usbkey_pin_op = (int)a->op;
+        usbkey_pin_index = a->index;
+        memset(usbkey_pin_label, 0, sizeof(usbkey_pin_label));
+        if (a->op == COMPAT_GUI_USBKEY_REGISTER) {
+            inst_copy(usbkey_pin_label,
+                      sizeof(usbkey_pin_label), a->label);
+        }
+        memset(usbkey_pin_buf, 0, sizeof(usbkey_pin_buf));
+        usbkey_pin_len = 0;
+        usbkey_pin_error = 0;
+        a->result = 3;
+        usbkey_set_status(
+            "Enter the admin PIN to confirm.",
+            "管理者PINで確認してください");
+        serial_write_line("usbkey: admin PIN requested");
+        desktop_redraw();
+        break;
+    }
+    default:
+        return -1;
+    }
+    usbkey_fill(a, &reg);
+    return 0;
+}
+
+
+/* ---- 監査レポート生成 (第40弾 49/110) ----
+ * 監査ログの集計 (auditreportcore)、連鎖検証
+ * (audit_verify)、保存の実行、権限判定と監査はここ。
+ * 管理者専用で、閲覧も含め非管理者は拒否して監査に
+ * 残す。生ログはゲストへ渡さず、集計行とセキュリティ
+ * 関連イベントの抜粋だけを返す。復号前 (封印中) は
+ * ビューアーと同じく中身を渡さず、その旨だけ出す。
+ * レポートに PIN・パスワード・鍵は含まれない (監査
+ * ログ自体に記録されないため。ハッシュも載せない)。 */
+static char auditreport_status[192];
+static int auditreport_deny_logged;
+static int auditreport_guest_mode; /* 0=一覧 1=確認中
+                                    * 2=範囲入力中 */
+typedef struct {
+    char title[96];
+    char text[224];
+} auditreport_row;
+#define AUDITREPORT_MAX_ROWS 128
+static auditreport_row auditreport_rows[AUDITREPORT_MAX_ROWS];
+static int auditreport_row_count;
+static auditreport auditreport_rep;
+static auditreport_meta auditreport_meta_cur;
+static char auditreport_generated[20];
+
+static void auditreport_set_status(const char *en,
+                                   const char *ja) {
+    inst_copy(auditreport_status,
+              sizeof(auditreport_status), L(en, ja));
+}
+
+static void auditreport_enter(void) {
+    auditreport_deny_logged = 0;
+    auditreport_guest_mode = 0;
+    if (auditreport_status[0] == '\0') {
+        auditreport_set_status(
+            "1-4 = period, S = save text, H = save HTML, "
+            "C = copy.",
+            "1-4 = 期間、S = テキスト保存、H = HTML保存、"
+            "C = コピー");
+    }
+    serial_write_line("auditreport: opened");
+}
+
+static void draw_auditreport_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Audit Report could not start.",
+                      "監査レポート生成を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_auditreport_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_AUDITREPORT)) {
+        serial_write_line(
+            "appisol: no auditreport session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_AUDITREPORT, &ev);
+}
+
+/* 現在時刻を "YYYY-MM-DD HH:MM:SS" にする。RTC が
+ * 読めなければ空文字を返し、日数も -1 にする。 */
+static int32_t auditreport_today(char *generated,
+                                 size_t cap) {
+    prism_rtc_time t;
+    if (rtc_read(&t) != 0) {
+        if (cap > 0) {
+            generated[0] = '\0';
+        }
+        return -1;
+    }
+    int year = 2000 + t.year;
+    int32_t day = -1;
+    if (auditreport_day_from_ymd(year, t.month, t.day,
+                                 &day) != 0) {
+        if (cap > 0) {
+            generated[0] = '\0';
+        }
+        return -1;
+    }
+    char day_text[11];
+    auditreport_format_day(day, day_text);
+    size_t p = 0;
+    generated[0] = '\0';
+    buf_cat(generated, cap, &p, day_text);
+    buf_cat(generated, cap, &p, " ");
+    char hh[3] = {(char)('0' + t.hour / 10),
+                  (char)('0' + t.hour % 10), '\0'};
+    char mm[3] = {(char)('0' + t.minute / 10),
+                  (char)('0' + t.minute % 10), '\0'};
+    char ss[3] = {(char)('0' + t.second / 10),
+                  (char)('0' + t.second % 10), '\0'};
+    buf_cat(generated, cap, &p, hh);
+    buf_cat(generated, cap, &p, ":");
+    buf_cat(generated, cap, &p, mm);
+    buf_cat(generated, cap, &p, ":");
+    buf_cat(generated, cap, &p, ss);
+    return day;
+}
+
+/* 指定期間の文字列 "YYYY-MM-DD..YYYY-MM-DD" を読む。 */
+static int auditreport_parse_range(const char *text,
+                                   int32_t *from,
+                                   int32_t *to) {
+    char left[11];
+    char right[11];
+    size_t n = 0;
+    while (text[n] != '\0') {
+        n++;
+    }
+    if (n != 22 || text[10] != '.' || text[11] != '.') {
+        return -1;
+    }
+    for (int i = 0; i < 10; i++) {
+        left[i] = text[i];
+        right[i] = text[12 + i];
+    }
+    left[10] = '\0';
+    right[10] = '\0';
+    if (auditreport_parse_day(left, from) != 0 ||
+        auditreport_parse_day(right, to) != 0 ||
+        *from > *to) {
+        return -1;
+    }
+    return 0;
+}
+
+static void auditreport_add_row(const char *title,
+                                const char *text) {
+    if (auditreport_row_count >= AUDITREPORT_MAX_ROWS) {
+        return;
+    }
+    auditreport_row *r =
+        &auditreport_rows[auditreport_row_count++];
+    inst_copy(r->title, sizeof(r->title), title);
+    inst_copy(r->text, sizeof(r->text), text);
+}
+
+/* 集計して表示行を作る。戻り値 0 = 成功、1 = 期間が
+ * 不正。封印中は行を作らず meta.sealed を立てる。 */
+static int auditreport_build(uint32_t period,
+                             const char *range_text) {
+    auditreport_row_count = 0;
+    memset(&auditreport_rep, 0, sizeof(auditreport_rep));
+    memset(&auditreport_meta_cur, 0,
+           sizeof(auditreport_meta_cur));
+    auditreport_meta_cur.period = (int)period;
+    auditreport_meta_cur.ja =
+        desk_settings.language != 0 ? 1 : 0;
+    int32_t today = auditreport_today(
+        auditreport_generated, sizeof(auditreport_generated));
+    auditreport_meta_cur.generated =
+        auditreport_generated[0] != '\0'
+            ? auditreport_generated
+            : NULL;
+    /* ログ本体 (封印中は中身に触らない)。 */
+    size_t len = 0;
+    int sealed = 0;
+    const char *log = av_log(&len, &sealed);
+    auditreport_meta_cur.sealed = sealed;
+    int32_t custom_from = 0;
+    int32_t custom_to = 0;
+    if (period == AUDITREPORT_CUSTOM &&
+        auditreport_parse_range(range_text, &custom_from,
+                                &custom_to) != 0) {
+        return 1;
+    }
+    if (today < 0 && period != AUDITREPORT_ALL &&
+        period != AUDITREPORT_CUSTOM) {
+        /* RTC が読めないときは、ログの最新日を今日と
+         * みなす (捏造せず、無ければ全期間扱い)。 */
+        if (!sealed && log != NULL) {
+            auditreport all;
+            auditreport_aggregate(log, len, -100000000,
+                                  100000000, &all);
+            today = all.total_all > 0 ? all.last_day : -1;
+        }
+        if (today < 0) {
+            auditreport_meta_cur.period = AUDITREPORT_ALL;
+            period = AUDITREPORT_ALL;
+        }
+    }
+    int32_t from = 0;
+    int32_t to = 0;
+    if (auditreport_period_range((int)period, today,
+                                 custom_from, custom_to,
+                                 &from, &to) != 0) {
+        return 1;
+    }
+    auditreport_meta_cur.from_day = from;
+    auditreport_meta_cur.to_day = to;
+    if (sealed) {
+        return 0;
+    }
+    int count = 0;
+    int bad = 0;
+    int rc = -2;
+    if (log != NULL) {
+        rc = audit_verify(log, len, &count, &bad);
+    } else {
+        rc = 0;
+        count = 0;
+    }
+    auditreport_meta_cur.verify_rc = rc;
+    auditreport_meta_cur.verify_count = count;
+    auditreport_meta_cur.bad_seq = bad;
+    auditreport_aggregate(log, len, from, to,
+                          &auditreport_rep);
+    const auditreport *rep = &auditreport_rep;
+    char title[96];
+    char text[224];
+    size_t p;
+    /* 期間と件数。 */
+    inst_copy(title, sizeof(title),
+              L("Period and entries", "期間と件数"));
+    p = 0;
+    text[0] = '\0';
+    {
+        char from_text[11];
+        char to_text[11];
+        if (period == AUDITREPORT_ALL &&
+            rep->total_all > 0) {
+            auditreport_format_day(rep->first_day, from_text);
+            auditreport_format_day(rep->last_day, to_text);
+        } else if (period == AUDITREPORT_ALL) {
+            inst_copy(from_text, sizeof(from_text), "-");
+            inst_copy(to_text, sizeof(to_text), "-");
+        } else {
+            auditreport_format_day(from, from_text);
+            auditreport_format_day(to, to_text);
+        }
+        buf_cat(text, sizeof(text), &p, from_text);
+        buf_cat(text, sizeof(text), &p, " .. ");
+        buf_cat(text, sizeof(text), &p, to_text);
+        buf_cat(text, sizeof(text), &p,
+                L(": ", ": "));
+        buf_cat_uint(text, sizeof(text), &p,
+                     (uint64_t)rep->total);
+        buf_cat(text, sizeof(text), &p,
+                L(" entries (of ", " 件 (全 "));
+        buf_cat_uint(text, sizeof(text), &p,
+                     (uint64_t)rep->total_all);
+        buf_cat(text, sizeof(text), &p, L(")", " 件)"));
+        if (rep->malformed > 0) {
+            buf_cat(text, sizeof(text), &p,
+                    L(", malformed ", "、形式異常 "));
+            buf_cat_uint(text, sizeof(text), &p,
+                         (uint64_t)rep->malformed);
+            buf_cat(text, sizeof(text), &p,
+                    L(" lines", " 行"));
+        }
+    }
+    auditreport_add_row(title, text);
+    /* ハッシュチェーン。 */
+    inst_copy(title, sizeof(title),
+              L("Hash chain", "ハッシュチェーン"));
+    p = 0;
+    text[0] = '\0';
+    if (rc == 0) {
+        buf_cat(text, sizeof(text), &p,
+                L("OK (", "正常 ("));
+        buf_cat_uint(text, sizeof(text), &p, (uint64_t)count);
+        buf_cat(text, sizeof(text), &p,
+                L(" entries verified)", " 件を検証)"));
+    } else if (rc == -1) {
+        buf_cat(text, sizeof(text), &p,
+                L("BROKEN at seq ", "破損 seq "));
+        buf_cat_uint(text, sizeof(text), &p, (uint64_t)bad);
+        buf_cat(text, sizeof(text), &p,
+                L(". It may have been tampered with.",
+                  "。改ざんの可能性があります"));
+    } else {
+        buf_cat(text, sizeof(text), &p,
+                L("Unreadable format at seq ",
+                  "形式異常 seq "));
+        buf_cat_uint(text, sizeof(text), &p, (uint64_t)bad);
+    }
+    auditreport_add_row(title, text);
+    /* ログイン成功/失敗。 */
+    inst_copy(title, sizeof(title),
+              L("Login / unlock", "ログイン/解除"));
+    p = 0;
+    text[0] = '\0';
+    buf_cat(text, sizeof(text), &p, L("Success ", "成功 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->login_ok);
+    buf_cat(text, sizeof(text), &p, L(" / failure ", " / 失敗 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->login_fail);
+    auditreport_add_row(title, text);
+    /* 拒否。 */
+    inst_copy(title, sizeof(title),
+              L("Denials", "拒否"));
+    p = 0;
+    text[0] = '\0';
+    buf_cat_uint(text, sizeof(text), &p, (uint64_t)rep->deny);
+    buf_cat(text, sizeof(text), &p,
+            L(" (*-deny, of which firewall ",
+              " (*-deny、うちファイアウォール "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->fw_deny);
+    buf_cat(text, sizeof(text), &p, ")");
+    auditreport_add_row(title, text);
+    /* セキュリティ関連の内訳。 */
+    inst_copy(title, sizeof(title),
+              L("Security events", "セキュリティ関連"));
+    p = 0;
+    text[0] = '\0';
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->security_total);
+    buf_cat(text, sizeof(text), &p,
+            L(" (lockout ", " (ロックアウト "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->lockout);
+    buf_cat(text, sizeof(text), &p,
+            L(", driver refused ", "、ドライバ拒否 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->driver_refused);
+    buf_cat(text, sizeof(text), &p,
+            L(", security fail ", "、セキュリティ失敗 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->security_fail);
+    buf_cat(text, sizeof(text), &p,
+            L(", remote fail ", "、リモート失敗 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->remote_fail);
+    buf_cat(text, sizeof(text), &p,
+            L(", app crash ", "、異常終了 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->app_crash);
+    buf_cat(text, sizeof(text), &p, ")");
+    auditreport_add_row(title, text);
+    /* 変更系。 */
+    inst_copy(title, sizeof(title), L("Changes", "変更"));
+    p = 0;
+    text[0] = '\0';
+    buf_cat(text, sizeof(text), &p,
+            L("Firewall ", "ファイアウォール "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->fw_changes);
+    buf_cat(text, sizeof(text), &p,
+            L(", keys/auth ", "、鍵・認証 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->key_changes);
+    buf_cat(text, sizeof(text), &p, L(", vault ", "、保管庫 "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->vault_events);
+    buf_cat(text, sizeof(text), &p,
+            L(", accounts ", "、アカウント "));
+    buf_cat_uint(text, sizeof(text), &p,
+                 (uint64_t)rep->account_changes);
+    auditreport_add_row(title, text);
+    /* 種別ごとの件数。 */
+    auditreport_add_row(L("By event type", "種別ごとの件数"),
+                        rep->distinct == 0
+                            ? L("(none)", "(なし)")
+                            : "");
+    for (int i = 0; i < rep->distinct; i++) {
+        p = 0;
+        text[0] = '\0';
+        buf_cat_uint(text, sizeof(text), &p,
+                     (uint64_t)rep->types[i].count);
+        auditreport_add_row(rep->types[i].name, text);
+    }
+    if (rep->types_overflow > 0) {
+        p = 0;
+        text[0] = '\0';
+        buf_cat_uint(text, sizeof(text), &p,
+                     (uint64_t)rep->types_overflow);
+        buf_cat(text, sizeof(text), &p,
+                L(" entries beyond the type table",
+                  " 件は種別表の上限を超えています"));
+        auditreport_add_row(L("(overflow)", "(上限超過)"),
+                            text);
+    }
+    /* セキュリティ関連イベントの抜粋。 */
+    auditreport_add_row(
+        L("Security event details",
+          "セキュリティ関連イベント"),
+        rep->highlights == 0 ? L("(none)", "(なし)") : "");
+    for (int i = 0; i < rep->highlights; i++) {
+        p = 0;
+        title[0] = '\0';
+        buf_cat(title, sizeof(title), &p, "#");
+        buf_cat_uint(title, sizeof(title), &p,
+                     (uint64_t)rep->hl[i].seq);
+        buf_cat(title, sizeof(title), &p, " ");
+        buf_cat(title, sizeof(title), &p, rep->hl[i].time);
+        buf_cat(title, sizeof(title), &p, " ");
+        buf_cat(title, sizeof(title), &p, rep->hl[i].event);
+        auditreport_add_row(title, rep->hl[i].detail);
+    }
+    if (rep->highlights_overflow > 0) {
+        p = 0;
+        text[0] = '\0';
+        buf_cat_uint(text, sizeof(text), &p,
+                     (uint64_t)rep->highlights_overflow);
+        buf_cat(text, sizeof(text), &p,
+                L(" more security events omitted",
+                  " 件のセキュリティ関連イベントは省略"));
+        auditreport_add_row(L("(omitted)", "(省略)"), text);
+    }
+    return 0;
+}
+
+static void auditreport_fill(compat_gui_auditreport *a) {
+    a->rows = (uint32_t)auditreport_row_count;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    a->sealed = auditreport_meta_cur.sealed ? 1u : 0u;
+    a->total = (uint32_t)auditreport_rep.total;
+    a->login_ok = (uint32_t)auditreport_rep.login_ok;
+    a->login_fail = (uint32_t)auditreport_rep.login_fail;
+    a->deny = (uint32_t)auditreport_rep.deny;
+    a->security_total =
+        (uint32_t)auditreport_rep.security_total;
+    a->verify_rc = auditreport_meta_cur.verify_rc;
+    a->bad_seq = auditreport_meta_cur.bad_seq;
+    inst_copy(a->status, sizeof(a->status),
+              auditreport_status);
+}
+
+static int sess_auditreport_io(compat_gui_auditreport *a) {
+    if (!sess_caller_is(DESK_AUDITREPORT,
+                        "auditreport delegation from "
+                        "another app")) {
+        return -1;
+    }
+    a->result = 0;
+    /* 管理者専用: 閲覧も含め全操作を拒否し、開いた
+     * ときの拒否は 1 回だけ監査に残す。保存の拒否は
+     * 毎回記録する。 */
+    if (!shell_current_user_is_admin()) {
+        if (a->op == COMPAT_GUI_AUDITREPORT_SAVE_TEXT ||
+            a->op == COMPAT_GUI_AUDITREPORT_SAVE_HTML ||
+            !auditreport_deny_logged) {
+            auditreport_deny_logged = 1;
+            audit_log_event(
+                "auditreport-deny",
+                a->op == COMPAT_GUI_AUDITREPORT_LIST ||
+                        a->op == COMPAT_GUI_AUDITREPORT_GET
+                    ? "audit report open"
+                    : "audit report save");
+            serial_write_line(
+                "auditreport: denied (not admin)");
+        }
+        a->result = 2;
+        a->rows = 0;
+        a->is_admin = 0;
+        a->sealed = 0;
+        a->total = a->login_ok = a->login_fail = a->deny =
+            a->security_total = 0;
+        a->verify_rc = 0;
+        a->bad_seq = 0;
+        auditreport_set_status(
+            "Administrator only. This attempt was "
+            "recorded in the audit log.",
+            "管理者専用です。この試行は監査ログに"
+            "記録されました");
+        inst_copy(a->status, sizeof(a->status),
+                  auditreport_status);
+        return 0;
+    }
+    if (a->period > AUDITREPORT_CUSTOM) {
+        a->result = 1;
+        auditreport_set_status("Invalid period.",
+                               "期間の指定が正しくありません");
+        inst_copy(a->status, sizeof(a->status),
+                  auditreport_status);
+        return 0;
+    }
+    if (auditreport_build(a->period, a->range_text) != 0) {
+        a->result = 1;
+        auditreport_set_status(
+            "Invalid range. Use "
+            "YYYY-MM-DD..YYYY-MM-DD.",
+            "範囲の形式が正しくありません。"
+            "YYYY-MM-DD..YYYY-MM-DD で指定してください");
+        a->rows = 0;
+        inst_copy(a->status, sizeof(a->status),
+                  auditreport_status);
+        return 0;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_AUDITREPORT_LIST:
+        auditreport_guest_mode = (int)a->index;
+        if (auditreport_meta_cur.sealed) {
+            a->result = 4;
+            auditreport_set_status(
+                "The audit log is sealed (not decrypted "
+                "yet).",
+                "監査ログは復号前 (封印中) で読めません");
+        }
+        break;
+    case COMPAT_GUI_AUDITREPORT_GET:
+        if ((int)a->index >= auditreport_row_count) {
+            a->result = 1;
+            break;
+        }
+        inst_copy(a->title, sizeof(a->title),
+                  auditreport_rows[a->index].title);
+        inst_copy(a->text, sizeof(a->text),
+                  auditreport_rows[a->index].text);
+        break;
+    case COMPAT_GUI_AUDITREPORT_SAVE_TEXT:
+    case COMPAT_GUI_AUDITREPORT_SAVE_HTML: {
+        int html =
+            a->op == COMPAT_GUI_AUDITREPORT_SAVE_HTML;
+        const char *name = html ? "audit-report.html"
+                                : "audit-report.txt";
+        if (auditreport_meta_cur.sealed) {
+            /* 封印中は中身を渡さない方針のまま、保存も
+             * しない (空のレポートで誤認させない)。 */
+            a->result = 4;
+            auditreport_set_status(
+                "The audit log is sealed (not decrypted "
+                "yet); nothing was saved.",
+                "監査ログは復号前 (封印中) のため、"
+                "保存しませんでした");
+            serial_write_line(
+                "auditreport: save refused (sealed)");
+            break;
+        }
+        /* 既存ファイルの上書きは確認済み (index=1) の
+         * ときだけ。確認はゲスト、再判定はここ。 */
+        if (a->index != 1 && vfs_exists(name)) {
+            a->result = 3;
+            auditreport_set_status(
+                html ? "audit-report.html exists. Confirm "
+                       "to overwrite."
+                     : "audit-report.txt exists. Confirm "
+                       "to overwrite.",
+                html ? "audit-report.html があります。"
+                       "上書きの確認が必要です"
+                     : "audit-report.txt があります。"
+                       "上書きの確認が必要です");
+            break;
+        }
+        static char report[32768];
+        size_t n = html
+            ? auditreport_format_html(&auditreport_rep,
+                                      &auditreport_meta_cur,
+                                      report, sizeof(report))
+            : auditreport_format_text(&auditreport_rep,
+                                      &auditreport_meta_cur,
+                                      report, sizeof(report));
+        if (vfs_write(name, report, n) != 0) {
+            a->result = 1;
+            auditreport_set_status(
+                "Could not save the report.",
+                "レポートを保存できませんでした");
+            serial_write_line("auditreport: save failed");
+            break;
+        }
+        persist_maybe_sync();
+        audit_log_event("auditreport-save",
+                        html ? "report saved to "
+                               "audit-report.html"
+                             : "report saved to "
+                               "audit-report.txt");
+        serial_write_line(html ? "auditreport: html saved"
+                               : "auditreport: text saved");
+        auditreport_set_status(
+            html ? "Saved to audit-report.html."
+                 : "Saved to audit-report.txt.",
+            html ? "audit-report.html に保存しました"
+                 : "audit-report.txt に保存しました");
+        break;
+    }
+    default:
+        return -1;
+    }
+    auditreport_fill(a);
+    return 0;
+}
+
+static void apiclient_fail
+
+(compat_gui_apiclient *a,
+                           uint32_t result, const char *en,
+                           const char *ja) {
+    a->result = result;
+    inst_copy(a->error, sizeof(a->error), L(en, ja));
+}
+
+static int sess_apiclient_io(compat_gui_apiclient *a) {
+    if (!sess_caller_is(
+            DESK_APICLIENT,
+            "apiclient delegation from another app")) {
+        return -1;
+    }
+    if (a->op == COMPAT_GUI_APICLIENT_REPORT_MODE) {
+        apiclient_ui_mode = (int)a->mode;
+        return 0;
+    }
+    static char req[COMPAT_GUI_APICLIENT_REQ_MAX];
+    static char resp[COMPAT_GUI_APICLIENT_RESP_MAX];
+    const char *guest_req =
+        (const char *)(uintptr_t)a->req_buf;
+    for (uint32_t i = 0; i < a->req_len; i++) {
+        req[i] = guest_req[i];
+    }
+    a->resp_len = 0;
+    a->truncated = 0;
+    a->pin_state = 0;
+    a->error[0] = '\0';
+    if (api_validate_request(req, a->req_len, a->host,
+                             (int)a->port,
+                             (int)a->https) != 0) {
+        serial_write_line(
+            "apiclient: request refused by shell "
+            "validation");
+        apiclient_fail(a, COMPAT_GUI_APICLIENT_ERR_REFUSED,
+                       "Request refused by shell "
+                       "validation (method / Host / "
+                       "length mismatch).",
+                       "シェルの送信前検証で拒否されました "
+                       "(メソッド・Host・長さの不一致)");
+        memset(req, 0, sizeof(req));
+        return 0;
+    }
+    size_t cap = a->resp_cap;
+    size_t have = 0;
+    int peer_closed = 0;
+    int timed_out = 0;
+    uint32_t start = lock_now_epoch();
+    if (a->https) {
+        static tls_conn tc;
+        char pin[65];
+        int rc;
+        if (br_pin_lookup(a->host, pin) == 0) {
+            rc = tls_open(&tc, a->host, (uint16_t)a->port,
+                          pin);
+            a->pin_state = 1;
+        } else {
+            char fp[65];
+            rc = tls_open_probe(&tc, a->host,
+                                (uint16_t)a->port, fp);
+            if (rc == 0) {
+                br_pin_save(a->host, fp);
+                a->pin_state = 2;
+                serial_write_line(
+                    "apiclient: new certificate pin "
+                    "saved (first use)");
+            }
+        }
+        if (rc != 0) {
+            serial_write("apiclient: tls failed: ");
+            serial_write_line(tls_last_error(&tc));
+            apiclient_fail(
+                a, COMPAT_GUI_APICLIENT_ERR_TLS,
+                "TLS handshake failed (TLS 1.2 with "
+                "certificate pinning; a changed "
+                "certificate is refused).",
+                "TLS ハンドシェイクに失敗しました "
+                "(TLS 1.2・証明書ピンニング。証明書が"
+                "変わると拒否されます)");
+            memset(req, 0, sizeof(req));
+            return 0;
+        }
+        if (tls_send(&tc, req, a->req_len) != 0) {
+            tls_close(&tc);
+            apiclient_fail(a, COMPAT_GUI_APICLIENT_ERR_SEND,
+                           "Sending the request failed.",
+                           "リクエストの送信に失敗しました");
+            memset(req, 0, sizeof(req));
+            return 0;
+        }
+        while (have < cap) {
+            if (api_response_complete(resp, have,
+                                      (int)a->method) ==
+                1) {
+                break;
+            }
+            uint32_t now = lock_now_epoch();
+            if (start != 0 && now != 0 &&
+                now - start >= 15) {
+                timed_out = 1;
+                break;
+            }
+            int n = tls_recv(&tc, (uint8_t *)resp + have,
+                             cap - have);
+            if (n > 0) {
+                have += (size_t)n;
+                continue;
+            }
+            if (n == 0 || tc.peer_closed) {
+                peer_closed = 1;
+            } else {
+                timed_out = 1;
+            }
+            break;
+        }
+        tls_close(&tc);
+    } else {
+        static net_tcp_stream stream;
+        if (net_tcp_open(a->host, (uint16_t)a->port,
+                         &stream) != 0) {
+            serial_write_line(
+                "apiclient: connect failed");
+            apiclient_fail(
+                a, COMPAT_GUI_APICLIENT_ERR_CONNECT,
+                "Could not connect (name resolution or "
+                "the peer refused / did not answer).",
+                "接続できませんでした (名前解決の失敗、"
+                "または相手が応答しません)");
+            memset(req, 0, sizeof(req));
+            return 0;
+        }
+        if (net_tcp_send(&stream, req, a->req_len) != 0) {
+            net_tcp_close(&stream);
+            apiclient_fail(a, COMPAT_GUI_APICLIENT_ERR_SEND,
+                           "Sending the request failed.",
+                           "リクエストの送信に失敗しました");
+            memset(req, 0, sizeof(req));
+            return 0;
+        }
+        while (have < cap) {
+            if (api_response_complete(resp, have,
+                                      (int)a->method) ==
+                1) {
+                break;
+            }
+            uint32_t now = lock_now_epoch();
+            if (start != 0 && now != 0 &&
+                now - start >= 15) {
+                timed_out = 1;
+                break;
+            }
+            int n = net_tcp_recv(&stream,
+                                 (uint8_t *)resp + have,
+                                 cap - have, 3);
+            if (n > 0) {
+                have += (size_t)n;
+                continue;
+            }
+            if (n == 0 || stream.peer_closed) {
+                peer_closed = 1;
+                break;
+            }
+            /* 3 秒静かだった。全体の上限までは待つ
+             * (遅い応答を途中では切らない)。 */
+            if (start == 0) {
+                timed_out = 1;
+                break;
+            }
+        }
+        net_tcp_close(&stream);
+    }
+    memset(req, 0, sizeof(req));
+    if (have == 0) {
+        apiclient_fail(
+            a,
+            timed_out ? COMPAT_GUI_APICLIENT_ERR_TIMEOUT
+                      : COMPAT_GUI_APICLIENT_ERR_CONNECT,
+            timed_out ? "Timed out waiting for a response."
+                      : "The peer closed without a "
+                        "response.",
+            timed_out ? "応答待ちでタイムアウトしました"
+                      : "相手が応答なしで接続を閉じました");
+        serial_write_line("apiclient: no response");
+        return 0;
+    }
+    int complete =
+        api_response_complete(resp, have, (int)a->method);
+    if (complete != 1 &&
+        (have >= cap || timed_out || peer_closed)) {
+        /* 上限到達・途中切断・タイムアウトの部分
+         * 応答。黙って完全なふりをしない。 */
+        a->truncated = 1;
+    }
+    char *guest_resp = (char *)(uintptr_t)a->resp_buf;
+    for (size_t i = 0; i < have; i++) {
+        guest_resp[i] = resp[i];
+    }
+    a->resp_len = (uint32_t)have;
+    a->result = COMPAT_GUI_APICLIENT_OK;
+    api_response parsed;
+    int status = 0;
+    if (api_parse_response(resp, have, &parsed) == 0) {
+        status = parsed.status;
+    }
+    serial_write("apiclient: sent method=");
+    serial_write(API_METHOD_NAMES[a->method]);
+    serial_write(" https=");
+    serial_write_num((long)a->https);
+    serial_write(" status=");
+    serial_write_num((long)status);
+    serial_write(" bytes=");
+    serial_write_num((long)have);
+    serial_write(" truncated=");
+    serial_write_num((long)a->truncated);
+    serial_write_line("");
+    return 0;
+}
+
+/* ---- Prism-V (110 本プログラム第 10 弾) ----
+ *
+ * stage 1: VM モニタコア (kernel/prismv.c、ソフトウェア
+ * エミュレーション) + 最小の管理アプリ。管理アプリは
+ * 分離ゲストで、一覧・コンソール描画とキー転送だけを
+ * 行い、VM 本体・ディスクイメージ・実行はシェル側に
+ * 残る (委譲 GUI_PRISMV = 59)。
+ *
+ * 方式: 検証環境 (QEMU TCG) の CPUID 実測は
+ * vmx=0 / svm=1。AMD-V のビットは見えるが TCG 上
+ * のネスト実行は未検証で、結果を画面と
+ * "prismv info" に出す。検証
+ * できないハイパーバイザコードは本番経路に入れず、
+ * エミュレーションで実装する。実機で使える場合の
+ * 切り替え点は prismv_backend にある。
+ *
+ * 管理者限定にはしない: ゲスト実行はアプリ実行と
+ * 同種で、イメージは VFS の *.img のみ (保護ファイル
+ * は拒否)、メモリは固定上限、実行は 1 フレーム
+ * あたり時間上限つき、起動・停止は監査ログに残る。
+ * 管理者が止めたい場合は許可リストで無効化できる。
+ */
+#define PV_MAX_LIST 16
+#define PV_MEM_BYTES (4u * 1024u * 1024u)
+#define PV_DISK_MAX (4u * 1024u * 1024u)
+
+typedef struct {
+    char name[32]; /* 表示名 */
+    char file[32]; /* VFS 名 (空 = 付属デモ) */
+    uint64_t size;
+} pv_entry;
+
+static pv_entry pv_list[PV_MAX_LIST];
+static int pv_count;
+static int pv_sel;
+static char pv_status[128];
+static prismv_vm pv_vm;
+static uint8_t *pv_mem;
+static uint8_t *pv_disk;
+static uint32_t pv_disk_size;
+static int pv_running_idx = -1; /* 実行中の一覧番号 */
+static char pv_running_name[32];
+static char pv_running_file[32]; /* 空 = デモ */
+static uint64_t pv_last_redraw_ms;
+static char pv_serial_line[128];
+static int pv_serial_len;
+static int pv_console_active;
+static int pv_hw_checked;
+static int pv_hw_vmx;
+static int pv_hw_svm;
+
+static void pv_set_status(const char *s) {
+    inst_copy(pv_status, sizeof(pv_status), s);
+}
+
+/* ハードウェア仮想化の有無を CPUID で実測する。 */
+static void pv_check_hw(void) {
+    if (pv_hw_checked) {
+        return;
+    }
+    pv_hw_checked = 1;
+    uint32_t eax = 0, ebx = 0, ecx = 0, edx = 0;
+    __asm__ volatile("cpuid"
+                     : "=a"(eax), "=b"(ebx), "=c"(ecx),
+                       "=d"(edx)
+                     : "a"(1u));
+    pv_hw_vmx = (ecx & (1u << 5)) != 0;
+    eax = 0x80000000u;
+    uint32_t max_ext = 0;
+    __asm__ volatile("cpuid"
+                     : "=a"(max_ext), "=b"(ebx), "=c"(ecx),
+                       "=d"(edx)
+                     : "a"(eax));
+    pv_hw_svm = 0;
+    if (max_ext >= 0x80000001u) {
+        __asm__ volatile("cpuid"
+                         : "=a"(eax), "=b"(ebx), "=c"(ecx),
+                           "=d"(edx)
+                         : "a"(0x80000001u));
+        pv_hw_svm = (ecx & (1u << 2)) != 0;
+    }
+    serial_write("prismv: hardware virtualization ");
+    if (pv_hw_vmx || pv_hw_svm) {
+        serial_write("present");
+    } else {
+        serial_write("not available");
+    }
+    serial_write(" (vmx=");
+    serial_write_num(pv_hw_vmx);
+    serial_write(" svm=");
+    serial_write_num(pv_hw_svm);
+    serial_write_line("), using emulation");
+}
+
+static int pv_name_is_img(const char *name) {
+    size_t len = 0;
+    while (name[len] != '\0') {
+        len++;
+    }
+    return len > 4 && len < 32 &&
+           strcmp(name + len - 4, ".img") == 0;
+}
+
+static void pv_rebuild(void) {
+    pv_count = 0;
+    pv_entry *demo = &pv_list[pv_count++];
+    inst_copy(demo->name, sizeof(demo->name),
+              L("Built-in demo guest", "付属デモゲスト"));
+    demo->file[0] = '\0';
+    demo->size = 1024;
+    int total = vfs_file_count();
+    for (int i = 0; i < total && pv_count < PV_MAX_LIST;
+         i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL || !pv_name_is_img(name) ||
+            vfs_is_builtin(name) ||
+            bk_name_protected(name)) {
+            continue;
+        }
+        size_t len = 0;
+        if (vfs_read_ptr(name, &len) == NULL) {
+            continue;
+        }
+        pv_entry *e = &pv_list[pv_count++];
+        inst_copy(e->name, sizeof(e->name), name);
+        inst_copy(e->file, sizeof(e->file), name);
+        e->size = (uint64_t)len;
+    }
+    if (pv_sel >= pv_count) {
+        pv_sel = pv_count > 0 ? pv_count - 1 : 0;
+    }
+    if (pv_sel < 0) {
+        pv_sel = 0;
+    }
+}
+
+static void pv_serial_flush(void) {
+    if (pv_serial_len == 0) {
+        return;
+    }
+    pv_serial_line[pv_serial_len] = '\0';
+    serial_write("prismv-guest: ");
+    serial_write_line(pv_serial_line);
+    pv_serial_len = 0;
+}
+
+static void pv_serial_drain(void) {
+    char buf[64];
+    int n;
+    while ((n = prismv_serial_read(&pv_vm, buf,
+                                   (int)sizeof(buf))) > 0) {
+        for (int i = 0; i < n; i++) {
+            if (buf[i] == '\n') {
+                pv_serial_flush();
+            } else if (buf[i] != '\r' &&
+                       pv_serial_len <
+                           (int)sizeof(pv_serial_line) - 1) {
+                pv_serial_line[pv_serial_len++] = buf[i];
+            }
+        }
+    }
+}
+
+static void pv_save_disk(void) {
+    if (pv_running_file[0] == '\0' || pv_disk == NULL) {
+        return;
+    }
+    if (vfs_write(pv_running_file, (const char *)pv_disk,
+                  pv_disk_size) == 0) {
+        (void)persist_force_sync();
+    }
+}
+
+static void pv_stop_internal(int save) {
+    if (pv_running_idx < 0) {
+        return;
+    }
+    if (save) {
+        pv_save_disk();
+    }
+    pv_serial_flush();
+    serial_write_line("prismv: stopped");
+    audit_log_event("prismv-stop", pv_running_name);
+    pv_running_idx = -1;
+    pv_running_name[0] = '\0';
+    pv_running_file[0] = '\0';
+    if (pv_disk != NULL) {
+        kfree(pv_disk);
+        pv_disk = NULL;
+        pv_disk_size = 0;
+    }
+    pv_vm.state = PRISMV_STOPPED;
+}
+
+static void pv_start(int idx) {
+    pv_rebuild();
+    if (idx < 0 || idx >= pv_count) {
+        return;
+    }
+    pv_stop_internal(1);
+    if (pv_mem == NULL) {
+        pv_mem = (uint8_t *)kmalloc(PV_MEM_BYTES);
+        if (pv_mem == NULL) {
+            pv_set_status(L("Out of memory.",
+                            "メモリ不足です"));
+            return;
+        }
+    }
+    pv_entry *e = &pv_list[idx];
+    if (e->file[0] == '\0') {
+        pv_disk_size = 65536;
+        pv_disk = (uint8_t *)kmalloc(pv_disk_size);
+        if (pv_disk == NULL) {
+            pv_set_status(L("Out of memory.",
+                            "メモリ不足です"));
+            return;
+        }
+        memset(pv_disk, 0, pv_disk_size);
+        (void)prismv_demo_image(pv_disk, pv_disk_size);
+    } else {
+        size_t len = 0;
+        const char *data = vfs_read_ptr(e->file, &len);
+        if (data == NULL || len < 512 ||
+            len > PV_DISK_MAX) {
+            pv_set_status(
+                L("Image is missing or too large (max 4 MB).",
+                  "イメージが無いか大きすぎます (最大 4 MB)"));
+            return;
+        }
+        pv_disk_size = (uint32_t)len;
+        pv_disk = (uint8_t *)kmalloc(pv_disk_size);
+        if (pv_disk == NULL) {
+            pv_set_status(L("Out of memory.",
+                            "メモリ不足です"));
+            return;
+        }
+        memcpy(pv_disk, data, len);
+    }
+    prismv_init(&pv_vm, pv_mem, PV_MEM_BYTES, pv_disk,
+                pv_disk_size);
+    prism_rtc_time t;
+    if (rtc_read(&t) == 0) {
+        pv_vm.rtc_year = 2000 + t.year;
+        pv_vm.rtc_month = t.month;
+        pv_vm.rtc_day = t.day;
+        pv_vm.rtc_hour = t.hour;
+        pv_vm.rtc_minute = t.minute;
+        pv_vm.rtc_second = t.second;
+    }
+    pv_running_idx = idx;
+    inst_copy(pv_running_name, sizeof(pv_running_name),
+              e->name);
+    inst_copy(pv_running_file, sizeof(pv_running_file),
+              e->file);
+    pv_serial_len = 0;
+    int state = prismv_reset(&pv_vm);
+    serial_write("prismv: started ");
+    serial_write_line(pv_running_name);
+    audit_log_event("prismv-start", pv_running_name);
+    if (state == PRISMV_FAULT) {
+        pv_set_status(
+            L("No bootable image (boot signature missing).",
+              "起動できません (ブート署名がありません)"));
+    } else {
+        char status[128];
+        status[0] = '\0';
+        bk_cat(status, sizeof(status),
+               L("Running: ", "実行中: "));
+        bk_cat(status, sizeof(status), pv_running_name);
+        pv_set_status(status);
+    }
+}
+
+static void pv_create(void) {
+    /* デモイメージを新しいファイルへ複製する。
+     * 作った VM はそのまま起動できる。 */
+    char name[32];
+    for (int n = 1; n < 100; n++) {
+        char num[8];
+        int p = 0;
+        if (n >= 10) {
+            num[p++] = (char)('0' + n / 10);
+        }
+        num[p++] = (char)('0' + n % 10);
+        num[p] = '\0';
+        name[0] = '\0';
+        bk_cat(name, sizeof(name), "vm-");
+        bk_cat(name, sizeof(name), num);
+        bk_cat(name, sizeof(name), ".img");
+        if (!vfs_exists(name)) {
+            break;
+        }
+        if (n == 99) {
+            pv_set_status(L("Too many VMs.",
+                            "VM が多すぎます"));
+            return;
+        }
+    }
+    static uint8_t img[65536];
+    memset(img, 0, sizeof(img));
+    (void)prismv_demo_image(img, sizeof(img));
+    if (vfs_write(name, (const char *)img, sizeof(img)) !=
+        0) {
+        pv_set_status(L("Could not create the image.",
+                        "イメージを作成できませんでした"));
+        return;
+    }
+    (void)persist_force_sync();
+    serial_write("prismv: created ");
+    serial_write_line(name);
+    audit_log_event("prismv-create", name);
+    pv_rebuild();
+    for (int i = 0; i < pv_count; i++) {
+        if (strcmp(pv_list[i].file, name) == 0) {
+            pv_sel = i;
+            break;
+        }
+    }
+    char status[128];
+    status[0] = '\0';
+    bk_cat(status, sizeof(status),
+           L("Created ", "作成しました: "));
+    bk_cat(status, sizeof(status), name);
+    pv_set_status(status);
+}
+
+static void prismv_enter(void) {
+    pv_check_hw();
+    pv_rebuild();
+    if (pv_running_idx < 0) {
+        pv_set_status(
+            L("Enter = start and open console, C = create.",
+              "Enter = 起動してコンソール、C = 作成"));
+    }
+    serial_write_line("prismv: opened");
+}
+
+static int prismv_key_dispatch(int c) {
+    if (c == 0x1B) {
+        return 2;
+    }
+    pv_rebuild();
+    if (c == PRISM_KEY_UP) {
+        pv_sel--;
+    } else if (c == PRISM_KEY_DOWN) {
+        pv_sel++;
+    } else if (c == PRISM_KEY_PGUP) {
+        pv_sel -= 10;
+    } else if (c == PRISM_KEY_PGDN) {
+        pv_sel += 10;
+    } else {
+        return 0;
+    }
+    if (pv_sel < 0) {
+        pv_sel = 0;
+    }
+    if (pv_sel >= pv_count) {
+        pv_sel = pv_count > 0 ? pv_count - 1 : 0;
+    }
+    return 0;
+}
+
+static int sess_prismv_io(compat_gui_prismv *a) {
+    if (!sess_caller_is(DESK_PRISMV,
+                        "prismv delegation from another app")) {
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_PRISMV_GET_VIEW:
+        pv_check_hw();
+        pv_rebuild();
+        a->sel = pv_sel;
+        a->count = (uint32_t)pv_count;
+        a->vm_state = pv_running_idx >= 0
+                          ? (uint32_t)pv_vm.state
+                          : (uint32_t)PRISMV_STOPPED;
+        a->vm_fault = (uint32_t)pv_vm.fault;
+        a->running_index = pv_running_idx >= 0
+                               ? (uint32_t)pv_running_idx
+                               : 0xFFFFFFFFu;
+        a->hw_vmx = (uint32_t)pv_hw_vmx;
+        a->hw_svm = (uint32_t)pv_hw_svm;
+        a->insns = pv_vm.insns;
+        a->mem_mb = PV_MEM_BYTES / (1024u * 1024u);
+        a->blocked = (uint32_t)pv_vm.blocked;
+        inst_copy(a->status, sizeof(a->status), pv_status);
+        break;
+    case COMPAT_GUI_PRISMV_GET_ENTRY:
+        pv_rebuild();
+        if (a->index >= (uint32_t)pv_count) {
+            return -1;
+        }
+        inst_copy(a->name, sizeof(a->name),
+                  pv_list[a->index].name);
+        a->disk_size = pv_list[a->index].size;
+        break;
+    case COMPAT_GUI_PRISMV_GET_SCREEN:
+        if (a->index >= PRISMV_SCREEN_ROWS) {
+            return -1;
+        }
+        if (pv_running_idx >= 0) {
+            prismv_screen_line(&pv_vm, (int)a->index,
+                               a->screen, sizeof(a->screen));
+        } else {
+            a->screen[0] = '\0';
+        }
+        a->cursor_x = (uint32_t)pv_vm.cursor_x;
+        a->cursor_y = (uint32_t)pv_vm.cursor_y;
+        break;
+    case COMPAT_GUI_PRISMV_KEY:
+        a->exit_req = 0;
+        if (prismv_key_dispatch((int)a->code) == 2) {
+            a->exit_req = 1;
+        }
+        break;
+    case COMPAT_GUI_PRISMV_START:
+        pv_start(pv_sel);
+        break;
+    case COMPAT_GUI_PRISMV_STOP:
+        pv_stop_internal(1);
+        pv_set_status(L("Stopped.", "停止しました"));
+        break;
+    case COMPAT_GUI_PRISMV_RESET:
+        if (pv_running_idx >= 0) {
+            (void)prismv_reset(&pv_vm);
+            serial_write_line("prismv: reset");
+            audit_log_event("prismv-reset",
+                            pv_running_name);
+        }
+        break;
+    case COMPAT_GUI_PRISMV_CREATE:
+        pv_create();
+        break;
+    case COMPAT_GUI_PRISMV_CONSOLE:
+        /* ゲストのコンソール表示状態。Esc の振り分け
+         * (コンソール中はゲスト、一覧では端末へ) に
+         * 使う。 */
+        pv_console_active = a->code != 0;
+        break;
+    case COMPAT_GUI_PRISMV_SEND_KEY:
+        if (pv_running_idx >= 0) {
+            uint8_t ascii = (uint8_t)(a->code & 0xFFu);
+            prismv_key(&pv_vm, ascii, 0);
+        }
+        break;
+    default:
+        return -1;
+    }
+    return 0;
+}
+
+/* desktop_tick から呼ばれる実行スライス。1 回あたり
+ * 約 6ms・最大 20 万命令に抑え、画面が変わったら
+ * 管理アプリへ再描画を促す。 */
+static void prismv_tick(void) {
+    if (pv_running_idx < 0 ||
+        pv_vm.state != PRISMV_RUNNING) {
+        return;
+    }
+    uint64_t t0 = ui_now_ms();
+    uint32_t total = 0;
+    while (total < 200000u) {
+        int before_blocked = pv_vm.blocked;
+        (void)prismv_run(&pv_vm, 20000);
+        total += 20000;
+        if (pv_vm.state != PRISMV_RUNNING ||
+            pv_vm.blocked != 0) {
+            break;
+        }
+        if (before_blocked != 0) {
+            break;
+        }
+        if (ui_now_ms() - t0 >= 6) {
+            break;
+        }
+    }
+    pv_serial_drain();
+    if (pv_vm.screen_dirty && desk_mode == DESK_PRISMV &&
+        ui_now_ms() - pv_last_redraw_ms >= 100) {
+        pv_vm.screen_dirty = 0;
+        pv_last_redraw_ms = ui_now_ms();
+        compat_gui_event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = GUI_EV_REDRAW;
+        (void)sess_deliver(DESK_PRISMV, &ev);
+        desktop_redraw();
+    }
+}
+
+/* セッションが開始できなかった場合の代替表示。 */
+static void draw_prismv_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Prism-V could not start.",
+                      "Prism-V を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+/* テスト用: Prism-V ゲストへ異常終了イベントを届ける。 */
+void desktop_prismv_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PRISMV)) {
+        serial_write_line(
+            "appisol: no prismv session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PRISMV, &ev);
+}
+
+/* シェルの "prismv info": 方式と実測結果を出す。 */
+void desktop_prismv_shell_info(void) {
+    pv_check_hw();
+    serial_write_line(
+        "prismv: backend = software emulation (stage 1)");
+    serial_write("prismv: hardware virtualization vmx=");
+    serial_write_num(pv_hw_vmx);
+    serial_write(" svm=");
+    serial_write_num(pv_hw_svm);
+    serial_write_line(pv_hw_vmx || pv_hw_svm
+                          ? " (present; emulation still used)"
+                          : " (not available here)");
+    serial_write("prismv: guest memory ");
+    serial_write_num((int)(PV_MEM_BYTES / (1024u * 1024u)));
+    serial_write_line(" MB, one VM at a time");
+}
+
+/* シェルの "prismv demo": デモゲストを画面なしで
+ * 起動し、画面行とシリアル出力をログへ出す。
+ * キー待ちで止まったら q を送って終了まで進める。 */
+void desktop_prismv_shell_demo(void) {
+    if (pv_running_idx >= 0) {
+        serial_write_line(
+            "prismv: a VM is already running; stop it first");
+        return;
+    }
+    pv_start(0);
+    if (pv_running_idx < 0) {
+        serial_write_line("prismv: demo could not start");
+        return;
+    }
+    for (int round = 0; round < 4; round++) {
+        (void)prismv_run(&pv_vm, 1000000);
+        pv_serial_drain();
+        if (pv_vm.blocked == 1) {
+            prismv_key(&pv_vm, 'q', 0x10);
+            continue;
+        }
+        break;
+    }
+    pv_serial_flush();
+    char line[96];
+    for (int row = 0; row < PRISMV_SCREEN_ROWS; row++) {
+        prismv_screen_line(&pv_vm, row, line, sizeof(line));
+        if (line[0] != '\0') {
+            serial_write("prismv-screen: ");
+            serial_write_line(line);
+        }
+    }
+    serial_write("prismv: demo insns=");
+    serial_write_num((int)pv_vm.insns);
+    serial_write_line("");
+    pv_stop_internal(0);
+}
+
 static void sess_contain_crash(desktop_mode m) {
     /* 予約済みのインストール実行が別のアプリのターンへ
      * 漏れないよう、封じ込めの時点で破棄する。 */
     sess_installer_run_pending = 0;
+    if (m == DESK_PRISMV) {
+        pv_console_active = 0;
+    }
     serial_write("[appisol] isolated app '");
     serial_write(mode_name(m));
     serial_write_line("' crashed; closed it, desktop alive");
@@ -30827,7 +47248,6514 @@ static void sess_tick(void) {
     }
 }
 
+/* ==== リモートデスクトップ (110 本プログラム第 41 弾、
+ * 51/110) ====
+ * VNC (RFB 3.8) クライアントの委譲型ゲスト。接続・
+ * 認証・フレームバッファ保持と描画はすべてシェル側。
+ * パスワードは入力をシェルが横取りして保持し、ゲスト
+ * には長さだけが渡る (保存もしない)。通信は既存の
+ * TCP スタック経由なのでファイアウォールの評価を
+ * 通る。対応はセキュリティ種別 None / VNC 認証、
+ * 32bpp true-colour、Raw / CopyRect のみで、画面に
+ * 明記する。リモート画面は最大 1024x768 を保持し、
+ * それを超える分は切り取る。更新取得はゲストの
+ * 1 秒ごとの POLL で行うため、描画は約 1 秒間隔。 */
+static void vnc_disconnect_internal_keep_pw(void);
+static net_tcp_stream vnc_stream;
+static int vnc_connected;
+static uint32_t *vnc_fb;
+static int vnc_remote_w;
+static int vnc_remote_h;
+static int vnc_store_w;
+static int vnc_store_h;
+static char vnc_name[64];
+static char vnc_status[160];
+static char vnc_pw[64];
+static int vnc_pw_focus;
+
+static void vnc_set_status(const char *en, const char *ja) {
+    inst_copy(vnc_status, sizeof(vnc_status), L(en, ja));
+}
+
+static void vnc_enter(void) {
+    if (vnc_status[0] == '\0') {
+        vnc_set_status("Not connected.",
+                       "未接続です");
+    }
+    serial_write_line("vnc: opened");
+}
+
+static void draw_vnc_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Remote Desktop could not start.",
+                      "リモートデスクトップを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_vnc_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_VNC)) {
+        serial_write_line(
+            "appisol: no vnc session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_VNC, &ev);
+}
+
+static void vnc_disconnect_internal(void) {
+    if (vnc_connected) {
+        net_tcp_close(&vnc_stream);
+    }
+    vnc_connected = 0;
+    if (vnc_fb != NULL) {
+        kfree(vnc_fb);
+        vnc_fb = NULL;
+    }
+    vnc_remote_w = 0;
+    vnc_remote_h = 0;
+    vnc_store_w = 0;
+    vnc_store_h = 0;
+    vnc_name[0] = '\0';
+    for (size_t i = 0; i < sizeof(vnc_pw); i++) vnc_pw[i] = 0;
+    vnc_pw_focus = 0;
+}
+
+/* 正確に len バイト読む。0 = 成功。 */
+static int vnc_recv_exact(uint8_t *buf, size_t len,
+                          uint32_t timeout_sec) {
+    size_t got = 0;
+    while (got < len) {
+        int r = net_tcp_recv(&vnc_stream, buf + got,
+                             len - got, timeout_sec);
+        if (r <= 0) return -1;
+        got += (size_t)r;
+    }
+    return 0;
+}
+
+static int vnc_send(const uint8_t *buf, size_t len) {
+    return net_tcp_send(&vnc_stream, (const char *)buf, len);
+}
+
+static uint16_t vnc_rd16(const uint8_t *p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+static uint32_t vnc_rd32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+/* 失敗理由文字列 (長さ前置) を読み捨てて状態へ入れる。 */
+static void vnc_read_reason(const char *en, const char *ja) {
+    uint8_t lb[4];
+    char reason[96];
+    reason[0] = '\0';
+    if (vnc_recv_exact(lb, 4, 5) == 0) {
+        uint32_t n = vnc_rd32(lb);
+        if (n > 4096) n = 4096;
+        uint32_t keep = n < sizeof(reason) - 1
+                            ? n
+                            : (uint32_t)sizeof(reason) - 1;
+        if (keep > 0 &&
+            vnc_recv_exact((uint8_t *)reason, keep, 5) == 0) {
+            reason[keep] = '\0';
+        }
+        uint32_t rest = n - keep;
+        uint8_t sink[64];
+        while (rest > 0) {
+            uint32_t chunk = rest > sizeof(sink)
+                                 ? (uint32_t)sizeof(sink)
+                                 : rest;
+            if (vnc_recv_exact(sink, chunk, 5) != 0) break;
+            rest -= chunk;
+        }
+    }
+    /* 制御文字は空白へ寄せる (表示の安全のため)。 */
+    for (size_t i = 0; reason[i] != '\0'; i++) {
+        if ((uint8_t)reason[i] < 0x20) reason[i] = ' ';
+    }
+    inst_copy(vnc_status, sizeof(vnc_status), L(en, ja));
+    if (reason[0] != '\0') {
+        size_t p = 0;
+        while (vnc_status[p] != '\0' &&
+               p + 1 < sizeof(vnc_status)) {
+            p++;
+        }
+        const char *sep = ": ";
+        for (int i = 0; sep[i] != '\0' &&
+                        p + 1 < sizeof(vnc_status); i++) {
+            vnc_status[p++] = sep[i];
+        }
+        for (size_t i = 0; reason[i] != '\0' &&
+                            p + 1 < sizeof(vnc_status); i++) {
+            vnc_status[p++] = reason[i];
+        }
+        vnc_status[p] = '\0';
+    }
+}
+
+static int vnc_connect(const char *target) {
+    char host[128];
+    uint16_t port = 5900;
+    if (vnc_parse_target(target, host, sizeof(host),
+                         &port) != 0) {
+        vnc_set_status("Invalid target (host[:port]).",
+                       "接続先の形式が正しくありません "
+                       "(host[:port])");
+        return -1;
+    }
+    vnc_disconnect_internal_keep_pw();
+    if (net_tcp_open(host, port, &vnc_stream) != 0) {
+        vnc_set_status("Connection failed.",
+                       "接続に失敗しました");
+        audit_log_event("vnc-fail", host);
+        return -1;
+    }
+    vnc_connected = 1; /* 失敗時の後始末のため先に立てる */
+    uint8_t buf[64];
+    int major = 0, minor = 0;
+    if (vnc_recv_exact(buf, 12, 5) != 0 ||
+        vnc_parse_version(buf, 12, &major, &minor) != 0 ||
+        major != 3) {
+        vnc_set_status("Not an RFB server.",
+                       "RFB サーバーではありません");
+        goto fail;
+    }
+    if (vnc_send((const uint8_t *)"RFB 003.008\n", 12) != 0) {
+        vnc_set_status("Send failed.", "送信に失敗しました");
+        goto fail;
+    }
+    if (vnc_recv_exact(buf, 1, 5) != 0) {
+        vnc_set_status("No security types.",
+                       "セキュリティ種別が届きません");
+        goto fail;
+    }
+    if (buf[0] == 0) {
+        vnc_read_reason("Server refused the connection",
+                        "サーバーに接続を拒否されました");
+        goto fail;
+    }
+    {
+        uint8_t types[32];
+        uint32_t n = buf[0];
+        if (n > sizeof(types)) {
+            vnc_set_status("Too many security types.",
+                           "セキュリティ種別が多すぎます");
+            goto fail;
+        }
+        if (vnc_recv_exact(types, n, 5) != 0) {
+            vnc_set_status("Security list truncated.",
+                           "セキュリティ種別が途中で切れました");
+            goto fail;
+        }
+        int chosen = vnc_choose_security(types, n);
+        if (chosen < 0) {
+            vnc_set_status(
+                "Unsupported security type (only None / "
+                "VNC authentication).",
+                "未対応のセキュリティ種別です "
+                "(None / VNC 認証のみ)");
+            goto fail;
+        }
+        buf[0] = (uint8_t)chosen;
+        if (vnc_send(buf, 1) != 0) {
+            vnc_set_status("Send failed.",
+                           "送信に失敗しました");
+            goto fail;
+        }
+        if (chosen == 2) {
+            uint8_t challenge[16];
+            uint8_t response[16];
+            if (vnc_recv_exact(challenge, 16, 5) != 0) {
+                vnc_set_status("Challenge truncated.",
+                               "チャレンジが途中で切れました");
+                goto fail;
+            }
+            vnc_auth_response(vnc_pw, challenge, response);
+            int rc = vnc_send(response, 16);
+            for (int i = 0; i < 16; i++) response[i] = 0;
+            if (rc != 0) {
+                vnc_set_status("Send failed.",
+                               "送信に失敗しました");
+                goto fail;
+            }
+        }
+    }
+    if (vnc_recv_exact(buf, 4, 5) != 0) {
+        vnc_set_status("No security result.",
+                       "認証結果が届きません");
+        goto fail;
+    }
+    if (vnc_rd32(buf) != 0) {
+        vnc_read_reason("Authentication failed",
+                        "認証に失敗しました");
+        audit_log_event("vnc-auth-fail", host);
+        goto fail;
+    }
+    buf[0] = 1; /* ClientInit: shared */
+    if (vnc_send(buf, 1) != 0) {
+        vnc_set_status("Send failed.", "送信に失敗しました");
+        goto fail;
+    }
+    if (vnc_recv_exact(buf, 24, 5) != 0) {
+        vnc_set_status("ServerInit truncated.",
+                       "ServerInit が途中で切れました");
+        goto fail;
+    }
+    vnc_remote_w = vnc_rd16(buf);
+    vnc_remote_h = vnc_rd16(buf + 2);
+    uint32_t name_len = vnc_rd32(buf + 20);
+    if (vnc_remote_w <= 0 || vnc_remote_w > 4096 ||
+        vnc_remote_h <= 0 || vnc_remote_h > 4096 ||
+        name_len > 4096) {
+        vnc_set_status("Unreasonable remote size.",
+                       "リモート画面の寸法が不正です");
+        goto fail;
+    }
+    {
+        uint32_t keep = name_len < sizeof(vnc_name) - 1
+                            ? name_len
+                            : (uint32_t)sizeof(vnc_name) - 1;
+        if (keep > 0 &&
+            vnc_recv_exact((uint8_t *)vnc_name, keep, 5) != 0) {
+            vnc_set_status("Name truncated.",
+                           "名前が途中で切れました");
+            goto fail;
+        }
+        vnc_name[keep] = '\0';
+        for (size_t i = 0; vnc_name[i] != '\0'; i++) {
+            if ((uint8_t)vnc_name[i] < 0x20) vnc_name[i] = ' ';
+        }
+        uint32_t rest = name_len - keep;
+        uint8_t sink[64];
+        while (rest > 0) {
+            uint32_t chunk = rest > sizeof(sink)
+                                 ? (uint32_t)sizeof(sink)
+                                 : rest;
+            if (vnc_recv_exact(sink, chunk, 5) != 0) {
+                vnc_set_status("Name truncated.",
+                               "名前が途中で切れました");
+                goto fail;
+            }
+            rest -= chunk;
+        }
+    }
+    vnc_store_w = vnc_remote_w > VNC_MAX_W ? VNC_MAX_W
+                                           : vnc_remote_w;
+    vnc_store_h = vnc_remote_h > VNC_MAX_H ? VNC_MAX_H
+                                           : vnc_remote_h;
+    vnc_fb = (uint32_t *)kmalloc(
+        (size_t)vnc_store_w * (size_t)vnc_store_h * 4u);
+    if (vnc_fb == NULL) {
+        vnc_set_status("Out of memory.",
+                       "メモリが不足しています");
+        goto fail;
+    }
+    for (int i = 0; i < vnc_store_w * vnc_store_h; i++) {
+        vnc_fb[i] = 0x202830;
+    }
+    {
+        uint8_t msg[20];
+        size_t n = vnc_build_set_pixel_format(msg);
+        if (vnc_send(msg, n) != 0) goto send_fail;
+        n = vnc_build_set_encodings(msg);
+        if (vnc_send(msg, n) != 0) goto send_fail;
+        n = vnc_build_update_request(
+            msg, 0, 0, 0, (uint16_t)vnc_remote_w,
+            (uint16_t)vnc_remote_h);
+        if (vnc_send(msg, n) != 0) goto send_fail;
+    }
+    vnc_set_status("Connected.", "接続しました");
+    audit_log_event("vnc-connect", host);
+    serial_write("vnc: connected ");
+    serial_write_num(vnc_remote_w);
+    serial_write("x");
+    serial_write_num(vnc_remote_h);
+    serial_write_line("");
+    return 0;
+send_fail:
+    vnc_set_status("Send failed.", "送信に失敗しました");
+fail:
+    vnc_disconnect_internal();
+    return -1;
+}
+
+/* パスワードを残して切断する (接続の前処理用)。 */
+static void vnc_disconnect_internal_keep_pw(void) {
+    char pw[64];
+    for (size_t i = 0; i < sizeof(pw); i++) pw[i] = vnc_pw[i];
+    vnc_disconnect_internal();
+    for (size_t i = 0; i < sizeof(pw); i++) vnc_pw[i] = pw[i];
+}
+
+/* 1 メッセージ分の更新を読む。0=更新あり 2=更新なし
+ * (時間切れ) -1=切断した。 */
+static int vnc_poll_once(void) {
+    uint8_t msg[16];
+    size_t n = vnc_build_update_request(
+        msg, 1, 0, 0, (uint16_t)vnc_remote_w,
+        (uint16_t)vnc_remote_h);
+    if (vnc_send(msg, n) != 0) {
+        vnc_set_status("Send failed; disconnected.",
+                       "送信に失敗したため切断しました");
+        vnc_disconnect_internal();
+        return -1;
+    }
+    uint8_t type = 0;
+    int r = net_tcp_recv(&vnc_stream, &type, 1, 1);
+    if (r < 0) return 2; /* 時間切れ: 更新なし */
+    if (r == 0) {
+        vnc_set_status("Server closed the connection.",
+                       "サーバーが接続を閉じました");
+        vnc_disconnect_internal();
+        return -1;
+    }
+    if (type == 2) { /* Bell */
+        return 0;
+    }
+    if (type == 3) { /* ServerCutText: 読み捨てる */
+        uint8_t head[7];
+        if (vnc_recv_exact(head, 7, 5) != 0) goto broken;
+        uint32_t len = vnc_rd32(head + 3);
+        if (len > 262144) goto broken;
+        uint8_t sink[256];
+        while (len > 0) {
+            uint32_t chunk = len > sizeof(sink)
+                                 ? (uint32_t)sizeof(sink)
+                                 : len;
+            if (vnc_recv_exact(sink, chunk, 5) != 0) {
+                goto broken;
+            }
+            len -= chunk;
+        }
+        return 0;
+    }
+    if (type != 0) goto broken;
+    {
+        uint8_t head[3];
+        if (vnc_recv_exact(head, 3, 5) != 0) goto broken;
+        int rects = vnc_rd16(head + 1);
+        static uint8_t row[4096 * 4];
+        for (int i = 0; i < rects; i++) {
+            uint8_t rh[12];
+            if (vnc_recv_exact(rh, 12, 5) != 0) goto broken;
+            int x = vnc_rd16(rh);
+            int y = vnc_rd16(rh + 2);
+            int w = vnc_rd16(rh + 4);
+            int h = vnc_rd16(rh + 6);
+            int32_t enc = (int32_t)vnc_rd32(rh + 8);
+            if (w > 4096 || h > 4096) goto broken;
+            if (enc == 0) { /* Raw */
+                for (int yy = 0; yy < h; yy++) {
+                    if (w > 0 &&
+                        vnc_recv_exact(row, (size_t)w * 4u,
+                                       5) != 0) {
+                        goto broken;
+                    }
+                    int dy = y + yy;
+                    if (dy < 0 || dy >= vnc_store_h) continue;
+                    for (int xx = 0; xx < w; xx++) {
+                        int dx = x + xx;
+                        if (dx < 0 || dx >= vnc_store_w) {
+                            continue;
+                        }
+                        vnc_fb[dy * vnc_store_w + dx] =
+                            vnc_pixel_rgb(row + xx * 4);
+                    }
+                }
+            } else if (enc == 1) { /* CopyRect */
+                uint8_t src[4];
+                if (vnc_recv_exact(src, 4, 5) != 0) {
+                    goto broken;
+                }
+                int sx = vnc_rd16(src);
+                int sy = vnc_rd16(src + 2);
+                for (int yy = 0; yy < h; yy++) {
+                    int dy = (sy < y) ? (y + h - 1 - yy)
+                                      : (y + yy);
+                    int syy = dy - y + sy;
+                    if (dy < 0 || dy >= vnc_store_h ||
+                        syy < 0 || syy >= vnc_store_h) {
+                        continue;
+                    }
+                    for (int xx = 0; xx < w; xx++) {
+                        int dx = (sx < x) ? (x + w - 1 - xx)
+                                          : (x + xx);
+                        int sxx = dx - x + sx;
+                        if (dx < 0 || dx >= vnc_store_w ||
+                            sxx < 0 || sxx >= vnc_store_w) {
+                            continue;
+                        }
+                        vnc_fb[dy * vnc_store_w + dx] =
+                            vnc_fb[syy * vnc_store_w + sxx];
+                    }
+                }
+            } else {
+                vnc_set_status(
+                    "Unsupported encoding from server; "
+                    "disconnected.",
+                    "サーバーが未対応のエンコーディングを"
+                    "送ったため切断しました");
+                vnc_disconnect_internal();
+                return -1;
+            }
+        }
+    }
+    return 0;
+broken:
+    vnc_set_status("Protocol error; disconnected.",
+                   "プロトコルエラーのため切断しました");
+    vnc_disconnect_internal();
+    return -1;
+}
+
+static void vnc_fill_out(compat_gui_vnc *a) {
+    a->state = vnc_connected ? 1u : 0u;
+    size_t pw_len = 0;
+    while (vnc_pw[pw_len] != '\0') pw_len++;
+    a->pw_len = (uint32_t)pw_len;
+    a->remote_w = (uint32_t)vnc_remote_w;
+    a->remote_h = (uint32_t)vnc_remote_h;
+    inst_copy(a->name, sizeof(a->name), vnc_name);
+    inst_copy(a->status, sizeof(a->status), vnc_status);
+}
+
+static int sess_vnc_io(compat_gui_vnc *a) {
+    if (!sess_caller_is(DESK_VNC,
+                        "vnc delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_VNC_STATUS:
+        break;
+    case COMPAT_GUI_VNC_SET_PWFOCUS:
+        vnc_pw_focus = a->flag ? 1 : 0;
+        break;
+    case COMPAT_GUI_VNC_CLEAR_PW:
+        for (size_t i = 0; i < sizeof(vnc_pw); i++) {
+            vnc_pw[i] = 0;
+        }
+        break;
+    case COMPAT_GUI_VNC_CONNECT:
+        if (vnc_connect(a->target) != 0) a->result = 1;
+        break;
+    case COMPAT_GUI_VNC_DISCONNECT:
+        if (vnc_connected) {
+            audit_log_event("vnc-disconnect", vnc_name);
+        }
+        vnc_disconnect_internal();
+        vnc_set_status("Disconnected.", "切断しました");
+        serial_write_line("vnc: disconnected");
+        break;
+    case COMPAT_GUI_VNC_POLL:
+        if (!vnc_connected) {
+            a->result = 1;
+            break;
+        }
+        {
+            int r = vnc_poll_once();
+            a->result = r == 0 ? 0u : (r == 2 ? 2u : 1u);
+        }
+        break;
+    case COMPAT_GUI_VNC_KEY:
+        if (!vnc_connected) {
+            a->result = 1;
+            break;
+        }
+        {
+            uint32_t sym = vnc_keysym_for((int)a->key);
+            if (sym != 0) {
+                uint8_t msg[8];
+                size_t n = vnc_build_key_event(msg, 1, sym);
+                if (vnc_send(msg, n) != 0) {
+                    a->result = 1;
+                    break;
+                }
+                n = vnc_build_key_event(msg, 0, sym);
+                if (vnc_send(msg, n) != 0) a->result = 1;
+            }
+        }
+        break;
+    case COMPAT_GUI_VNC_POINTER:
+        if (!vnc_connected) {
+            a->result = 1;
+            break;
+        }
+        {
+            int rx = 0, ry = 0;
+            vnc_map_point((int)a->x, (int)a->y, (int)a->dw,
+                          (int)a->dh, vnc_store_w,
+                          vnc_store_h, &rx, &ry);
+            uint8_t msg[6];
+            size_t n = vnc_build_pointer_event(
+                msg, (uint8_t)(a->mask & 0xFFu),
+                (uint16_t)rx, (uint16_t)ry);
+            if (vnc_send(msg, n) != 0) a->result = 1;
+        }
+        break;
+    default:
+        return -1;
+    }
+    vnc_fill_out(a);
+    return 0;
+}
+
+/* パスワード入力の横取り。ゲストへは渡さない。 */
+static int vnc_secret_key(int c) {
+    if (!vnc_pw_focus) return 0;
+    if (c == 0x08 || c == 0x7F) {
+        size_t n = 0;
+        while (vnc_pw[n] != '\0') n++;
+        if (n > 0) vnc_pw[n - 1] = '\0';
+    } else if (c >= 0x20 && c < 0x7F) {
+        size_t n = 0;
+        while (vnc_pw[n] != '\0') n++;
+        if (n + 1 < sizeof(vnc_pw)) {
+            vnc_pw[n] = (char)c;
+            vnc_pw[n + 1] = '\0';
+        }
+    } else {
+        return 0;
+    }
+    (void)sess_redraw_event(DESK_VNC);
+    return 1;
+}
+
+/* リモート画面の重ね描き。表示領域はゲストの
+ * レイアウト (上 72px が操作部、下 40px が状態行) と
+ * 合わせる。 */
+static void vnc_draw_overlay(void) {
+    if (!vnc_connected || vnc_fb == NULL) return;
+    uint64_t cx = win_x();
+    uint64_t cy = win_y() + TITLE_H;
+    uint64_t cw = win_w();
+    uint64_t ch = win_h() - TITLE_H;
+    if (cw <= 16 || ch <= 112) return;
+    uint64_t dx = cx + 8;
+    uint64_t dy = cy + 72;
+    uint64_t dw = cw - 16;
+    uint64_t dh = ch - 112;
+    for (uint64_t yy = 0; yy < dh; yy++) {
+        int sy = (int)(yy * (uint64_t)vnc_store_h / dh);
+        for (uint64_t xx = 0; xx < dw; xx++) {
+            int sx = (int)(xx * (uint64_t)vnc_store_w / dw);
+            fb_put_pixel(dx + xx, dy + yy,
+                         vnc_fb[sy * vnc_store_w + sx]);
+        }
+    }
+}
+
 /* アプリ描画の武装つき呼び出し。 */
+/* ==== FTP クライアント (110 本プログラム第 41 弾、
+ * 52/110) ====
+ * 平文 FTP (RFC 959、パッシブモード) の委譲型ゲスト。
+ * 接続・認証・転送とファイル保存はすべてシェル側。
+ * パスワードは入力をシェルが横取りして保持し、ゲスト
+ * には長さだけが渡る (保存もしない)。通信は既存の
+ * TCP スタック経由なのでファイアウォールの評価を
+ * 通る。SFTP は SSH 基盤が無いため未対応で、画面に
+ * 明記する (見せかけの表示はしない)。
+ * 転送上限は 256KB。一覧は最大 128 行。保護ファイル
+ * と組み込みファイルは送受信の対象にしない。 */
+#define FTP_FILE_MAX 262144
+static net_tcp_stream ftp_stream;
+static int ftp_connected;
+static char ftp_status[160];
+static char ftp_cwd[96];
+static char ftp_pw[64];
+static int ftp_pw_focus;
+static ftp_row ftp_rows[FTP_MAX_ROWS];
+static int ftp_row_count;
+static uint8_t ftp_buf[FTP_FILE_MAX];
+
+static void ftp_set_status(const char *en, const char *ja) {
+    inst_copy(ftp_status, sizeof(ftp_status), L(en, ja));
+}
+
+static void ftp_enter(void) {
+    if (ftp_status[0] == '\0') {
+        ftp_set_status("Not connected.", "未接続です");
+    }
+    serial_write_line("ftp: opened");
+}
+
+static void draw_ftp_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("FTP Client could not start.",
+                      "FTPクライアントを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_ftp_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FTP)) {
+        serial_write_line(
+            "appisol: no ftp session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FTP, &ev);
+}
+
+static void ftp_draw_overlay(void) {
+}
+
+static void ftp_disconnect_internal(void) {
+    if (ftp_connected) {
+        net_tcp_close(&ftp_stream);
+    }
+    ftp_connected = 0;
+    ftp_cwd[0] = '\0';
+    ftp_row_count = 0;
+    for (size_t i = 0; i < sizeof(ftp_pw); i++) ftp_pw[i] = 0;
+    ftp_pw_focus = 0;
+}
+
+static void ftp_disconnect_internal_keep_pw(void) {
+    char pw[64];
+    for (size_t i = 0; i < sizeof(pw); i++) pw[i] = ftp_pw[i];
+    ftp_disconnect_internal();
+    for (size_t i = 0; i < sizeof(pw); i++) ftp_pw[i] = pw[i];
+}
+
+/* 応答を最終行まで読む。コードを返し、最終行は
+ * line_out へ入れる。失敗は -1。 */
+static int ftp_read_reply(char *line_out, size_t cap) {
+    char line[512];
+    for (int guard = 0; guard < 64; guard++) {
+        int r = net_tcp_recv_line(&ftp_stream, line,
+                                  sizeof(line), 10);
+        if (r < 0) return -1;
+        int final = 0;
+        int code = ftp_reply_code(line, &final);
+        if (code < 0) {
+            continue;
+        }
+        if (final) {
+            if (line_out != NULL && cap > 0) {
+                inst_copy(line_out, cap, line);
+            }
+            return code;
+        }
+    }
+    return -1;
+}
+
+static int ftp_send_cmd(const char *cmd, const char *arg) {
+    char buf[256];
+    size_t p = 0;
+    for (size_t i = 0; cmd[i] != '\0' && p + 1 < sizeof(buf);
+         i++) {
+        buf[p++] = cmd[i];
+    }
+    if (arg != NULL && arg[0] != '\0') {
+        if (p + 1 < sizeof(buf)) buf[p++] = ' ';
+        for (size_t i = 0;
+             arg[i] != '\0' && p + 1 < sizeof(buf); i++) {
+            buf[p++] = arg[i];
+        }
+    }
+    if (p + 2 >= sizeof(buf)) return -1;
+    buf[p++] = '\r';
+    buf[p++] = '\n';
+    buf[p] = '\0';
+    return net_tcp_send(&ftp_stream, buf, p);
+}
+
+static int ftp_cmd(const char *cmd, const char *arg,
+                   char *line_out, size_t cap) {
+    if (ftp_send_cmd(cmd, arg) != 0) return -1;
+    return ftp_read_reply(line_out, cap);
+}
+
+static void ftp_update_cwd(void) {
+    char line[256];
+    int code = ftp_cmd("PWD", NULL, line, sizeof(line));
+    ftp_cwd[0] = '\0';
+    if (code != 257) return;
+    const char *p = line;
+    while (*p != '\0' && *p != '"') p++;
+    if (*p != '"') return;
+    p++;
+    size_t n = 0;
+    while (p[n] != '\0' && p[n] != '"' &&
+           n + 1 < sizeof(ftp_cwd)) {
+        ftp_cwd[n] = p[n];
+        n++;
+    }
+    ftp_cwd[n] = '\0';
+}
+
+static int ftp_connect(const char *target, const char *user) {
+    char host[128];
+    uint16_t port = 21;
+    if (ftp_parse_target(target, host, sizeof(host),
+                         &port) != 0) {
+        ftp_set_status("Invalid target (host[:port]).",
+                       "接続先の形式が正しくありません "
+                       "(host[:port])");
+        return -1;
+    }
+    const char *u = (user != NULL && user[0] != '\0')
+                        ? user
+                        : "anonymous";
+    if (!ftp_name_ok(u)) {
+        ftp_set_status("Invalid user name.",
+                       "ユーザー名が正しくありません");
+        return -1;
+    }
+    ftp_disconnect_internal_keep_pw();
+    if (net_tcp_open(host, port, &ftp_stream) != 0) {
+        ftp_set_status("Connection failed.",
+                       "接続に失敗しました");
+        audit_log_event("ftp-fail", host);
+        return -1;
+    }
+    ftp_connected = 1;
+    char line[256];
+    int code = ftp_read_reply(line, sizeof(line));
+    if (code != 220) {
+        ftp_set_status("Server refused the connection.",
+                       "サーバーに接続を拒否されました");
+        goto fail;
+    }
+    code = ftp_cmd("USER", u, line, sizeof(line));
+    if (code == 331) {
+        code = ftp_cmd("PASS", ftp_pw, line, sizeof(line));
+    }
+    if (code != 230) {
+        ftp_set_status("Login failed.",
+                       "ログインに失敗しました");
+        audit_log_event("ftp-auth-fail", host);
+        goto fail;
+    }
+    code = ftp_cmd("TYPE", "I", line, sizeof(line));
+    if (code != 200) {
+        ftp_set_status("Binary mode refused.",
+                       "バイナリモードを拒否されました");
+        goto fail;
+    }
+    ftp_update_cwd();
+    ftp_set_status("Connected.", "接続しました");
+    audit_log_event("ftp-connect", host);
+    serial_write_line("ftp: connected");
+    return 0;
+fail:
+    ftp_disconnect_internal();
+    return -1;
+}
+
+static int ftp_open_data(net_tcp_stream *data) {
+    char line[256];
+    int code = ftp_cmd("PASV", NULL, line, sizeof(line));
+    if (code != 227) {
+        ftp_set_status("Passive mode refused.",
+                       "パッシブモードを拒否されました");
+        return -1;
+    }
+    char host[64];
+    uint16_t port = 0;
+    if (ftp_parse_pasv(line, host, sizeof(host), &port) != 0) {
+        ftp_set_status("Bad PASV reply.",
+                       "PASV 応答が不正です");
+        return -1;
+    }
+    if (net_tcp_open(host, port, data) != 0) {
+        ftp_set_status("Data connection failed.",
+                       "データ接続に失敗しました");
+        return -1;
+    }
+    return 0;
+}
+
+static int ftp_list_remote(void) {
+    static net_tcp_stream data;
+    if (ftp_open_data(&data) != 0) return -1;
+    char line[512];
+    int code = ftp_cmd("LIST", NULL, line, sizeof(line));
+    if (code != 150 && code != 125) {
+        net_tcp_close(&data);
+        ftp_set_status("Listing refused.",
+                       "一覧取得を拒否されました");
+        return -1;
+    }
+    ftp_row_count = 0;
+    int truncated = 0;
+    for (;;) {
+        int r = net_tcp_recv_line(&data, line, sizeof(line),
+                                  10);
+        if (r < 0) break;
+        ftp_row row;
+        int pr = ftp_parse_list_line(line, &row);
+        if (pr == 0) {
+            if (ftp_row_count < FTP_MAX_ROWS) {
+                ftp_rows[ftp_row_count++] = row;
+            } else {
+                truncated = 1;
+            }
+        }
+    }
+    net_tcp_close(&data);
+    code = ftp_read_reply(line, sizeof(line));
+    if (code != 226 && code != 250) {
+        ftp_set_status("Listing did not complete.",
+                       "一覧取得が完了しませんでした");
+        return -1;
+    }
+    if (truncated) {
+        ftp_set_status("Listed (first 128 entries).",
+                       "一覧を表示しました (先頭128件)");
+    } else {
+        ftp_set_status("Listed.", "一覧を表示しました");
+    }
+    serial_write("ftp: listed rows=");
+    serial_write_num(ftp_row_count);
+    serial_write_line("");
+    return 0;
+}
+
+static int ftp_list_local(void) {
+    ftp_row_count = 0;
+    int count = vfs_file_count();
+    int truncated = 0;
+    for (int i = 0; i < count; i++) {
+        const char *name = vfs_file_name(i);
+        if (name == NULL) continue;
+        if (bk_name_protected(name)) continue;
+        if (vfs_is_builtin(name)) continue;
+        if (ftp_row_count >= FTP_MAX_ROWS) {
+            truncated = 1;
+            break;
+        }
+        ftp_row *row = &ftp_rows[ftp_row_count];
+        inst_copy(row->name, sizeof(row->name), name);
+        size_t len = 0;
+        (void)vfs_read_ptr(name, &len);
+        row->size = (uint32_t)len;
+        row->is_dir = 0;
+        ftp_row_count++;
+    }
+    /* 名前順に並べる (選択位置を決定的にする)。 */
+    for (int i = 0; i < ftp_row_count; i++) {
+        for (int j = i + 1; j < ftp_row_count; j++) {
+            if (strcmp(ftp_rows[j].name,
+                       ftp_rows[i].name) < 0) {
+                ftp_row tmp = ftp_rows[i];
+                ftp_rows[i] = ftp_rows[j];
+                ftp_rows[j] = tmp;
+            }
+        }
+    }
+    if (truncated) {
+        ftp_set_status("Local files (first 128).",
+                       "ローカルファイル (先頭128件)");
+    } else {
+        ftp_set_status("Local files.",
+                       "ローカルファイル一覧");
+    }
+    serial_write("ftp: local rows=");
+    serial_write_num(ftp_row_count);
+    serial_write_line("");
+    return 0;
+}
+
+/* 戻り値: 0 成功、1 失敗、2 既存ファイル (確認待ち)。 */
+static int ftp_retr(const char *name, int overwrite) {
+    if (!ftp_name_ok(name) || !ftp_local_name_ok(name)) {
+        ftp_set_status("Invalid file name.",
+                       "ファイル名が正しくありません");
+        return 1;
+    }
+    if (bk_name_protected(name)) {
+        ftp_set_status("Protected file name refused.",
+                       "保護ファイル名のため拒否しました");
+        audit_log_event("ftp-deny", name);
+        return 1;
+    }
+    size_t existing = 0;
+    if (!overwrite &&
+        vfs_read_ptr(name, &existing) != NULL) {
+        ftp_set_status("File exists. Overwrite?",
+                       "同名ファイルがあります。上書きしますか?");
+        return 2;
+    }
+    static net_tcp_stream data;
+    if (ftp_open_data(&data) != 0) return 1;
+    char line[256];
+    int code = ftp_cmd("RETR", name, line, sizeof(line));
+    if (code != 150 && code != 125) {
+        net_tcp_close(&data);
+        ftp_set_status("Download refused.",
+                       "ダウンロードを拒否されました");
+        return 1;
+    }
+    size_t total = 0;
+    int too_big = 0;
+    for (;;) {
+        if (total >= sizeof(ftp_buf)) {
+            uint8_t sink[1024];
+            int r = net_tcp_recv(&data, sink, sizeof(sink),
+                                 10);
+            if (r <= 0) break;
+            too_big = 1;
+            continue;
+        }
+        int r = net_tcp_recv(&data, ftp_buf + total,
+                             sizeof(ftp_buf) - total, 10);
+        if (r < 0) break;
+        if (r == 0) break;
+        total += (size_t)r;
+    }
+    net_tcp_close(&data);
+    code = ftp_read_reply(line, sizeof(line));
+    if (too_big) {
+        ftp_set_status("File over 256KB; not saved.",
+                       "256KB を超えるため保存しませんでした");
+        return 1;
+    }
+    if (code != 226 && code != 250) {
+        ftp_set_status("Download did not complete.",
+                       "ダウンロードが完了しませんでした");
+        return 1;
+    }
+    if (vfs_write(name, (const char *)ftp_buf, total) != 0) {
+        ftp_set_status("Save failed.",
+                       "保存に失敗しました");
+        return 1;
+    }
+    ftp_set_status("Downloaded.", "ダウンロードしました");
+    audit_log_event("ftp-retr", name);
+    serial_write("ftp: downloaded ");
+    serial_write(name);
+    serial_write(" bytes=");
+    serial_write_num((int)total);
+    serial_write_line("");
+    return 0;
+}
+
+static int ftp_stor(const char *name, int overwrite) {
+    (void)overwrite;
+    if (!ftp_local_name_ok(name) || !ftp_name_ok(name)) {
+        ftp_set_status("Invalid file name.",
+                       "ファイル名が正しくありません");
+        return 1;
+    }
+    if (bk_name_protected(name) || vfs_is_builtin(name)) {
+        ftp_set_status("Protected files cannot be sent.",
+                       "保護ファイルは送信できません");
+        audit_log_event("ftp-deny", name);
+        return 1;
+    }
+    size_t len = 0;
+    const char *content = vfs_read_ptr(name, &len);
+    if (content == NULL) {
+        ftp_set_status("Local file not found.",
+                       "ローカルファイルがありません");
+        return 1;
+    }
+    if (len > FTP_FILE_MAX) {
+        ftp_set_status("File over 256KB; not sent.",
+                       "256KB を超えるため送信しませんでした");
+        return 1;
+    }
+    for (size_t i = 0; i < len; i++) {
+        ftp_buf[i] = (uint8_t)content[i];
+    }
+    static net_tcp_stream data;
+    if (ftp_open_data(&data) != 0) return 1;
+    char line[256];
+    int code = ftp_cmd("STOR", name, line, sizeof(line));
+    if (code != 150 && code != 125) {
+        net_tcp_close(&data);
+        ftp_set_status("Upload refused.",
+                       "アップロードを拒否されました");
+        return 1;
+    }
+    int rc = net_tcp_send(&data, (const char *)ftp_buf, len);
+    net_tcp_close(&data);
+    if (rc != 0) {
+        ftp_set_status("Upload send failed.",
+                       "アップロード送信に失敗しました");
+        return 1;
+    }
+    code = ftp_read_reply(line, sizeof(line));
+    if (code != 226 && code != 250) {
+        ftp_set_status("Upload did not complete.",
+                       "アップロードが完了しませんでした");
+        return 1;
+    }
+    ftp_set_status("Uploaded.", "アップロードしました");
+    audit_log_event("ftp-stor", name);
+    serial_write("ftp: uploaded ");
+    serial_write(name);
+    serial_write(" bytes=");
+    serial_write_num((int)len);
+    serial_write_line("");
+    return 0;
+}
+
+static void ftp_fill_out(compat_gui_ftp *a) {
+    a->state = ftp_connected ? 1u : 0u;
+    size_t pw_len = 0;
+    while (ftp_pw[pw_len] != '\0') pw_len++;
+    a->pw_len = (uint32_t)pw_len;
+    a->rows = (uint32_t)ftp_row_count;
+    inst_copy(a->cwd, sizeof(a->cwd), ftp_cwd);
+    inst_copy(a->status, sizeof(a->status), ftp_status);
+}
+
+static int sess_ftp_io(compat_gui_ftp *a) {
+    if (!sess_caller_is(DESK_FTP,
+                        "ftp delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_FTP_STATUS:
+        break;
+    case COMPAT_GUI_FTP_SET_PWFOCUS:
+        ftp_pw_focus = a->flag ? 1 : 0;
+        break;
+    case COMPAT_GUI_FTP_CLEAR_PW:
+        for (size_t i = 0; i < sizeof(ftp_pw); i++) {
+            ftp_pw[i] = 0;
+        }
+        break;
+    case COMPAT_GUI_FTP_CONNECT:
+        if (ftp_connect(a->target, a->user) != 0) {
+            a->result = 1;
+        } else if (ftp_list_remote() != 0) {
+            a->result = 1;
+        }
+        break;
+    case COMPAT_GUI_FTP_DISCONNECT:
+        if (ftp_connected) {
+            char line[128];
+            (void)ftp_cmd("QUIT", NULL, line, sizeof(line));
+            audit_log_event("ftp-disconnect", ftp_cwd);
+        }
+        ftp_disconnect_internal();
+        ftp_set_status("Disconnected.", "切断しました");
+        serial_write_line("ftp: disconnected");
+        break;
+    case COMPAT_GUI_FTP_LIST_REMOTE:
+        if (!ftp_connected || ftp_list_remote() != 0) {
+            a->result = 1;
+        }
+        break;
+    case COMPAT_GUI_FTP_LIST_LOCAL:
+        if (ftp_list_local() != 0) a->result = 1;
+        break;
+    case COMPAT_GUI_FTP_GET_ROW:
+        if (a->index >= (uint32_t)ftp_row_count) {
+            a->result = 1;
+            break;
+        }
+        inst_copy(a->name, sizeof(a->name),
+                  ftp_rows[a->index].name);
+        a->size = ftp_rows[a->index].size;
+        a->is_dir = ftp_rows[a->index].is_dir;
+        break;
+    case COMPAT_GUI_FTP_RETR:
+        if (!ftp_connected) {
+            a->result = 1;
+            break;
+        }
+        a->result = (uint32_t)ftp_retr(a->name,
+                                       a->flag ? 1 : 0);
+        break;
+    case COMPAT_GUI_FTP_STOR:
+        if (!ftp_connected) {
+            a->result = 1;
+            break;
+        }
+        a->result = (uint32_t)ftp_stor(a->name,
+                                       a->flag ? 1 : 0);
+        break;
+    case COMPAT_GUI_FTP_DELE:
+        if (!ftp_connected || !ftp_name_ok(a->name)) {
+            a->result = 1;
+            break;
+        }
+        {
+            char line[256];
+            int code = ftp_cmd("DELE", a->name, line,
+                               sizeof(line));
+            if (code != 250) {
+                ftp_set_status("Delete refused.",
+                               "削除を拒否されました");
+                a->result = 1;
+            } else {
+                ftp_set_status("Deleted.", "削除しました");
+                audit_log_event("ftp-dele", a->name);
+                serial_write_line("ftp: deleted");
+                (void)ftp_list_remote();
+            }
+        }
+        break;
+    case COMPAT_GUI_FTP_CWD:
+        if (!ftp_connected || !ftp_name_ok(a->name)) {
+            a->result = 1;
+            break;
+        }
+        {
+            char line[256];
+            int code = ftp_cmd("CWD", a->name, line,
+                               sizeof(line));
+            if (code != 250) {
+                ftp_set_status("Change directory refused.",
+                               "移動を拒否されました");
+                a->result = 1;
+            } else {
+                ftp_update_cwd();
+                (void)ftp_list_remote();
+            }
+        }
+        break;
+    default:
+        return -1;
+    }
+    ftp_fill_out(a);
+    return 0;
+}
+
+/* パスワード入力の横取り。ゲストへは渡さない。 */
+static int ftp_secret_key(int c) {
+    if (!ftp_pw_focus) return 0;
+    if (c == 0x08 || c == 0x7F) {
+        size_t n = 0;
+        while (ftp_pw[n] != '\0') n++;
+        if (n > 0) ftp_pw[n - 1] = '\0';
+    } else if (c >= 0x20 && c < 0x7F) {
+        size_t n = 0;
+        while (ftp_pw[n] != '\0') n++;
+        if (n + 1 < sizeof(ftp_pw)) {
+            ftp_pw[n] = (char)c;
+            ftp_pw[n + 1] = '\0';
+        }
+    } else {
+        return 0;
+    }
+    (void)sess_redraw_event(DESK_FTP);
+    return 1;
+}
+
+/* ==== ネットワーク速度測定 (110 本プログラム第 41 弾、
+ * 53/110) ====
+ * 委譲型ゲスト。測定はシェル側が既存の TCP スタックで
+ * 行う: ICMP 往復時間 (3 回の平均)、TCP 接続時間、
+ * HTTP GET の受信バイト数と時間、HTTP POST の送信
+ * バイト数と時間。速度は実測のバイト数と時間から
+ * speedcore で算出する。測れなかった項目は返さず、
+ * 画面にも表示しない。通信はファイアウォールの評価を
+ * 通る経路だけを使う。 */
+#define SPEED_DOWN_MAX 1048576
+#define SPEED_UP_BYTES 262144
+static char speed_status[160];
+static uint8_t speed_buf[8192];
+
+static void speed_set_status(const char *en, const char *ja) {
+    inst_copy(speed_status, sizeof(speed_status), L(en, ja));
+}
+
+static void speed_enter(void) {
+    if (speed_status[0] == '\0') {
+        speed_set_status("Ready.", "測定できます");
+    }
+    serial_write_line("speed: opened");
+}
+
+static void draw_speed_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Speed Test could not start.",
+                      "速度測定を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_speed_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SPEED)) {
+        serial_write_line(
+            "appisol: no speed session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SPEED, &ev);
+}
+
+static void speed_draw_overlay(void) {
+}
+
+static int speed_run(compat_gui_speed *a) {
+    char host[128];
+    uint16_t port = 80;
+    if (speed_parse_target(a->target, host, sizeof(host),
+                           &port, 80) != 0) {
+        speed_set_status("Invalid target (host[:port]).",
+                         "接続先の形式が正しくありません "
+                         "(host[:port])");
+        return -1;
+    }
+    const char *path = a->name[0] != '\0' ? a->name : "/";
+    if (!speed_path_ok(path)) {
+        speed_set_status("Invalid path (starts with /).",
+                         "パスの形式が正しくありません "
+                         "(/ で始まる)");
+        return -1;
+    }
+    if (ui_now_ms() == 0) {
+        speed_set_status("Clock unavailable; cannot measure.",
+                         "時計が使えないため測定できません");
+        return -1;
+    }
+    a->ping_ms = -1;
+    a->connect_ms = -1;
+    a->down_bytes = 0;
+    a->down_ms = 0;
+    a->up_bytes = 0;
+    a->up_ms = 0;
+
+    uint8_t ip[4];
+    if (net_resolve(host, ip) == 0) {
+        uint64_t sum = 0;
+        int got = 0;
+        for (uint16_t seq = 1; seq <= 3; seq++) {
+            uint64_t t0 = ui_now_ms();
+            int rc = net_ping(ip, seq, 3);
+            uint64_t dt = ui_now_ms() - t0;
+            if (rc == 0) {
+                sum += dt;
+                got++;
+            } else if (rc == -2) {
+                break;
+            }
+        }
+        if (got > 0) {
+            a->ping_ms = (int32_t)(sum / (uint64_t)got);
+        }
+    }
+
+    static net_tcp_stream stream;
+    uint64_t t0 = ui_now_ms();
+    if (net_tcp_open(host, port, &stream) != 0) {
+        speed_set_status("Connection failed.",
+                         "接続に失敗しました");
+        audit_log_event("speed-fail", host);
+        return -1;
+    }
+    a->connect_ms = (int32_t)(ui_now_ms() - t0);
+    char req[512];
+    size_t p = 0;
+    const char *parts[6];
+    parts[0] = "GET ";
+    parts[1] = path;
+    parts[2] = " HTTP/1.0\r\nHost: ";
+    parts[3] = host;
+    parts[4] = "\r\nConnection: close\r\n\r\n";
+    parts[5] = NULL;
+    for (int i = 0; parts[i] != NULL; i++) {
+        for (size_t k = 0; parts[i][k] != '\0' &&
+                           p + 1 < sizeof(req);
+             k++) {
+            req[p++] = parts[i][k];
+        }
+    }
+    req[p] = '\0';
+    if (net_tcp_send(&stream, req, p) != 0) {
+        net_tcp_close(&stream);
+        speed_set_status("Request send failed.",
+                         "リクエスト送信に失敗しました");
+        return -1;
+    }
+    uint64_t down_start = ui_now_ms();
+    uint32_t down_total = 0;
+    for (;;) {
+        if (down_total >= SPEED_DOWN_MAX) break;
+        if (ui_now_ms() - down_start > 20000) break;
+        uint32_t want = SPEED_DOWN_MAX - down_total;
+        if (want > sizeof(speed_buf)) {
+            want = sizeof(speed_buf);
+        }
+        int r = net_tcp_recv(&stream, speed_buf, want, 10);
+        if (r <= 0) break;
+        down_total += (uint32_t)r;
+    }
+    uint64_t down_elapsed = ui_now_ms() - down_start;
+    net_tcp_close(&stream);
+    if (down_total == 0) {
+        speed_set_status("No data received.",
+                         "データを受信できませんでした");
+        audit_log_event("speed-fail", host);
+        return -1;
+    }
+    a->down_bytes = down_total;
+    a->down_ms = down_elapsed > 0 ? (uint32_t)down_elapsed : 1;
+
+    if (net_tcp_open(host, port, &stream) == 0) {
+        char head[512];
+        size_t hp = 0;
+        const char *hparts[6];
+        hparts[0] = "POST ";
+        hparts[1] = path;
+        hparts[2] = " HTTP/1.0\r\nHost: ";
+        hparts[3] = host;
+        hparts[4] = "\r\nContent-Length: 262144\r\n"
+                    "Connection: close\r\n\r\n";
+        hparts[5] = NULL;
+        for (int i = 0; hparts[i] != NULL; i++) {
+            for (size_t k = 0; hparts[i][k] != '\0' &&
+                               hp + 1 < sizeof(head);
+                 k++) {
+                head[hp++] = hparts[i][k];
+            }
+        }
+        head[hp] = '\0';
+        for (size_t i = 0; i < sizeof(speed_buf); i++) {
+            speed_buf[i] = (uint8_t)('A' + (i % 26));
+        }
+        uint64_t up_start = ui_now_ms();
+        int ok = net_tcp_send(&stream, head, hp) == 0;
+        uint32_t sent = 0;
+        while (ok && sent < SPEED_UP_BYTES) {
+            uint32_t chunk = SPEED_UP_BYTES - sent;
+            if (chunk > sizeof(speed_buf)) {
+                chunk = sizeof(speed_buf);
+            }
+            if (net_tcp_send(&stream, (const char *)speed_buf,
+                             chunk) != 0) {
+                ok = 0;
+                break;
+            }
+            sent += chunk;
+        }
+        uint64_t up_elapsed = ui_now_ms() - up_start;
+        if (ok && sent == SPEED_UP_BYTES) {
+            a->up_bytes = sent;
+            a->up_ms = up_elapsed > 0 ? (uint32_t)up_elapsed
+                                       : 1;
+            (void)net_tcp_recv(&stream, speed_buf,
+                               sizeof(speed_buf), 5);
+        }
+        net_tcp_close(&stream);
+    }
+
+    speed_set_status("Measured.", "測定しました");
+    audit_log_event("speed-run", host);
+    serial_write("speed: ping_ms=");
+    serial_write_num(a->ping_ms);
+    serial_write(" connect_ms=");
+    serial_write_num(a->connect_ms);
+    serial_write(" down_bytes=");
+    serial_write_num((int)a->down_bytes);
+    serial_write(" down_ms=");
+    serial_write_num((int)a->down_ms);
+    serial_write(" up_bytes=");
+    serial_write_num((int)a->up_bytes);
+    serial_write(" up_ms=");
+    serial_write_num((int)a->up_ms);
+    serial_write_line("");
+    return 0;
+}
+
+static int sess_speed_io(compat_gui_speed *a) {
+    if (!sess_caller_is(DESK_SPEED,
+                        "speed delegation from another app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_SPEED_STATUS:
+        a->ping_ms = -1;
+        a->connect_ms = -1;
+        break;
+    case COMPAT_GUI_SPEED_RUN:
+        if (speed_run(a) != 0) a->result = 1;
+        break;
+    default:
+        return -1;
+    }
+    inst_copy(a->status, sizeof(a->status), speed_status);
+    return 0;
+}
+
+/* ==== ポートスキャナー (110 本プログラム第 42 弾、
+ * 54/110) ====
+ * 委譲型ゲスト。自ネットワーク診断用に、指定ホストの
+ * TCP ポート範囲を接続試行で順次判定する。同時接続は
+ * 1 本、1 回最大 64 ポート。通信は既存スタック経由
+ * なのでファイアウォールの評価を通る。 */
+static char portscan_status[160];
+static char portscan_text[2048];
+static char portscan_host[96];
+static uint32_t portscan_scanned;
+static uint32_t portscan_open;
+
+static void portscan_set_status(const char *en,
+                                const char *ja) {
+    inst_copy(portscan_status, sizeof(portscan_status),
+              L(en, ja));
+}
+
+static void portscan_enter(void) {
+    if (portscan_status[0] == '\0') {
+        portscan_set_status("Ready.", "走査できます");
+    }
+    serial_write_line("portscan: opened");
+}
+
+static void draw_portscan_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Port Scanner could not start.",
+                      "ポートスキャナーを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_portscan_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PORTSCAN)) {
+        serial_write_line(
+            "appisol: no portscan session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PORTSCAN, &ev);
+}
+
+static void portscan_draw_overlay(void) {
+}
+
+static void portscan_append(char *d, size_t cap,
+                            const char *s) {
+    size_t p = strlen(d), i = 0;
+    while (s[i] != '\0' && p + 1 < cap) d[p++] = s[i++];
+    d[p] = '\0';
+}
+
+static void portscan_append_num(char *d, size_t cap,
+                                uint32_t v) {
+    char rev[12], t[12];
+    int n = 0, p = 0;
+    if (v == 0) {
+        portscan_append(d, cap, "0");
+        return;
+    }
+    while (v != 0) {
+        rev[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    }
+    while (n > 0) t[p++] = rev[--n];
+    t[p] = '\0';
+    portscan_append(d, cap, t);
+}
+
+static int portscan_run(compat_gui_portscan *a) {
+    uint16_t lo = 0, hi = 0;
+    if (!portscan_host_ok(a->target) ||
+        portscan_parse_range(a->name, &lo, &hi) != 0) {
+        portscan_set_status(
+            "Invalid host or range (max 64 ports).",
+            "ホストまたは範囲が正しくありません"
+            " (最大64ポート)");
+        return -1;
+    }
+    uint8_t ip[4];
+    if (net_resolve(a->target, ip) != 0) {
+        portscan_set_status("Host not resolved.",
+                            "ホストを解決できませんでした");
+        audit_log_event("portscan-fail", a->target);
+        return -1;
+    }
+    inst_copy(portscan_host, sizeof(portscan_host),
+              a->target);
+    portscan_text[0] = '\0';
+    portscan_scanned = 0;
+    portscan_open = 0;
+    static net_tcp_stream stream;
+    for (uint32_t port = lo; port <= hi; port++) {
+        portscan_scanned++;
+        if (net_tcp_open(a->target, (uint16_t)port,
+                         &stream) == 0) {
+            net_tcp_close(&stream);
+            portscan_open++;
+            portscan_append_num(portscan_text,
+                                sizeof(portscan_text), port);
+            portscan_append(portscan_text,
+                            sizeof(portscan_text), " open");
+            const char *svc =
+                portscan_service_name((uint16_t)port);
+            if (svc[0] != '\0') {
+                portscan_append(portscan_text,
+                                sizeof(portscan_text), " ");
+                portscan_append(portscan_text,
+                                sizeof(portscan_text), svc);
+            }
+            portscan_append(portscan_text,
+                            sizeof(portscan_text), "\n");
+            serial_write("portscan: open ");
+            serial_write_num((int)port);
+            serial_write_line("");
+        }
+    }
+    if (portscan_open == 0) {
+        portscan_append(portscan_text, sizeof(portscan_text),
+                        L("(no open ports)\n",
+                          "(開いているポートなし)\n"));
+    }
+    portscan_set_status("Scan finished.", "走査しました");
+    audit_log_event("portscan-run", portscan_host);
+    serial_write("portscan: scanned=");
+    serial_write_num((int)portscan_scanned);
+    serial_write(" open=");
+    serial_write_num((int)portscan_open);
+    serial_write_line("");
+    return 0;
+}
+
+static int sess_portscan_io(compat_gui_portscan *a) {
+    if (!sess_caller_is(DESK_PORTSCAN,
+                        "portscan delegation from another "
+                        "app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_PORTSCAN_STATUS:
+        break;
+    case COMPAT_GUI_PORTSCAN_SCAN:
+        if (portscan_run(a) != 0) a->result = 1;
+        break;
+    case COMPAT_GUI_PORTSCAN_SAVE: {
+        if (portscan_text[0] == '\0') {
+            portscan_set_status("Nothing to save yet.",
+                                "保存する結果がありません");
+            a->result = 1;
+            break;
+        }
+        char buf[2304];
+        buf[0] = '\0';
+        portscan_append(buf, sizeof(buf), "host: ");
+        portscan_append(buf, sizeof(buf), portscan_host);
+        portscan_append(buf, sizeof(buf), "\n");
+        portscan_append(buf, sizeof(buf), portscan_text);
+        if (vfs_write("portscan.txt", buf, strlen(buf)) != 0) {
+            portscan_set_status("Save failed.",
+                                "保存に失敗しました");
+            a->result = 1;
+        } else {
+            persist_maybe_sync();
+            portscan_set_status("Saved to portscan.txt.",
+                                "portscan.txt に保存しました");
+            serial_write_line("portscan: saved");
+        }
+        break;
+    }
+    case COMPAT_GUI_PORTSCAN_COPY:
+        if (portscan_text[0] == '\0') {
+            portscan_set_status("Nothing to copy yet.",
+                                "コピーする結果がありません");
+            a->result = 1;
+        } else {
+            desktop_clipboard_set(portscan_text,
+                                  strlen(portscan_text));
+            portscan_set_status("Copied.",
+                                "コピーしました");
+        }
+        break;
+    default:
+        return -1;
+    }
+    a->scanned = portscan_scanned;
+    a->open = portscan_open;
+    inst_copy(a->text, sizeof(a->text), portscan_text);
+    inst_copy(a->status, sizeof(a->status), portscan_status);
+    return 0;
+}
+
+/* ==== DNS ルックアップ (110 本プログラム第 42 弾、
+ * 55/110) ====
+ * 委譲型ゲスト。照会はシェル側が既存の UDP 経路
+ * (net_udp_exchange) で行い、応答解析は dnslookcore。
+ * 対応レコード: A / AAAA / CNAME / MX / TXT / NS /
+ * PTR / SOA / SRV。IP アドレスを入れると逆引き
+ * (PTR) になる。サーバー未指定時は DHCP で得た
+ * DNS サーバーを使う。 */
+static char dnslook_status[160];
+static char dnslook_text[3072];
+static uint32_t dnslook_answers;
+static uint32_t dnslook_rcode;
+
+static void dnslook_set_status(const char *en,
+                               const char *ja) {
+    inst_copy(dnslook_status, sizeof(dnslook_status),
+              L(en, ja));
+}
+
+static void dnslook_enter(void) {
+    if (dnslook_status[0] == '\0') {
+        dnslook_set_status("Ready.", "照会できます");
+    }
+    serial_write_line("dnslook: opened");
+}
+
+static void draw_dnslook_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("DNS Lookup could not start.",
+                      "DNSルックアップを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_dnslook_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DNSLOOK)) {
+        serial_write_line(
+            "appisol: no dnslook session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DNSLOOK, &ev);
+}
+
+static void dnslook_draw_overlay(void) {
+}
+
+static int dnslook_run(compat_gui_dnslook *a) {
+    /* name = "TYPE" または "TYPE server[:port]" */
+    char type_name[16];
+    char server[96];
+    size_t ti = 0, si = 0;
+    const char *p = a->name;
+    while (*p != '\0' && *p != ' ' &&
+           ti + 1 < sizeof(type_name)) {
+        type_name[ti++] = *p++;
+    }
+    type_name[ti] = '\0';
+    while (*p == ' ') p++;
+    while (*p != '\0' && si + 1 < sizeof(server)) {
+        server[si++] = *p++;
+    }
+    server[si] = '\0';
+    uint16_t type = dns_type_from_name(type_name);
+    char qname[256];
+    inst_copy(qname, sizeof(qname), a->target);
+    if (type == 0) {
+        dnslook_set_status(
+            "Unknown type (A AAAA CNAME MX TXT NS PTR "
+            "SOA SRV).",
+            "種別が正しくありません (A AAAA CNAME MX "
+            "TXT NS PTR SOA SRV)");
+        return -1;
+    }
+    char rev[64];
+    if (dns_reverse_name(a->target, rev, sizeof(rev)) == 0) {
+        /* IP が入ったら逆引き。種別指定が PTR 以外でも
+         * 逆引き名で照会する。 */
+        inst_copy(qname, sizeof(qname), rev);
+        if (type == 1) type = 12;
+    }
+    if (!dns_name_ok(qname)) {
+        dnslook_set_status("Invalid name.",
+                           "名前の形式が正しくありません");
+        return -1;
+    }
+    uint8_t server_ip[4];
+    uint16_t server_port = 53;
+    if (server[0] != '\0') {
+        char host[96];
+        uint16_t port = 53;
+        if (speed_parse_target(server, host, sizeof(host),
+                               &port, 53) != 0 ||
+            net_parse_ipv4(host, server_ip) != 0) {
+            dnslook_set_status(
+                "Server must be an IPv4 address[:port].",
+                "サーバーは IPv4 アドレス[:ポート] で"
+                "指定してください");
+            return -1;
+        }
+        server_port = port;
+    } else {
+        if (net_ensure() != 0) {
+            dnslook_set_status("Network unavailable.",
+                               "ネットワークが使えません");
+            return -1;
+        }
+        net_my_dns(server_ip);
+        if (server_ip[0] == 0 && server_ip[1] == 0 &&
+            server_ip[2] == 0 && server_ip[3] == 0) {
+            dnslook_set_status("No DNS server configured.",
+                               "DNSサーバーが設定されて"
+                               "いません");
+            return -1;
+        }
+    }
+    static uint16_t dnslook_id = 0x4200;
+    dnslook_id = (uint16_t)(dnslook_id + 0x111);
+    uint8_t query[512];
+    size_t qlen = dns_build_query(query, sizeof(query), qname,
+                                  type, dnslook_id);
+    if (qlen == 0) {
+        dnslook_set_status("Invalid name.",
+                           "名前の形式が正しくありません");
+        return -1;
+    }
+    static uint8_t reply[4096];
+    int n = -1;
+    for (int attempt = 0; attempt < 2 && n < 0; attempt++) {
+        n = net_udp_exchange(server_ip, server_port,
+                             (uint16_t)(0xC000 + dnslook_id),
+                             query, qlen, reply,
+                             sizeof(reply), 3);
+    }
+    if (n < 0) {
+        /* TCP fallback (length-prefixed, the standard DNS
+         * transport for large or filtered answers). */
+        char host[16];
+        int hp = 0;
+        for (int i = 0; i < 4; i++) {
+            if (i) host[hp++] = '.';
+            uint8_t v = server_ip[i];
+            char num[4];
+            int nn = 0;
+            if (v == 0) num[nn++] = '0';
+            while (v) { num[nn++] = (char)('0' + v % 10);
+                        v = (uint8_t)(v / 10); }
+            while (nn) host[hp++] = num[--nn];
+        }
+        host[hp] = 0;
+        net_tcp_stream ts;
+        if (net_tcp_open(host, server_port, &ts) == 0) {
+            uint8_t frame[514];
+            frame[0] = (uint8_t)(qlen >> 8);
+            frame[1] = (uint8_t)qlen;
+            for (size_t i = 0; i < qlen; i++)
+                frame[2 + i] = query[i];
+            if (net_tcp_send(&ts, (const char *)frame,
+                             qlen + 2) == 0) {
+                uint8_t lh[2];
+                int got = 0;
+                while (got < 2) {
+                    int r = net_tcp_recv(&ts, lh + got,
+                                         (size_t)(2 - got),
+                                         3);
+                    if (r <= 0) break;
+                    got += r;
+                }
+                if (got == 2) {
+                    int want = (lh[0] << 8) | lh[1];
+                    if (want > (int)sizeof(reply))
+                        want = (int)sizeof(reply);
+                    got = 0;
+                    while (got < want) {
+                        int r = net_tcp_recv(
+                            &ts, reply + got,
+                            (size_t)(want - got), 3);
+                        if (r <= 0) break;
+                        got += r;
+                    }
+                    if (got == want && want > 0) n = want;
+                }
+            }
+            net_tcp_close(&ts);
+        }
+        if (n >= 0)
+            serial_write_line("dnslook: via tcp");
+    }
+    if (n < 0) {
+        dnslook_set_status("No reply from the server.",
+                           "サーバーから応答がありません");
+        audit_log_event("dnslook-fail", qname);
+        return -1;
+    }
+    int rcode = 0;
+    int count = dns_parse_response(reply, (size_t)n,
+                                   dnslook_id, dnslook_text,
+                                   sizeof(dnslook_text),
+                                   &rcode);
+    if (count < 0) {
+        dnslook_set_status("Malformed reply.",
+                           "応答の形式が正しくありません");
+        audit_log_event("dnslook-fail", qname);
+        return -1;
+    }
+    dnslook_answers = (uint32_t)count;
+    dnslook_rcode = (uint32_t)rcode;
+    if (count == 0) {
+        inst_copy(dnslook_text, sizeof(dnslook_text),
+                  L("(no answers)\n", "(回答なし)\n"));
+    }
+    dnslook_set_status("Answered.", "回答を受け取りました");
+    audit_log_event("dnslook-run", qname);
+    serial_write("dnslook: answers=");
+    serial_write_num(count);
+    serial_write(" rcode=");
+    serial_write_num(rcode);
+    serial_write_line("");
+    serial_write(dnslook_text);
+    return 0;
+}
+
+static int sess_dnslook_io(compat_gui_dnslook *a) {
+    if (!sess_caller_is(DESK_DNSLOOK,
+                        "dnslook delegation from another "
+                        "app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_DNSLOOK_STATUS:
+        break;
+    case COMPAT_GUI_DNSLOOK_QUERY:
+        if (dnslook_run(a) != 0) a->result = 1;
+        break;
+    case COMPAT_GUI_DNSLOOK_SAVE:
+        if (dnslook_text[0] == '\0') {
+            dnslook_set_status("Nothing to save yet.",
+                               "保存する結果がありません");
+            a->result = 1;
+        } else if (vfs_write("dnslook.txt", dnslook_text,
+                             strlen(dnslook_text)) != 0) {
+            dnslook_set_status("Save failed.",
+                               "保存に失敗しました");
+            a->result = 1;
+        } else {
+            persist_maybe_sync();
+            dnslook_set_status("Saved to dnslook.txt.",
+                               "dnslook.txt に保存しました");
+            serial_write_line("dnslook: saved");
+        }
+        break;
+    case COMPAT_GUI_DNSLOOK_COPY:
+        if (dnslook_text[0] == '\0') {
+            dnslook_set_status("Nothing to copy yet.",
+                               "コピーする結果がありません");
+            a->result = 1;
+        } else {
+            desktop_clipboard_set(dnslook_text,
+                                  strlen(dnslook_text));
+            dnslook_set_status("Copied.", "コピーしました");
+        }
+        break;
+    default:
+        return -1;
+    }
+    a->answers = dnslook_answers;
+    a->rcode = dnslook_rcode;
+    inst_copy(a->text, sizeof(a->text), dnslook_text);
+    inst_copy(a->status, sizeof(a->status), dnslook_status);
+    return 0;
+}
+
+/* ==== Wake-on-LAN (110 本プログラム第 42 弾、
+ * 56/110) ====
+ * 委譲型ゲスト。登録機器は保護ファイル wol.txt に
+ * シェル側で保存する。マジックパケットは既存の UDP
+ * 経路 (net_udp_send) で送るため、ファイアウォール
+ * の評価を通る。宛先未指定時はブロードキャスト
+ * (255.255.255.255:9)。対象機器が実際に起きるかは
+ * その機器の設定 (実機) に依存する。 */
+#define WOL_FILE "wol.txt"
+static char wol_status[160];
+static char wol_text[2048];
+static uint32_t wol_sent;
+static char wol_history[8][96];
+static int wol_history_n;
+
+typedef struct {
+    char name[32];
+    char mac[18];
+    char dest[64];
+} wol_device;
+static wol_device wol_devices[WOL_MAX_DEVICES];
+static int wol_device_n;
+static int wol_loaded;
+
+static void wol_set_status(const char *en, const char *ja) {
+    inst_copy(wol_status, sizeof(wol_status), L(en, ja));
+}
+
+static void wol_append(char *d, size_t cap, const char *s) {
+    size_t p = strlen(d), i = 0;
+    while (s[i] != '\0' && p + 1 < cap) d[p++] = s[i++];
+    d[p] = '\0';
+}
+
+static void wol_load(void) {
+    if (wol_loaded) return;
+    wol_loaded = 1;
+    wol_device_n = 0;
+    size_t len = 0;
+    const char *content = vfs_read_ptr(WOL_FILE, &len);
+    if (content == NULL) return;
+    size_t pos = 0;
+    while (pos < len && wol_device_n < WOL_MAX_DEVICES) {
+        char line[160];
+        size_t w = 0;
+        while (pos < len && content[pos] != '\n') {
+            if (w + 1 < sizeof(line)) line[w++] = content[pos];
+            pos++;
+        }
+        pos++;
+        line[w] = '\0';
+        /* "name mac dest" */
+        char *fields[3];
+        int nf = 0;
+        char *p = line;
+        while (*p != '\0' && nf < 3) {
+            fields[nf++] = p;
+            while (*p != '\0' && *p != ' ') p++;
+            if (*p == ' ') *p++ = '\0';
+        }
+        uint8_t mac[6];
+        if (nf == 3 && wol_name_ok(fields[0]) &&
+            wol_parse_mac(fields[1], mac) == 0) {
+            wol_device *d = &wol_devices[wol_device_n++];
+            inst_copy(d->name, sizeof(d->name), fields[0]);
+            wol_format_mac(mac, d->mac, sizeof(d->mac));
+            inst_copy(d->dest, sizeof(d->dest), fields[2]);
+        }
+    }
+}
+
+static int wol_save(void) {
+    char buf[2048];
+    buf[0] = '\0';
+    for (int i = 0; i < wol_device_n; i++) {
+        wol_append(buf, sizeof(buf), wol_devices[i].name);
+        wol_append(buf, sizeof(buf), " ");
+        wol_append(buf, sizeof(buf), wol_devices[i].mac);
+        wol_append(buf, sizeof(buf), " ");
+        wol_append(buf, sizeof(buf), wol_devices[i].dest);
+        wol_append(buf, sizeof(buf), "\n");
+    }
+    if (vfs_write(WOL_FILE, buf, strlen(buf)) != 0) {
+        return -1;
+    }
+    persist_maybe_sync();
+    return 0;
+}
+
+static void wol_refresh_text(void) {
+    wol_load();
+    wol_text[0] = '\0';
+    wol_append(wol_text, sizeof(wol_text),
+               L("Registered devices:\n", "登録機器:\n"));
+    if (wol_device_n == 0) {
+        wol_append(wol_text, sizeof(wol_text),
+                   L("(none)\n", "(なし)\n"));
+    }
+    for (int i = 0; i < wol_device_n; i++) {
+        wol_append(wol_text, sizeof(wol_text),
+                   wol_devices[i].name);
+        wol_append(wol_text, sizeof(wol_text), " ");
+        wol_append(wol_text, sizeof(wol_text),
+                   wol_devices[i].mac);
+        wol_append(wol_text, sizeof(wol_text), " -> ");
+        wol_append(wol_text, sizeof(wol_text),
+                   wol_devices[i].dest);
+        wol_append(wol_text, sizeof(wol_text), "\n");
+    }
+    wol_append(wol_text, sizeof(wol_text),
+               L("Send history:\n", "送信履歴:\n"));
+    if (wol_history_n == 0) {
+        wol_append(wol_text, sizeof(wol_text),
+                   L("(none)\n", "(なし)\n"));
+    }
+    for (int i = 0; i < wol_history_n; i++) {
+        wol_append(wol_text, sizeof(wol_text),
+                   wol_history[i]);
+        wol_append(wol_text, sizeof(wol_text), "\n");
+    }
+}
+
+static void wol_enter(void) {
+    if (wol_status[0] == '\0') {
+        wol_set_status("Ready.", "送信できます");
+    }
+    wol_refresh_text();
+    serial_write_line("wol: opened");
+}
+
+static void draw_wol_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Wake-on-LAN could not start.",
+                      "Wake-on-LANを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_wol_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_WOL)) {
+        serial_write_line("appisol: no wol session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_WOL, &ev);
+}
+
+static void wol_draw_overlay(void) {
+}
+
+/* name = "MAC" または "MAC dest-ip[:port]" を解析。 */
+static int wol_parse_input(compat_gui_wol *a, uint8_t mac[6],
+                           char *dest, size_t dest_cap) {
+    char mac_text[32];
+    size_t mi = 0, di = 0;
+    const char *p = a->name;
+    while (*p != '\0' && *p != ' ' &&
+           mi + 1 < sizeof(mac_text)) {
+        mac_text[mi++] = *p++;
+    }
+    mac_text[mi] = '\0';
+    while (*p == ' ') p++;
+    while (*p != '\0' && di + 1 < dest_cap) {
+        dest[di++] = *p++;
+    }
+    dest[di] = '\0';
+    if (dest[0] == '\0') {
+        inst_copy(dest, dest_cap, "-");
+    }
+    return wol_parse_mac(mac_text, mac);
+}
+
+static int wol_send(compat_gui_wol *a) {
+    uint8_t mac[6];
+    char dest[64];
+    if (wol_parse_input(a, mac, dest, sizeof(dest)) != 0) {
+        wol_set_status("Invalid MAC address.",
+                       "MACアドレスの形式が正しく"
+                       "ありません");
+        return -1;
+    }
+    uint8_t packet[WOL_PACKET_LEN];
+    wol_build_packet(mac, packet);
+    int rc;
+    if (dest[0] == '-' && dest[1] == '\0') {
+        rc = net_udp_send(NULL, 9, 0xC001, packet,
+                          sizeof(packet));
+    } else {
+        char host[64];
+        uint16_t port = 9;
+        uint8_t ip[4];
+        if (speed_parse_target(dest, host, sizeof(host),
+                               &port, 9) != 0 ||
+            net_parse_ipv4(host, ip) != 0) {
+            wol_set_status(
+                "Destination must be IPv4[:port].",
+                "宛先は IPv4[:ポート] で指定してください");
+            return -1;
+        }
+        rc = net_udp_send(ip, port, 0xC001, packet,
+                          sizeof(packet));
+    }
+    if (rc != 0) {
+        wol_set_status("Send failed (network/firewall).",
+                       "送信に失敗しました"
+                       " (ネットワーク/ファイアウォール)");
+        audit_log_event("wol-fail", a->target);
+        return -1;
+    }
+    wol_sent++;
+    char mac_text[18];
+    wol_format_mac(mac, mac_text, sizeof(mac_text));
+    if (wol_history_n == 8) {
+        for (int i = 1; i < 8; i++) {
+            inst_copy(wol_history[i - 1],
+                      sizeof(wol_history[0]), wol_history[i]);
+        }
+        wol_history_n = 7;
+    }
+    char *h = wol_history[wol_history_n++];
+    h[0] = '\0';
+    wol_append(h, 96, a->target[0] != '\0' ? a->target : "?");
+    wol_append(h, 96, " ");
+    wol_append(h, 96, mac_text);
+    wol_append(h, 96, " -> ");
+    wol_append(h, 96, dest);
+    wol_set_status("Magic packet sent.",
+                   "マジックパケットを送信しました");
+    audit_log_event("wol-send", mac_text);
+    serial_write("wol: sent ");
+    serial_write(mac_text);
+    serial_write(" -> ");
+    serial_write_line(dest);
+    return 0;
+}
+
+static int sess_wol_io(compat_gui_wol *a) {
+    if (!sess_caller_is(DESK_WOL,
+                        "wol delegation from another app")) {
+        return -1;
+    }
+    wol_load();
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_WOL_STATUS:
+        break;
+    case COMPAT_GUI_WOL_SEND:
+        if (wol_send(a) != 0) a->result = 1;
+        break;
+    case COMPAT_GUI_WOL_ADD: {
+        uint8_t mac[6];
+        char dest[64];
+        if (!wol_name_ok(a->target) ||
+            wol_parse_input(a, mac, dest, sizeof(dest)) != 0) {
+            wol_set_status("Invalid name or MAC address.",
+                           "名前またはMACアドレスが正しく"
+                           "ありません");
+            a->result = 1;
+            break;
+        }
+        int slot = -1;
+        for (int i = 0; i < wol_device_n; i++) {
+            if (strcmp(wol_devices[i].name, a->target) == 0) {
+                slot = i;
+            }
+        }
+        if (slot < 0) {
+            if (wol_device_n >= WOL_MAX_DEVICES) {
+                wol_set_status("Device list is full (16).",
+                               "登録上限 (16件) です");
+                a->result = 1;
+                break;
+            }
+            slot = wol_device_n++;
+        }
+        inst_copy(wol_devices[slot].name,
+                  sizeof(wol_devices[slot].name), a->target);
+        wol_format_mac(mac, wol_devices[slot].mac,
+                       sizeof(wol_devices[slot].mac));
+        inst_copy(wol_devices[slot].dest,
+                  sizeof(wol_devices[slot].dest), dest);
+        if (wol_save() != 0) {
+            wol_set_status("Save failed.",
+                           "保存に失敗しました");
+            a->result = 1;
+        } else {
+            wol_set_status("Device registered.",
+                           "機器を登録しました");
+            audit_log_event("wol-add", a->target);
+            serial_write_line("wol: added");
+        }
+        break;
+    }
+    case COMPAT_GUI_WOL_DELETE: {
+        int slot = -1;
+        for (int i = 0; i < wol_device_n; i++) {
+            if (strcmp(wol_devices[i].name, a->target) == 0) {
+                slot = i;
+            }
+        }
+        if (slot < 0) {
+            wol_set_status("No such device.",
+                           "その名前の機器はありません");
+            a->result = 1;
+            break;
+        }
+        for (int i = slot + 1; i < wol_device_n; i++) {
+            wol_devices[i - 1] = wol_devices[i];
+        }
+        wol_device_n--;
+        if (wol_save() != 0) {
+            wol_set_status("Save failed.",
+                           "保存に失敗しました");
+            a->result = 1;
+        } else {
+            wol_set_status("Device deleted.",
+                           "機器を削除しました");
+            audit_log_event("wol-delete", a->target);
+            serial_write_line("wol: deleted");
+        }
+        break;
+    }
+    default:
+        return -1;
+    }
+    wol_refresh_text();
+    a->devices = (uint32_t)wol_device_n;
+    a->sent = wol_sent;
+    inst_copy(a->text, sizeof(a->text), wol_text);
+    inst_copy(a->status, sizeof(a->status), wol_status);
+    return 0;
+}
+
+/* ==== 共有フォルダー管理 (110 本プログラム第 42 弾、
+ * 57/110) ====
+ * 委譲型ゲスト。既存のファイル共有機構は無いため、
+ * 指定した 1 ファイルを LAN 内へ HTTP で公開する実
+ * 機能として実装する。既定は停止。公開中は画面が
+ * 止まり、最大 10 リクエストまたは 60 秒の無通信で
+ * 自動停止する。保護ファイルと組み込みファイルは
+ * 公開できない。トークンを指定すると URL の k= が
+ * 一致しないリクエストを拒否する (未指定時は認証
+ * なしで、画面に警告を表示する)。待ち受けは既存
+ * スタック経由なのでファイアウォール評価を通る。 */
+#define SHARE_MAX_REQUESTS 10
+#define SHARE_IDLE_SEC 60
+static char share_status[160];
+static char share_text[1024];
+static uint32_t share_served;
+static uint32_t share_denied;
+
+static void share_set_status(const char *en,
+                             const char *ja) {
+    inst_copy(share_status, sizeof(share_status),
+              L(en, ja));
+}
+
+static void share_append(char *d, size_t cap,
+                         const char *s) {
+    size_t p = strlen(d), i = 0;
+    while (s[i] != '\0' && p + 1 < cap) d[p++] = s[i++];
+    d[p] = '\0';
+}
+
+static void share_append_num(char *d, size_t cap,
+                             uint32_t v) {
+    char rev[12], t[12];
+    int n = 0, p = 0;
+    if (v == 0) {
+        share_append(d, cap, "0");
+        return;
+    }
+    while (v != 0) {
+        rev[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    }
+    while (n > 0) t[p++] = rev[--n];
+    t[p] = '\0';
+    share_append(d, cap, t);
+}
+
+static void share_enter(void) {
+    if (share_status[0] == '\0') {
+        share_set_status("Stopped.", "停止中です");
+    }
+    serial_write_line("share: opened");
+}
+
+static void draw_share_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Shared Folder could not start.",
+                      "共有フォルダーを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_share_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SHARE)) {
+        serial_write_line(
+            "appisol: no share session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SHARE, &ev);
+}
+
+static void share_draw_overlay(void) {
+}
+
+/* 保護ファイルの固定集合 (compat_path_protected と
+ * 同じ判定をシェル側でも行う)。 */
+static int share_protected(const char *name) {
+    static const char *const names[] = {
+        ".account", "settings.txt", "allowlist.txt",
+        "audit.log", "remote.conf", "remote.lock",
+        "mail.conf", "bio.db", "pqkem.key", "pqsign.key",
+        "security.baseline", "startup.txt", "schedule.txt",
+        "vault.dat", "totp.dat", "secnotes.dat", "fw.txt",
+        ".usbkeys", "wol.txt",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]);
+         i++) {
+        if (strcmp(name, names[i]) == 0) return 1;
+    }
+    size_t n = strlen(name);
+    if (n >= 4 && strcmp(name + n - 4, ".key") == 0) {
+        return 1;
+    }
+    if (n >= 4 && strcmp(name + n - 4, ".elf") == 0) {
+        return 1; /* 組み込みゲスト */
+    }
+    return 0;
+}
+
+static int share_run(compat_gui_share *a) {
+    /* name = "port" または "port token" */
+    char port_text[16];
+    char token[64];
+    size_t pi = 0, ti = 0;
+    const char *p = a->name;
+    while (*p != '\0' && *p != ' ' &&
+           pi + 1 < sizeof(port_text)) {
+        port_text[pi++] = *p++;
+    }
+    port_text[pi] = '\0';
+    while (*p == ' ') p++;
+    while (*p != '\0' && ti + 1 < sizeof(token)) {
+        token[ti++] = *p++;
+    }
+    token[ti] = '\0';
+    uint32_t port = 0;
+    for (size_t i = 0; port_text[i] != '\0'; i++) {
+        if (port_text[i] < '0' || port_text[i] > '9') {
+            port = 0;
+            break;
+        }
+        port = port * 10u + (uint32_t)(port_text[i] - '0');
+    }
+    if (port < 1024 || port > 65535 ||
+        !share_name_ok(a->target) ||
+        share_protected(a->target)) {
+        share_set_status(
+            "Invalid file or port (1024-65535). "
+            "Protected files cannot be shared.",
+            "ファイルまたはポート (1024-65535) が正しく"
+            "ありません。保護ファイルは公開できません");
+        audit_log_event("share-deny", a->target);
+        return -1;
+    }
+    size_t file_len = 0;
+    const char *content = vfs_read_ptr(a->target, &file_len);
+    if (content == NULL) {
+        share_set_status("File not found.",
+                         "ファイルが見つかりません");
+        return -1;
+    }
+    if (net_ensure() != 0) {
+        share_set_status("Network unavailable.",
+                         "ネットワークが使えません");
+        return -1;
+    }
+    uint8_t my_ip[4];
+    net_my_ip(my_ip);
+    share_text[0] = '\0';
+    share_append(share_text, sizeof(share_text), "http://");
+    for (int i = 0; i < 4; i++) {
+        if (i > 0) share_append(share_text,
+                                sizeof(share_text), ".");
+        share_append_num(share_text, sizeof(share_text),
+                         my_ip[i]);
+    }
+    share_append(share_text, sizeof(share_text), ":");
+    share_append_num(share_text, sizeof(share_text), port);
+    share_append(share_text, sizeof(share_text), "/");
+    share_append(share_text, sizeof(share_text), a->target);
+    if (token[0] != '\0') {
+        share_append(share_text, sizeof(share_text), "?k=");
+        share_append(share_text, sizeof(share_text), token);
+    }
+    share_append(share_text, sizeof(share_text), "\n");
+    share_served = 0;
+    share_denied = 0;
+    audit_log_event("share-start", a->target);
+    serial_write("share: listening port=");
+    serial_write_num((int)port);
+    serial_write(" file=");
+    serial_write_line(a->target);
+
+    static net_tcp_stream stream;
+    for (int req = 0; req < SHARE_MAX_REQUESTS; req++) {
+        if (net_tcp_listen((uint16_t)port, SHARE_IDLE_SEC,
+                           &stream) != 0) {
+            break; /* 無通信で自動停止 */
+        }
+        static char request[2048];
+        size_t rlen = 0;
+        while (rlen + 1 < sizeof(request)) {
+            uint8_t buf[512];
+            int n = net_tcp_recv(&stream, buf, sizeof(buf),
+                                 5);
+            if (n <= 0) break;
+            for (int i = 0; i < n &&
+                            rlen + 1 < sizeof(request);
+                 i++) {
+                request[rlen++] = (char)buf[i];
+            }
+            if (strstr(request, "\r\n\r\n") != NULL) break;
+        }
+        request[rlen] = '\0';
+        char path[96];
+        char given[64];
+        int ok = share_parse_request(request, path,
+                                     sizeof(path), given,
+                                     sizeof(given)) == 0;
+        int allowed = ok &&
+            (path[0] == '\0' ||
+             strcmp(path, a->target) == 0) &&
+            (token[0] == '\0' ||
+             share_token_eq(given, token));
+        char head[512];
+        head[0] = '\0';
+        if (allowed) {
+            share_append(head, sizeof(head),
+                         "HTTP/1.0 200 OK\r\nContent-Type: ");
+            share_append(head, sizeof(head),
+                         share_content_type(a->target));
+            share_append(head, sizeof(head),
+                         "\r\nContent-Length: ");
+            share_append_num(head, sizeof(head),
+                             (uint32_t)file_len);
+            share_append(head, sizeof(head),
+                         "\r\nConnection: close\r\n\r\n");
+            (void)net_tcp_send(&stream, head, strlen(head));
+            size_t sent = 0;
+            while (sent < file_len) {
+                size_t chunk = file_len - sent;
+                if (chunk > 4096) chunk = 4096;
+                if (net_tcp_send(&stream, content + sent,
+                                 chunk) != 0) {
+                    break;
+                }
+                sent += chunk;
+            }
+            share_served++;
+            serial_write_line("share: served");
+        } else {
+            const char *body = "403 Forbidden\n";
+            share_append(head, sizeof(head),
+                         "HTTP/1.0 403 Forbidden\r\n"
+                         "Content-Type: text/plain\r\n"
+                         "Content-Length: 14\r\n"
+                         "Connection: close\r\n\r\n");
+            (void)net_tcp_send(&stream, head, strlen(head));
+            (void)net_tcp_send(&stream, body, strlen(body));
+            share_denied++;
+            serial_write_line("share: denied");
+        }
+        net_tcp_close(&stream);
+    }
+    share_set_status("Stopped.", "停止しました");
+    audit_log_event("share-stop", a->target);
+    serial_write("share: stopped served=");
+    serial_write_num((int)share_served);
+    serial_write(" denied=");
+    serial_write_num((int)share_denied);
+    serial_write_line("");
+    return 0;
+}
+
+static int sess_share_io(compat_gui_share *a) {
+    if (!sess_caller_is(DESK_SHARE,
+                        "share delegation from another "
+                        "app")) {
+        return -1;
+    }
+    a->result = 0;
+    switch (a->op) {
+    case COMPAT_GUI_SHARE_STATUS:
+        break;
+    case COMPAT_GUI_SHARE_START:
+        if (share_run(a) != 0) a->result = 1;
+        break;
+    case COMPAT_GUI_SHARE_COPY:
+        if (share_text[0] == '\0') {
+            share_set_status("Nothing to copy yet.",
+                             "コピーするURLがありません");
+            a->result = 1;
+        } else {
+            desktop_clipboard_set(share_text,
+                                  strlen(share_text));
+            share_set_status("Copied.", "コピーしました");
+        }
+        break;
+    default:
+        return -1;
+    }
+    a->served = share_served;
+    a->denied = share_denied;
+    inst_copy(a->text, sizeof(a->text), share_text);
+    inst_copy(a->status, sizeof(a->status), share_status);
+    return 0;
+}
+
+/* ==== 通信量モニター (110 本プログラム第 43 弾、
+ * 58/110) ====
+ * 委譲型ゲスト。カウンタは netstack が NIC 送受信の
+ * 実経路 (nic_send / nic_recv) で数えた実測値で、
+ * ここでは前回サンプルとの差分から現在速度を求め、
+ * 累計とプロトコル内訳を整形して渡すだけ。通信は
+ * 一切行わず、ファイアウォールにも介入しない。
+ * 受信はポーリング型スタックがカードから受け取った
+ * ときに数えるため、この画面を開いているだけでは
+ * 届いたフレームは数えられない (画面に明記する)。
+ * クリアはカウンタ自体ではなく表示の基準点を
+ * ずらすもので、その旨も画面に出す。 */
+static traffic_stats traffic_base;
+static int traffic_base_set;
+static traffic_stats traffic_prev;
+static uint64_t traffic_prev_ms;
+static int traffic_prev_valid;
+static char traffic_status[160];
+
+static void traffic_set_status(const char *en,
+                               const char *ja) {
+    inst_copy(traffic_status, sizeof(traffic_status),
+              L(en, ja));
+}
+
+static void traffic_append(char *d, size_t cap,
+                           const char *s) {
+    size_t p = strlen(d), i = 0;
+    while (s[i] != '\0' && p + 1 < cap) d[p++] = s[i++];
+    d[p] = '\0';
+}
+
+static void traffic_append_u64(char *d, size_t cap,
+                               uint64_t v) {
+    char rev[24], t[24];
+    int n = 0, p = 0;
+    if (v == 0) {
+        traffic_append(d, cap, "0");
+        return;
+    }
+    while (v != 0) {
+        rev[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    }
+    while (n > 0) t[p++] = rev[--n];
+    t[p] = '\0';
+    traffic_append(d, cap, t);
+}
+
+static void traffic_append_bytes(char *d, size_t cap,
+                                 uint64_t v) {
+    char tmp[32];
+    traffic_format_bytes(v, tmp, sizeof(tmp));
+    traffic_append(d, cap, tmp);
+}
+
+static void traffic_append_bps(char *d, size_t cap,
+                               uint64_t v) {
+    char tmp[32];
+    traffic_format_bps(v, tmp, sizeof(tmp));
+    traffic_append(d, cap, tmp);
+}
+
+static uint64_t traffic_sub(uint64_t a, uint64_t b) {
+    return a >= b ? a - b : 0;
+}
+
+static void traffic_enter(void) {
+    /* 開き直した直後の速度は、前回表示中の古い
+     * サンプルとの差分にしない。 */
+    traffic_prev_valid = 0;
+    if (traffic_status[0] == '\0') {
+        traffic_set_status("Measuring.",
+                           "計測中です");
+    }
+    serial_write_line("traffic: opened");
+}
+
+static void draw_traffic_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Traffic Monitor could not start.",
+                      "通信量モニターを起動できません"
+                      "でした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_traffic_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TRAFFIC)) {
+        serial_write_line(
+            "appisol: no traffic session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TRAFFIC, &ev);
+}
+
+static void traffic_draw_overlay(void) {
+}
+
+static int sess_traffic_io(compat_gui_traffic *a) {
+    if (!sess_caller_is(DESK_TRAFFIC,
+                        "traffic delegation from another "
+                        "app")) {
+        return -1;
+    }
+    traffic_stats cur;
+    net_traffic_snapshot(&cur);
+    uint64_t now = ui_now_ms();
+    a->result = 0;
+    if (a->op == COMPAT_GUI_TRAFFIC_CLEAR) {
+        traffic_base = cur;
+        traffic_base_set = 1;
+        traffic_prev = cur;
+        traffic_prev_ms = now;
+        traffic_prev_valid = 1;
+        audit_log_event("traffic-clear", "");
+        traffic_set_status("Totals cleared.",
+                           "累計をクリアしました");
+    } else if (a->op != COMPAT_GUI_TRAFFIC_SAMPLE) {
+        return -1;
+    }
+    /* 現在速度は前回サンプルとの差分 (整数演算)。 */
+    a->have_rate = 0;
+    a->rx_bps = 0;
+    a->tx_bps = 0;
+    if (traffic_prev_valid && now > traffic_prev_ms) {
+        uint64_t dt = now - traffic_prev_ms;
+        a->rx_bps = traffic_rate_bps(
+            traffic_sub(cur.rx_bytes, traffic_prev.rx_bytes),
+            dt);
+        a->tx_bps = traffic_rate_bps(
+            traffic_sub(cur.tx_bytes, traffic_prev.tx_bytes),
+            dt);
+        a->have_rate = 1;
+    }
+    traffic_prev = cur;
+    traffic_prev_ms = now;
+    traffic_prev_valid = 1;
+
+    /* 表示分 = 累計 - クリア時の基準点。 */
+    traffic_stats shown = cur;
+    if (traffic_base_set) {
+        shown.rx_bytes =
+            traffic_sub(cur.rx_bytes, traffic_base.rx_bytes);
+        shown.tx_bytes =
+            traffic_sub(cur.tx_bytes, traffic_base.tx_bytes);
+        shown.rx_pkts =
+            traffic_sub(cur.rx_pkts, traffic_base.rx_pkts);
+        shown.tx_pkts =
+            traffic_sub(cur.tx_pkts, traffic_base.tx_pkts);
+        for (int i = 0; i < TRAFFIC_CLASS_COUNT; i++) {
+            shown.class_rx_bytes[i] = traffic_sub(
+                cur.class_rx_bytes[i],
+                traffic_base.class_rx_bytes[i]);
+            shown.class_tx_bytes[i] = traffic_sub(
+                cur.class_tx_bytes[i],
+                traffic_base.class_tx_bytes[i]);
+            shown.class_rx_pkts[i] = traffic_sub(
+                cur.class_rx_pkts[i],
+                traffic_base.class_rx_pkts[i]);
+            shown.class_tx_pkts[i] = traffic_sub(
+                cur.class_tx_pkts[i],
+                traffic_base.class_tx_pkts[i]);
+        }
+    }
+    a->now_ms = now;
+    a->rx_bytes = shown.rx_bytes;
+    a->tx_bytes = shown.tx_bytes;
+    a->rx_pkts = shown.rx_pkts;
+    a->tx_pkts = shown.tx_pkts;
+    for (int i = 0; i < TRAFFIC_CLASS_COUNT; i++) {
+        a->class_rx_bytes[i] = shown.class_rx_bytes[i];
+        a->class_tx_bytes[i] = shown.class_tx_bytes[i];
+        a->class_rx_pkts[i] = shown.class_rx_pkts[i];
+        a->class_tx_pkts[i] = shown.class_tx_pkts[i];
+    }
+
+    char *t = a->text;
+    size_t cap = sizeof(a->text);
+    t[0] = '\0';
+    if (a->have_rate) {
+        traffic_append(t, cap,
+                       L("Receive rate: ", "受信速度: "));
+        traffic_append_bps(t, cap, a->rx_bps);
+        traffic_append(t, cap,
+                       L("    Send rate: ", "    送信速度: "));
+        traffic_append_bps(t, cap, a->tx_bps);
+        traffic_append(t, cap, "\n");
+    } else {
+        traffic_append(t, cap,
+                       L("Measuring rate...\n",
+                         "速度を計測中...\n"));
+    }
+    traffic_append(t, cap,
+                   L("Total received: ", "累計受信: "));
+    traffic_append_bytes(t, cap, shown.rx_bytes);
+    traffic_append(t, cap, " (");
+    traffic_append_u64(t, cap, shown.rx_pkts);
+    traffic_append(t, cap,
+                   L(" packets)\n", " パケット)\n"));
+    traffic_append(t, cap, L("Total sent: ", "累計送信: "));
+    traffic_append_bytes(t, cap, shown.tx_bytes);
+    traffic_append(t, cap, " (");
+    traffic_append_u64(t, cap, shown.tx_pkts);
+    traffic_append(t, cap,
+                   L(" packets)\n", " パケット)\n"));
+    traffic_append(t, cap,
+                   traffic_base_set
+                       ? L("Totals are since the last clear.\n",
+                           "累計は前回クリア以降です\n")
+                       : L("Totals are since boot.\n",
+                           "累計は起動以降です\n"));
+    traffic_append(
+        t, cap,
+        L("Breakdown (received / sent):\n",
+          "内訳 (受信 / 送信):\n"));
+    static const char *const class_names[TRAFFIC_CLASS_COUNT] =
+        {"TCP", "UDP", "ICMP", NULL};
+    for (int i = 0; i < TRAFFIC_CLASS_COUNT; i++) {
+        traffic_append(t, cap, "  ");
+        traffic_append(t, cap,
+                       class_names[i] != NULL
+                           ? class_names[i]
+                           : L("Other (incl. ARP)",
+                               "その他 (ARP含む)"));
+        traffic_append(t, cap, ": ");
+        traffic_append_bytes(t, cap, shown.class_rx_bytes[i]);
+        traffic_append(t, cap, " / ");
+        traffic_append_bytes(t, cap, shown.class_tx_bytes[i]);
+        traffic_append(t, cap, " (");
+        traffic_append_u64(t, cap, shown.class_rx_pkts[i]);
+        traffic_append(t, cap, " / ");
+        traffic_append_u64(t, cap, shown.class_tx_pkts[i]);
+        traffic_append(t, cap,
+                       L(" packets)\n", " パケット)\n"));
+    }
+    traffic_append(
+        t, cap,
+        L("Counts Ethernet frame bytes at the driver "
+          "(FCS/padding excluded).\n",
+          "Ethernetフレーム長をドライバ境界で数えます"
+          " (FCS/パディング除く)\n"));
+    traffic_append(
+        t, cap,
+        L("Incoming frames count when the stack polls the "
+          "card; this screen does not poll it.\n",
+          "受信はスタックがカードを読み取ったときに"
+          "数えます。この画面自体は読み取りません\n"));
+    if (net_ready()) {
+        traffic_set_status("Network configured.",
+                           "ネットワーク設定済みです");
+    } else {
+        traffic_set_status(
+            "Network not configured yet; counters start "
+            "when it is used.",
+            "ネットワーク未設定です。使うと数え始めます");
+    }
+    inst_copy(a->status, sizeof(a->status), traffic_status);
+    return 0;
+}
+
+
+/* ==== ダウンロードマネージャー (110 本プログラム
+ * 第 43 弾、59/110) ====
+ * 委譲型ゲスト (GUI_DOWNLOAD = 90)。キュー・転送・
+ * 保存はすべてシェル側で、ゲストは URL と保存
+ * ファイル名の入力と表示だけを行う。
+ *
+ * 方式: 転送は 1 件ずつ順次。ゲストの 1 秒ごとの
+ * TICK で STEP 委譲が呼ばれ、1 回の STEP は時間と
+ * バイト数の上限まで受信して戻るので、画面は
+ * 占有されない (一時停止は STEP の合間に効く)。
+ * 通信は既存の TCP スタック / TLS クライアント
+ * 経由なのでファイアウォールの評価を通り、HTTPS は
+ * ブラウザ・APIクライアントと共有の証明書ピン
+ * ストアを使う (初回は trust-on-first-use で保存)。
+ * 認証情報は扱わない: 送るヘッダは Host /
+ * User-Agent / Accept / Range / Connection だけで、
+ * URL の user:pass@ 形式は apicore が拒否する。
+ *
+ * 一時停止は接続を閉じ、途中データはメモリに保持
+ * する (途中ファイルは作らない)。再開時は
+ * Range: bytes=N- を送り、206 で Content-Range の
+ * 開始位置が一致したときだけ続きから取得する。
+ * サーバーが Range を無視して 200 を返したら
+ * 最初から取り直し、その旨を画面に出す。完了した
+ * ときだけ VFS へ書き込むので、失敗・上限超過で
+ * 壊れたファイルは残らず、既存ファイルも完了まで
+ * 上書きされない。上限は VFS と同じ 4MB。
+ * 履歴はキュー一覧そのもので、完了・失敗・中断が
+ * 起動中だけ残る (再起動では消える)。監査記録には
+ * ホスト名だけを残し、URL のクエリ等は残さない。 */
+#define DL_ST_QUEUED 0
+#define DL_ST_ACTIVE 1
+#define DL_ST_PAUSED 2
+#define DL_ST_DONE 3
+#define DL_ST_FAILED 4
+#define DL_ST_CANCELLED 5
+#define DL_STEP_MS 700u
+#define DL_STEP_BYTES 262144u
+#define DL_QUIET_FAIL_SEC 15u
+
+typedef struct {
+    char url[API_URL_MAX];
+    char name[DL_NAME_MAX + 1];
+    int state;
+    uint32_t received;
+    int64_t total; /* -1 = 不明 */
+    int http_status;
+    int overwrite;
+    char note[128];
+} dl_item;
+
+static dl_item dl_items[DL_QUEUE_MAX];
+static int dl_count;
+static int dl_active = -1; /* 転送中の番号 */
+static int dl_buf_owner = -1; /* 途中データの持ち主 */
+/* 途中データの置き場。ヒープは VFS と共有で 4MB の
+ * 連続確保が保証できないため、静的に確保する
+ * (転送は 1 件ずつなので 1 面で足りる)。 */
+static uint8_t dl_buf[DL_MAX_FILE];
+static char dl_status[160];
+static int dl_conn_open;
+static int dl_conn_https;
+static net_tcp_stream dl_stream;
+static tls_conn dl_tls;
+static api_url dl_cur; /* 現在の接続先 (リダイレクト後) */
+static uint32_t dl_range_from;
+static int dl_redirects;
+static int dl_head_done;
+static int64_t dl_body_left; /* -1 = 終端不明、-2 = chunked */
+static dl_chunk dl_chunk_state;
+static uint8_t dl_pend[8192];
+static size_t dl_pend_len;
+static uint32_t dl_last_progress_sec;
+
+static void dl_set_status(const char *en, const char *ja) {
+    inst_copy(dl_status, sizeof(dl_status), L(en, ja));
+}
+
+static void dl_item_note(dl_item *it, const char *en,
+                         const char *ja) {
+    inst_copy(it->note, sizeof(it->note), L(en, ja));
+}
+
+static void dl_append(char *d, size_t cap, const char *s) {
+    traffic_append(d, cap, s);
+}
+
+static void dl_append_u32(char *d, size_t cap, uint32_t v) {
+    traffic_append_u64(d, cap, v);
+}
+
+static void dl_append_bytes(char *d, size_t cap,
+                            uint64_t v) {
+    char tmp[32];
+    dl_format_bytes(v, tmp, sizeof(tmp));
+    dl_append(d, cap, tmp);
+}
+
+/* 監査記録にはホスト名だけを残す (クエリの秘密値を
+ * 残さない)。 */
+static void dl_audit(const char *event, const dl_item *it) {
+    api_url u;
+    if (api_url_parse(it->url, &u) == API_OK) {
+        audit_log_event(event, u.host);
+    } else {
+        audit_log_event(event, "");
+    }
+}
+
+static void dl_close_conn(void) {
+    if (!dl_conn_open) {
+        return;
+    }
+    if (dl_conn_https) {
+        tls_close(&dl_tls);
+    } else {
+        net_tcp_close(&dl_stream);
+    }
+    dl_conn_open = 0;
+}
+
+static void dl_discard_partial(int idx) {
+    if (dl_buf_owner == idx) {
+        dl_buf_owner = -1;
+    }
+    if (idx >= 0 && idx < dl_count) {
+        dl_items[idx].received = 0;
+        dl_items[idx].total = -1;
+    }
+}
+
+/* 失敗として記録する。keep_partial のときは途中
+ * データを保持し、再開で Range 継続を試みる。 */
+static void dl_fail(int idx, const char *en,
+                    const char *ja, int keep_partial) {
+    dl_item *it = &dl_items[idx];
+    dl_close_conn();
+    it->state = DL_ST_FAILED;
+    dl_item_note(it, en, ja);
+    dl_set_status(en, ja);
+    if (!keep_partial || it->received == 0) {
+        dl_discard_partial(idx);
+    }
+    if (dl_active == idx) {
+        dl_active = -1;
+    }
+    serial_write("download: failed name=");
+    serial_write(it->name);
+    serial_write(" received=");
+    serial_write_num((long)it->received);
+    serial_write(" status=");
+    serial_write_num((long)it->http_status);
+    serial_write(" reason=");
+    serial_write(en);
+    serial_write_line("");
+    dl_audit("download-fail", it);
+}
+
+/* 完了: ここで初めて VFS へ書く。既存ファイルは
+ * 上書き許可があるときだけ置き換える。 */
+static void dl_finish(int idx) {
+    dl_item *it = &dl_items[idx];
+    dl_close_conn();
+    if (vfs_exists(it->name) && !it->overwrite) {
+        dl_fail(idx,
+                "File appeared during the download; "
+                "not overwritten. Remove it and retry.",
+                "転送中に同名ファイルが現れたため上書き"
+                "しませんでした。削除して再試行して"
+                "ください",
+                1);
+        return;
+    }
+    if (vfs_write(it->name, (const char *)dl_buf,
+                  it->received) != 0) {
+        dl_fail(idx,
+                "Saving failed (file table full or out "
+                "of memory). Partial data kept.",
+                "保存に失敗しました (ファイル数上限か"
+                "メモリ不足)。途中データは保持しています",
+                1);
+        return;
+    }
+    it->state = DL_ST_DONE;
+    it->total = it->received;
+    dl_item_note(it, "Saved.", "保存しました");
+    dl_set_status("Download complete.",
+                  "ダウンロードが完了しました");
+    if (dl_buf_owner == idx) {
+        dl_buf_owner = -1;
+    }
+    if (dl_active == idx) {
+        dl_active = -1;
+    }
+    serial_write("download: done name=");
+    serial_write(it->name);
+    serial_write(" bytes=");
+    serial_write_num((long)it->received);
+    serial_write_line("");
+    dl_audit("download-done", it);
+}
+
+/* 現在の接続先へ接続して GET を送る。0 = 成功。
+ * 失敗時は dl_fail 済み。 */
+static int dl_connect(int idx) {
+    dl_item *it = &dl_items[idx];
+    dl_range_from = it->received;
+    dl_head_done = 0;
+    dl_body_left = -1;
+    dl_pend_len = 0;
+    dl_chunk_init(&dl_chunk_state);
+    dl_last_progress_sec = lock_now_epoch();
+    if (net_ensure() != 0) {
+        dl_fail(idx, "Network unavailable.",
+                "ネットワークが使えません", 1);
+        return -1;
+    }
+    static char req[1024];
+    int req_len = dl_build_request(&dl_cur, dl_range_from,
+                                   req, sizeof(req));
+    if (req_len < 0) {
+        dl_fail(idx, "Request could not be built.",
+                "リクエストを組み立てられませんでした",
+                1);
+        return -1;
+    }
+    dl_conn_https = dl_cur.https;
+    if (dl_cur.https) {
+        char pin[65];
+        int rc;
+        if (br_pin_lookup(dl_cur.host, pin) == 0) {
+            rc = tls_open(&dl_tls, dl_cur.host,
+                          (uint16_t)dl_cur.port, pin);
+            if (rc == 0) {
+                dl_item_note(it,
+                             "Certificate pin verified.",
+                             "証明書ピンを確認しました");
+            }
+        } else {
+            char fp[65];
+            rc = tls_open_probe(&dl_tls, dl_cur.host,
+                                (uint16_t)dl_cur.port, fp);
+            if (rc == 0) {
+                br_pin_save(dl_cur.host, fp);
+                dl_item_note(
+                    it,
+                    "New certificate pin saved "
+                    "(first use).",
+                    "新しい証明書ピンを保存しました"
+                    " (初回)");
+                serial_write_line(
+                    "download: new certificate pin "
+                    "saved (first use)");
+            }
+        }
+        if (rc != 0) {
+            serial_write("download: tls failed: ");
+            serial_write_line(tls_last_error(&dl_tls));
+            dl_fail(idx,
+                    "TLS handshake failed (TLS 1.2 with "
+                    "certificate pinning; a changed "
+                    "certificate is refused).",
+                    "TLS ハンドシェイクに失敗しました "
+                    "(TLS 1.2・証明書ピンニング。証明書が"
+                    "変わると拒否されます)",
+                    1);
+            return -1;
+        }
+        dl_conn_open = 1;
+        if (tls_send(&dl_tls, req, (size_t)req_len) != 0) {
+            dl_fail(idx, "Sending the request failed.",
+                    "リクエストの送信に失敗しました", 1);
+            return -1;
+        }
+    } else {
+        if (net_tcp_open(dl_cur.host,
+                         (uint16_t)dl_cur.port,
+                         &dl_stream) != 0) {
+            dl_fail(idx,
+                    "Could not connect (name resolution "
+                    "or the peer refused / did not "
+                    "answer).",
+                    "接続できませんでした (名前解決の"
+                    "失敗、または相手が応答しません)",
+                    1);
+            return -1;
+        }
+        dl_conn_open = 1;
+        if (net_tcp_send(&dl_stream, req,
+                         (size_t)req_len) != 0) {
+            dl_fail(idx, "Sending the request failed.",
+                    "リクエストの送信に失敗しました", 1);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int dl_start(int idx) {
+    dl_item *it = &dl_items[idx];
+    if (dl_buf_owner >= 0 && dl_buf_owner != idx) {
+        dl_set_status(
+            "Another item holds partial data; resume "
+            "or cancel it first.",
+            "別の項目が途中データを保持しています。"
+            "先に再開か中止をしてください");
+        return -1;
+    }
+    dl_buf_owner = idx;
+    if (it->total > 0 &&
+        it->received >= (uint32_t)it->total) {
+        dl_finish(idx);
+        return 0;
+    }
+    if (api_url_parse(it->url, &dl_cur) != API_OK) {
+        dl_fail(idx, "Invalid URL.",
+                "URLが正しくありません", 0);
+        return -1;
+    }
+    dl_redirects = 0;
+    it->state = DL_ST_ACTIVE;
+    dl_active = idx;
+    if (dl_connect(idx) != 0) {
+        return -1;
+    }
+    serial_write("download: started host=");
+    serial_write(dl_cur.host);
+    serial_write(" name=");
+    serial_write(it->name);
+    serial_write(" range=");
+    serial_write_num((long)dl_range_from);
+    serial_write_line("");
+    dl_audit(dl_range_from > 0 ? "download-resume"
+                               : "download-start",
+             it);
+    dl_set_status("Downloading.",
+                  "ダウンロード中です");
+    return 0;
+}
+
+/* 応答ヘッダを処理する。戻り値 0 = 本文へ進む、
+ * 1 = リダイレクトで再接続した、-1 = 失敗済み。 */
+static int dl_handle_head(int idx, const dl_head *h) {
+    dl_item *it = &dl_items[idx];
+    it->http_status = h->status;
+    if ((h->status == 301 || h->status == 302 ||
+         h->status == 303 || h->status == 307 ||
+         h->status == 308) &&
+        h->location[0] != '\0') {
+        if (dl_redirects >= 5) {
+            dl_fail(idx, "Too many redirects.",
+                    "リダイレクトが多すぎます", 1);
+            return -1;
+        }
+        char next[API_URL_MAX];
+        if (dl_resolve_redirect(&dl_cur, h->location,
+                                next, sizeof(next)) != 0) {
+            dl_fail(idx,
+                    "Redirect target is not a valid "
+                    "http/https URL.",
+                    "リダイレクト先が正しい http/https "
+                    "URL ではありません",
+                    1);
+            return -1;
+        }
+        dl_close_conn();
+        dl_redirects++;
+        if (api_url_parse(next, &dl_cur) != API_OK) {
+            dl_fail(idx, "Invalid redirect URL.",
+                    "リダイレクト先URLが正しくありません",
+                    1);
+            return -1;
+        }
+        serial_write("download: redirect host=");
+        serial_write(dl_cur.host);
+        serial_write_line("");
+        if (dl_connect(idx) != 0) {
+            return -1;
+        }
+        return 1;
+    }
+    if (h->status == 416 && it->total > 0 &&
+        it->received >= (uint32_t)it->total) {
+        dl_finish(idx);
+        return -1;
+    }
+    if (h->status != 200 && h->status != 206) {
+        char en[128], ja[128];
+        en[0] = '\0';
+        ja[0] = '\0';
+        dl_append(en, sizeof(en), "HTTP ");
+        dl_append_u32(en, sizeof(en),
+                      (uint32_t)h->status);
+        dl_append(en, sizeof(en),
+                  " from the server. Partial data "
+                  "kept; retry to resume.");
+        dl_append(ja, sizeof(ja), "サーバーが HTTP ");
+        dl_append_u32(ja, sizeof(ja),
+                      (uint32_t)h->status);
+        dl_append(ja, sizeof(ja),
+                  " を返しました。途中データは保持して"
+                  "いるので再試行で再開できます");
+        dl_fail(idx, en, ja, 1);
+        return -1;
+    }
+    if (h->content_encoded) {
+        dl_fail(idx,
+                "Content-Encoding is not supported; "
+                "the body was not saved.",
+                "Content-Encoding には未対応のため"
+                "保存しませんでした",
+                1);
+        return -1;
+    }
+    if (h->status == 206) {
+        if (h->range_start != (int64_t)dl_range_from) {
+            dl_fail(idx,
+                    "Server resumed from a different "
+                    "position; partial data kept.",
+                    "サーバーの再開位置が一致しません。"
+                    "途中データは保持しています",
+                    1);
+            return -1;
+        }
+        if (h->range_total > 0) {
+            it->total = h->range_total;
+        } else if (h->content_length >= 0) {
+            it->total = (int64_t)dl_range_from +
+                        h->content_length;
+        }
+        if (dl_range_from > 0) {
+            dl_item_note(it,
+                         "Resumed with Range (206).",
+                         "Rangeで続きから取得しています"
+                         " (206)");
+            serial_write("download: resumed range=");
+            serial_write_num((long)dl_range_from);
+            serial_write_line("");
+        }
+    } else {
+        if (dl_range_from > 0) {
+            /* Range を無視された。最初から取り直す。 */
+            it->received = 0;
+            dl_item_note(
+                it,
+                "Server ignored Range; restarted "
+                "from the beginning.",
+                "サーバーがRangeに対応していないため"
+                "最初から取り直しています");
+            serial_write_line(
+                "download: range ignored, restarted");
+        }
+        it->total = h->content_length;
+    }
+    if (it->total > (int64_t)DL_MAX_FILE) {
+        dl_fail(idx,
+                "File is larger than the 4MB limit; "
+                "nothing was saved.",
+                "4MBの上限を超えるため保存しません"
+                "でした",
+                0);
+        return -1;
+    }
+    dl_body_left = h->chunked ? -2 : h->content_length;
+    dl_head_done = 1;
+    return 0;
+}
+
+/* 受信済みバッファを処理する。戻り値 0 = 継続、
+ * -1 = 完了または失敗済み。 */
+static int dl_process_pend(int idx, uint32_t *step_bytes) {
+    dl_item *it = &dl_items[idx];
+    if (!dl_head_done) {
+        dl_head h;
+        int rc = dl_parse_head((const char *)dl_pend,
+                               dl_pend_len, &h);
+        if (rc == 1) {
+            if (dl_pend_len >= sizeof(dl_pend)) {
+                dl_fail(idx,
+                        "Response header too large.",
+                        "応答ヘッダが大きすぎます", 1);
+                return -1;
+            }
+            return 0; /* 続きを待つ */
+        }
+        if (rc != 0) {
+            dl_fail(idx,
+                    "Response could not be read.",
+                    "応答を読み取れませんでした", 1);
+            return -1;
+        }
+        size_t used = h.header_len;
+        int hr = dl_handle_head(idx, &h);
+        if (hr != 0) {
+            return hr > 0 ? 0 : -1;
+        }
+        memmove(dl_pend, dl_pend + used,
+                dl_pend_len - used);
+        dl_pend_len -= used;
+        if (dl_body_left == 0) {
+            dl_finish(idx);
+            return -1;
+        }
+    }
+    if (dl_pend_len == 0) {
+        return 0;
+    }
+    if (dl_body_left == -2) {
+        size_t consumed = 0, produced = 0;
+        size_t room = DL_MAX_FILE - it->received;
+        int rc = dl_chunk_feed(
+            &dl_chunk_state, dl_pend, dl_pend_len,
+            dl_buf + it->received, room, &consumed,
+            &produced);
+        it->received += (uint32_t)produced;
+        *step_bytes += (uint32_t)produced;
+        memmove(dl_pend, dl_pend + consumed,
+                dl_pend_len - consumed);
+        dl_pend_len -= consumed;
+        if (rc < 0) {
+            dl_fail(idx,
+                    "Chunked body was malformed; "
+                    "partial data kept.",
+                    "chunked本文が壊れていました。"
+                    "途中データは保持しています",
+                    1);
+            return -1;
+        }
+        if (rc == 1) {
+            dl_finish(idx);
+            return -1;
+        }
+        if (room == produced && consumed == 0) {
+            dl_fail(idx,
+                    "File is larger than the 4MB "
+                    "limit; nothing was saved.",
+                    "4MBの上限を超えるため保存しません"
+                    "でした",
+                    0);
+            return -1;
+        }
+        return 0;
+    }
+    size_t n = dl_pend_len;
+    if (dl_body_left > 0 && n > (size_t)dl_body_left) {
+        n = (size_t)dl_body_left;
+    }
+    if (it->received + n > DL_MAX_FILE) {
+        dl_fail(idx,
+                "File is larger than the 4MB limit; "
+                "nothing was saved.",
+                "4MBの上限を超えるため保存しませんでした",
+                0);
+        return -1;
+    }
+    memcpy(dl_buf + it->received, dl_pend, n);
+    it->received += (uint32_t)n;
+    *step_bytes += (uint32_t)n;
+    if (dl_body_left > 0) {
+        dl_body_left -= (int64_t)n;
+    }
+    memmove(dl_pend, dl_pend + n, dl_pend_len - n);
+    dl_pend_len -= n;
+    if (dl_body_left == 0) {
+        dl_finish(idx);
+        return -1;
+    }
+    return 0;
+}
+
+/* 接続終了 (EOF) の処理。 */
+static void dl_handle_eof(int idx) {
+    dl_item *it = &dl_items[idx];
+    if (!dl_head_done) {
+        dl_fail(idx,
+                "Peer closed without a response.",
+                "相手が応答なしで接続を閉じました", 1);
+        return;
+    }
+    if (dl_body_left == -2) {
+        dl_fail(idx,
+                "Connection closed inside the chunked "
+                "body; partial data kept.",
+                "chunked本文の途中で接続が閉じました。"
+                "途中データは保持しています",
+                1);
+        return;
+    }
+    if (dl_body_left > 0) {
+        dl_fail(idx,
+                "Connection closed early; partial "
+                "data kept, retry to resume.",
+                "途中で接続が閉じました。途中データは"
+                "保持しているので再試行で再開できます",
+                1);
+        return;
+    }
+    /* 長さ不明で接続終了 = 本文の終わり。 */
+    dl_finish(idx);
+}
+
+static void dl_step(void) {
+    if (dl_active < 0) {
+        for (int i = 0; i < dl_count; i++) {
+            if (dl_items[i].state == DL_ST_QUEUED) {
+                if (dl_buf_owner >= 0 &&
+                    dl_buf_owner != i) {
+                    /* 途中データの持ち主が先。持ち主の
+                     * 再開・中止を待つ (状態表示は
+                     * 変えない)。 */
+                    return;
+                }
+                if (dl_start(i) != 0) {
+                    return;
+                }
+                break;
+            }
+        }
+        if (dl_active < 0) {
+            if (dl_count == 0 ||
+                dl_status[0] == '\0') {
+                dl_set_status("Idle.", "待機中です");
+            }
+            return;
+        }
+    }
+    int idx = dl_active;
+    uint64_t t0 = ui_now_ms();
+    uint32_t step_bytes = 0;
+    for (int iter = 0; iter < 128; iter++) {
+        if (dl_process_pend(idx, &step_bytes) != 0) {
+            return;
+        }
+        if (step_bytes >= DL_STEP_BYTES) {
+            break;
+        }
+        if (t0 != 0 && ui_now_ms() - t0 >= DL_STEP_MS &&
+            step_bytes > 0) {
+            break;
+        }
+        if (dl_pend_len >= sizeof(dl_pend)) {
+            break;
+        }
+        int n;
+        if (dl_conn_https) {
+            n = tls_recv(&dl_tls, dl_pend + dl_pend_len,
+                         sizeof(dl_pend) - dl_pend_len);
+            if (n < 0 && dl_tls.peer_closed) {
+                n = 0;
+            }
+        } else {
+            n = net_tcp_recv(&dl_stream,
+                             dl_pend + dl_pend_len,
+                             sizeof(dl_pend) - dl_pend_len,
+                             1);
+            if (n < 0 && dl_stream.peer_closed) {
+                n = 0;
+            }
+        }
+        if (n > 0) {
+            dl_pend_len += (size_t)n;
+            dl_last_progress_sec = lock_now_epoch();
+            continue;
+        }
+        if (n == 0) {
+            /* 残りを処理してから EOF 判定。 */
+            if (dl_process_pend(idx, &step_bytes) == 0 &&
+                dl_active == idx) {
+                dl_handle_eof(idx);
+            }
+            return;
+        }
+        /* 受信なし (タイムアウト) かエラー。長く
+         * 静かなら失敗として途中データを保持する。 */
+        uint32_t now = lock_now_epoch();
+        if (now != 0 && dl_last_progress_sec != 0 &&
+            now - dl_last_progress_sec >=
+                DL_QUIET_FAIL_SEC) {
+            dl_fail(idx,
+                    "Timed out; partial data kept, "
+                    "retry to resume.",
+                    "タイムアウトしました。途中データは"
+                    "保持しているので再試行で再開できます",
+                    1);
+        }
+        break;
+    }
+    if (dl_active == idx) {
+        dl_item *it = &dl_items[idx];
+        serial_write("download: progress received=");
+        serial_write_num((long)it->received);
+        serial_write(" total=");
+        serial_write_num((long)it->total);
+        serial_write_line("");
+    }
+}
+
+static const char *dl_state_name(int state) {
+    switch (state) {
+    case DL_ST_QUEUED:
+        return L("queued", "待機中");
+    case DL_ST_ACTIVE:
+        return L("downloading", "転送中");
+    case DL_ST_PAUSED:
+        return L("paused", "一時停止中");
+    case DL_ST_DONE:
+        return L("done", "完了");
+    case DL_ST_FAILED:
+        return L("failed", "失敗");
+    default:
+        return L("cancelled", "中断");
+    }
+}
+
+static void dl_fill(compat_gui_download *a) {
+    a->count = (uint32_t)dl_count;
+    a->active = dl_active;
+    if (a->active < 0) {
+        for (int i = 0; i < dl_count; i++) {
+            if (dl_items[i].state == DL_ST_QUEUED) {
+                a->active = -2; /* 待機中あり */
+                break;
+            }
+        }
+    }
+    char *t = a->text;
+    size_t cap = sizeof(a->text);
+    t[0] = '\0';
+    for (int i = 0; i < dl_count; i++) {
+        dl_item *it = &dl_items[i];
+        dl_append(t, cap, "#");
+        dl_append_u32(t, cap, (uint32_t)(i + 1));
+        dl_append(t, cap, " [");
+        dl_append(t, cap, dl_state_name(it->state));
+        dl_append(t, cap, "] ");
+        dl_append(t, cap, it->name);
+        dl_append(t, cap, " ");
+        dl_append_bytes(t, cap, it->received);
+        dl_append(t, cap, " / ");
+        if (it->total > 0) {
+            dl_append_bytes(t, cap, (uint64_t)it->total);
+            int pct = dl_percent(it->received, it->total);
+            dl_append(t, cap, " (");
+            dl_append_u32(t, cap, (uint32_t)pct);
+            dl_append(t, cap, "%) [");
+            int filled = pct / 10;
+            for (int k = 0; k < 10; k++) {
+                dl_append(t, cap, k < filled ? "#" : "-");
+            }
+            dl_append(t, cap, "]");
+        } else if (it->total == 0) {
+            dl_append_bytes(t, cap, 0);
+        } else {
+            dl_append(t, cap,
+                      L("? (total unknown)",
+                        "? (全体不明)"));
+        }
+        dl_append(t, cap, "\n    ");
+        char redacted[API_URL_MAX];
+        const char *shown_url = it->url;
+        if (api_url_redact_secrets(it->url, redacted,
+                                   sizeof(redacted)) >= 0) {
+            shown_url = redacted;
+        }
+        /* 一覧が text に収まるよう表示は切り詰める
+         * (実URLは項目側に保持している)。 */
+        char url_short[97];
+        size_t un = strlen(shown_url);
+        if (un > 96) {
+            memcpy(url_short, shown_url, 93);
+            memcpy(url_short + 93, "...", 4);
+        } else {
+            inst_copy(url_short, sizeof(url_short),
+                      shown_url);
+        }
+        dl_append(t, cap, url_short);
+        if (it->note[0] != '\0') {
+            dl_append(t, cap, " - ");
+            dl_append(t, cap, it->note);
+        }
+        dl_append(t, cap, "\n");
+    }
+    inst_copy(a->status, sizeof(a->status), dl_status);
+}
+
+static int dl_add(compat_gui_download *a) {
+    api_url u;
+    if (api_url_parse(a->url, &u) != API_OK) {
+        dl_set_status(
+            "Invalid URL (http/https only, no "
+            "user:pass@, no control characters).",
+            "URLが正しくありません (http/httpsのみ、"
+            "user:pass@と制御文字は不可)");
+        audit_log_event("download-deny", "invalid-url");
+        return COMPAT_GUI_DOWNLOAD_ERR;
+    }
+    char name[DL_NAME_MAX + 1];
+    inst_copy(name, sizeof(name), a->name);
+    if (name[0] == '\0') {
+        dl_suggest_name(u.path, name, sizeof(name));
+    }
+    if (!dl_name_ok(name) || dl_name_protected(name) ||
+        vfs_is_builtin(name)) {
+        dl_set_status(
+            "That file name cannot be used "
+            "(protected or built-in name).",
+            "そのファイル名は使えません (保護ファイル"
+            "または組み込み名)");
+        audit_log_event("download-deny", name);
+        return COMPAT_GUI_DOWNLOAD_ERR;
+    }
+    if (dl_count >= DL_QUEUE_MAX) {
+        dl_set_status(
+            "Queue is full (8 items). Remove finished "
+            "items first.",
+            "キューが満杯です (8件)。完了分を消して"
+            "ください");
+        return COMPAT_GUI_DOWNLOAD_ERR;
+    }
+    for (int i = 0; i < dl_count; i++) {
+        if (strcmp(dl_items[i].name, name) == 0 &&
+            dl_items[i].state != DL_ST_DONE &&
+            dl_items[i].state != DL_ST_CANCELLED) {
+            dl_set_status(
+                "An item with that file name is "
+                "already in the queue.",
+                "同じファイル名の項目が既にキューに"
+                "あります");
+            return COMPAT_GUI_DOWNLOAD_ERR;
+        }
+    }
+    if (vfs_exists(name) && !a->overwrite) {
+        dl_set_status(
+            "File exists; confirmation needed.",
+            "既存ファイルがあります。確認が必要です");
+        return COMPAT_GUI_DOWNLOAD_NEED_CONFIRM;
+    }
+    dl_item *it = &dl_items[dl_count++];
+    memset(it, 0, sizeof(*it));
+    inst_copy(it->url, sizeof(it->url), a->url);
+    inst_copy(it->name, sizeof(it->name), name);
+    it->state = DL_ST_QUEUED;
+    it->total = -1;
+    it->overwrite = a->overwrite ? 1 : 0;
+    serial_write("download: queued host=");
+    serial_write(u.host);
+    serial_write(" name=");
+    serial_write(name);
+    serial_write_line("");
+    dl_set_status("Queued.", "キューに追加しました");
+    return COMPAT_GUI_DOWNLOAD_OK;
+}
+
+static void dl_remove_at(int idx) {
+    if (dl_buf_owner == idx) {
+        dl_buf_owner = -1;
+    } else if (dl_buf_owner > idx) {
+        dl_buf_owner--;
+    }
+    if (dl_active > idx) {
+        dl_active--;
+    }
+    for (int i = idx; i + 1 < dl_count; i++) {
+        dl_items[i] = dl_items[i + 1];
+    }
+    dl_count--;
+}
+
+static void download_enter(void) {
+    if (dl_status[0] == '\0') {
+        dl_set_status("Idle.", "待機中です");
+    }
+    serial_write_line("download: opened");
+}
+
+static void draw_download_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Download Manager could not start.",
+                      "ダウンロードマネージャーを起動"
+                      "できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the "
+                      "Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_download_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DOWNLOAD)) {
+        serial_write_line(
+            "appisol: no download session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DOWNLOAD, &ev);
+}
+
+static void download_draw_overlay(void) {
+}
+
+static int sess_download_io(compat_gui_download *a) {
+    static const desktop_mode dl_users[] = {
+        DESK_DOWNLOAD, DESK_PODCAST, DESK_WEATHER};
+    if (!sess_caller_in(dl_users,
+                        (int)(sizeof(dl_users) /
+                              sizeof(dl_users[0])),
+                        "download delegation from "
+                        "another app")) {
+        return -1;
+    }
+    a->result = COMPAT_GUI_DOWNLOAD_OK;
+    switch (a->op) {
+    case COMPAT_GUI_DOWNLOAD_STATUS:
+        break;
+    case COMPAT_GUI_DOWNLOAD_ADD:
+        a->result = (uint32_t)dl_add(a);
+        break;
+    case COMPAT_GUI_DOWNLOAD_STEP:
+        dl_step();
+        break;
+    case COMPAT_GUI_DOWNLOAD_PAUSE: {
+        int idx = (int)a->index;
+        if (idx != dl_active || idx < 0 ||
+            idx >= dl_count) {
+            dl_set_status(
+                "Only the active download can be "
+                "paused.",
+                "一時停止できるのは転送中の項目だけ"
+                "です");
+            a->result = COMPAT_GUI_DOWNLOAD_ERR;
+            break;
+        }
+        dl_close_conn();
+        dl_items[idx].state = DL_ST_PAUSED;
+        dl_active = -1;
+        dl_item_note(&dl_items[idx],
+                     "Paused; partial data in memory.",
+                     "一時停止中。途中データはメモリに"
+                     "あります");
+        dl_set_status("Paused.", "一時停止しました");
+        serial_write("download: paused received=");
+        serial_write_num(
+            (long)dl_items[idx].received);
+        serial_write_line("");
+        dl_audit("download-pause", &dl_items[idx]);
+        break;
+    }
+    case COMPAT_GUI_DOWNLOAD_RESUME: {
+        int idx = (int)a->index;
+        if (idx < 0 || idx >= dl_count) {
+            a->result = COMPAT_GUI_DOWNLOAD_ERR;
+            break;
+        }
+        dl_item *it = &dl_items[idx];
+        if (dl_active >= 0 && dl_active != idx) {
+            dl_set_status(
+                "Another download is active.",
+                "別のダウンロードが転送中です");
+            a->result = COMPAT_GUI_DOWNLOAD_ERR;
+            break;
+        }
+        if (it->state == DL_ST_DONE ||
+            it->state == DL_ST_CANCELLED) {
+            /* 再試行は最初から。既存の自分の保存分は
+             * 完了時に上書きする。 */
+            dl_discard_partial(idx);
+            it->overwrite = 1;
+            it->http_status = 0;
+            it->note[0] = '\0';
+            it->state = DL_ST_QUEUED;
+        } else if (it->state == DL_ST_PAUSED ||
+                   it->state == DL_ST_FAILED) {
+            it->state = DL_ST_QUEUED;
+        } else if (it->state != DL_ST_QUEUED &&
+                   it->state != DL_ST_ACTIVE) {
+            a->result = COMPAT_GUI_DOWNLOAD_ERR;
+            break;
+        }
+        dl_set_status("Resuming.", "再開します");
+        break;
+    }
+    case COMPAT_GUI_DOWNLOAD_CANCEL: {
+        int idx = (int)a->index;
+        if (idx < 0 || idx >= dl_count ||
+            dl_items[idx].state == DL_ST_DONE) {
+            a->result = COMPAT_GUI_DOWNLOAD_ERR;
+            break;
+        }
+        if (idx == dl_active) {
+            dl_close_conn();
+            dl_active = -1;
+        }
+        dl_discard_partial(idx);
+        dl_items[idx].state = DL_ST_CANCELLED;
+        dl_item_note(&dl_items[idx],
+                     "Cancelled; partial data "
+                     "discarded, no file written.",
+                     "中止しました。途中データは破棄し、"
+                     "ファイルは書いていません");
+        dl_set_status("Cancelled.", "中止しました");
+        serial_write_line("download: cancelled");
+        dl_audit("download-cancel", &dl_items[idx]);
+        break;
+    }
+    case COMPAT_GUI_DOWNLOAD_REMOVE: {
+        int idx = (int)a->index;
+        if (idx < 0 || idx >= dl_count ||
+            idx == dl_active) {
+            dl_set_status(
+                "The active download cannot be "
+                "removed; pause or cancel it first.",
+                "転送中の項目は削除できません。先に"
+                "一時停止か中止をしてください");
+            a->result = COMPAT_GUI_DOWNLOAD_ERR;
+            break;
+        }
+        dl_remove_at(idx);
+        dl_set_status("Removed.", "削除しました");
+        break;
+    }
+    case COMPAT_GUI_DOWNLOAD_CLEAR_DONE: {
+        int i = 0;
+        while (i < dl_count) {
+            if (dl_items[i].state == DL_ST_DONE ||
+                dl_items[i].state == DL_ST_CANCELLED) {
+                dl_remove_at(i);
+            } else {
+                i++;
+            }
+        }
+        dl_set_status("Finished items cleared.",
+                      "完了分を消去しました");
+        break;
+    }
+    default:
+        return -1;
+    }
+    dl_fill(a);
+    return 0;
+}
+
+/* ==== ネットワーク接続一覧 (110 本プログラム
+ * 第 43 弾、60/110、ネットワークカテゴリ完了) ====
+ * 委譲型ゲスト。現在の TCP 接続は netstack の受信
+ * 振り分け台帳、直近の UDP 相手は NIC 送受信の実
+ * 経路での観測、終了済み履歴は接続終了時の記録を
+ * そのまま写す。実在しない接続は表示しない。
+ * このスタックに常駐の待ち受けソケットは無く、
+ * サーバー (共有フォルダー等) は実行中だけ待ち
+ * 受ける。その間この画面は開けないため LISTEN 行
+ * は出ない (画面に明記する)。状態はスタックが
+ * 最後に確認したもので、この画面自体はカードを
+ * 読まない。切断は管理者のみ: FIN を送って閉じ、
+ * 所有アプリは次回の送受信でエラーを受ける。
+ * 切断と拒否は監査記録する。 */
+static char connlist_status[160];
+
+static void connlist_set_status(const char *en,
+                                const char *ja) {
+    inst_copy(connlist_status, sizeof(connlist_status),
+              L(en, ja));
+}
+
+static void connlist_enter(void) {
+    if (connlist_status[0] == '\0') {
+        connlist_set_status("Listing connections.",
+                            "接続を一覧表示しています");
+    }
+    serial_write_line("connlist: opened");
+}
+
+static void draw_connlist_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Connection List could not start.",
+                      "ネットワーク接続一覧を起動でき"
+                      "ませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_connlist_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CONNLIST)) {
+        serial_write_line(
+            "appisol: no connlist session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CONNLIST, &ev);
+}
+
+static void connlist_draw_overlay(void) {
+}
+
+/* ---- 動画編集 (61/110) ----
+ * 純粋ロジック型の分離ゲスト。PV1 クリップの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void videdit_enter(void) {
+    serial_write_line("videdit: opened");
+}
+
+static void draw_videdit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Video Editor could not start.",
+                      "動画編集を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_videdit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_VIDEDIT)) {
+        serial_write_line(
+            "appisol: no videdit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_VIDEDIT, &ev);
+}
+
+static void videdit_draw_overlay(void) {
+}
+
+/* ---- 音声編集 (62/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void audedit_enter(void) {
+    serial_write_line("audedit: opened");
+}
+
+static void draw_audedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Audio Editor could not start.",
+                      "音声編集を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_audedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_AUDEDIT)) {
+        serial_write_line(
+            "appisol: no audedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_AUDEDIT, &ev);
+}
+
+static void audedit_draw_overlay(void) {
+}
+
+/* ---- 画面録画 (63/110) ----
+ * 委譲型の分離ゲスト。フレームバッファの取り込み・
+ * 320x200 への縮小・PV1 符号化・rec-NN.pv1 保存は
+ * シェル側が行い、ゲストは開始/停止と状態表示だけを
+ * 行う。4 fps、上限 32 フレーム (8 秒、再生側の上限)。
+ * 音声は録らない。前回の rec-* は開始時に消す。 */
+#define SCREC_W 320
+#define SCREC_H 200
+#define SCREC_MAX_FRAMES 32
+#define SCREC_INTERVAL_MS 250
+
+static int screc_recording;
+static int screc_frames;
+static uint64_t screc_next_ms;
+static char screc_status[160];
+static uint16_t screc_pixels[SCREC_W * SCREC_H];
+static uint16_t screc_prev[SCREC_W * SCREC_H];
+static uint8_t screc_raw[SCREC_W * SCREC_H * 2 + 16384];
+static uint8_t screc_out[256 * 1024];
+
+static void screc_set_status(const char *en, const char *ja) {
+    inst_copy(screc_status, sizeof(screc_status), L(en, ja));
+}
+
+static void screc_enter(void) {
+    if (screc_status[0] == '\0') {
+        screc_set_status("Ready. Space starts recording.",
+                         "準備完了。Spaceで録画開始");
+    }
+    serial_write_line("screc: opened");
+}
+
+static void draw_screc_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Screen Recorder could not start.",
+                      "画面録画を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_screc_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SCREC)) {
+        serial_write_line(
+            "appisol: no screc session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SCREC, &ev);
+}
+
+static void screc_draw_overlay(void) {
+}
+
+/* 録画中はどの画面でも右上に赤丸と REC を出す。 */
+static void draw_screc_indicator(void) {
+    if (!screc_recording) {
+        return;
+    }
+    uint64_t fw = fb_width();
+    if (fw < 120) {
+        return;
+    }
+    fb_fill_rect(fw - 104, 8, 96, 24, rgb(0x1A1A1A));
+    fb_fill_rect(fw - 96, 14, 12, 12, rgb(0xE5484D));
+    draw_text_small(fw - 78, 10, "REC", rgb(0xFFFFFF),
+                    rgb(0x1A1A1A));
+}
+
+static void screc_stop(const char *why_en, const char *why_ja) {
+    if (!screc_recording) {
+        return;
+    }
+    screc_recording = 0;
+    persist_maybe_sync();
+    screc_set_status(why_en, why_ja);
+    serial_write("screc: stopped frames ");
+    char num[16];
+    int n = screc_frames;
+    int p = 0;
+    if (n == 0) {
+        num[p++] = '0';
+    } else {
+        char rev[16];
+        int r = 0;
+        while (n > 0) {
+            rev[r++] = (char)('0' + n % 10);
+            n /= 10;
+        }
+        while (r > 0) {
+            num[p++] = rev[--r];
+        }
+    }
+    num[p] = '\0';
+    serial_write_line(num);
+    desktop_redraw();
+}
+
+/* 1 フレーム取り込んで rec-NN.pv1 に保存する。 */
+static int screc_capture(void) {
+    uint64_t fw = fb_width();
+    uint64_t fh = fb_height();
+    if (fw == 0 || fh == 0) {
+        return -1;
+    }
+    for (int y = 0; y < SCREC_H; y++) {
+        uint64_t sy0 = (uint64_t)y * fh / SCREC_H;
+        uint64_t sy1 = (uint64_t)(y + 1) * fh / SCREC_H;
+        if (sy1 <= sy0) {
+            sy1 = sy0 + 1;
+        }
+        for (int x = 0; x < SCREC_W; x++) {
+            uint64_t sx0 = (uint64_t)x * fw / SCREC_W;
+            uint64_t sx1 = (uint64_t)(x + 1) * fw / SCREC_W;
+            if (sx1 <= sx0) {
+                sx1 = sx0 + 1;
+            }
+            uint32_t r = 0, g = 0, b = 0, cnt = 0;
+            for (uint64_t sy = sy0; sy < sy1; sy++) {
+                for (uint64_t sx = sx0; sx < sx1; sx++) {
+                    uint32_t px = fb_get_pixel_rgb(sx, sy);
+                    r += (px >> 16) & 0xFF;
+                    g += (px >> 8) & 0xFF;
+                    b += px & 0xFF;
+                    cnt++;
+                }
+            }
+            uint32_t avg = ((r / cnt) << 16) |
+                           ((g / cnt) << 8) | (b / cnt);
+            screc_pixels[y * SCREC_W + x] =
+                videdit_rgb_to_rgb565(avg);
+        }
+    }
+    int n;
+    if (screc_frames % 8 == 0) {
+        n = videdit_encode_key(screc_pixels, SCREC_W, SCREC_H,
+                               NULL, 0, screc_raw,
+                               sizeof(screc_raw), screc_out,
+                               sizeof(screc_out));
+    } else {
+        n = videdit_encode_diff(screc_prev, screc_pixels,
+                                SCREC_W, SCREC_H, NULL, 0,
+                                screc_raw, sizeof(screc_raw),
+                                screc_out, sizeof(screc_out));
+    }
+    if (n <= 0) {
+        return -1;
+    }
+    char name[16];
+    if (videdit_make_name("rec", screc_frames + 1, name,
+                          sizeof(name)) != 0) {
+        return -1;
+    }
+    if (vfs_write(name, (const char *)screc_out,
+                  (size_t)n) != 0) {
+        return -1;
+    }
+    memcpy(screc_prev, screc_pixels, sizeof(screc_pixels));
+    screc_frames++;
+    return 0;
+}
+
+static void screc_tick(void) {
+    if (!screc_recording) {
+        return;
+    }
+    uint64_t now = ui_now_ms();
+    if (now < screc_next_ms) {
+        return;
+    }
+    screc_next_ms = now + SCREC_INTERVAL_MS;
+    if (screc_capture() != 0) {
+        screc_stop("Recording failed while saving a frame.",
+                   "フレーム保存に失敗して録画を止めました");
+        return;
+    }
+    if (screc_frames >= SCREC_MAX_FRAMES) {
+        screc_stop("Stopped at the 32-frame (8 second) limit. "
+                   "Saved as rec-01.pv1 ...",
+                   "上限32フレーム (8秒) で停止しました。"
+                   "rec-01.pv1 ... に保存済み");
+    }
+}
+
+static void screc_fill(compat_gui_screc *a) {
+    a->recording = screc_recording ? 1 : 0;
+    a->frames = (uint32_t)screc_frames;
+    a->max_frames = SCREC_MAX_FRAMES;
+    a->width = SCREC_W;
+    a->height = SCREC_H;
+    a->fps = 4;
+    inst_copy(a->status, sizeof(a->status), screc_status);
+}
+
+static int sess_screc_io(compat_gui_screc *a) {
+    if (!sess_caller_is(DESK_SCREC,
+                        "screc delegation from another app")) {
+        return -1;
+    }
+    a->result = COMPAT_GUI_SCREC_OK;
+    if (a->op == COMPAT_GUI_SCREC_START) {
+        if (screc_recording) {
+            a->result = COMPAT_GUI_SCREC_ERR;
+            screc_set_status("Already recording.",
+                             "既に録画中です");
+        } else {
+            /* 前回の録画を消してから始める (古いフレームが
+             * 混ざらないように)。 */
+            for (int i = 1; i <= SCREC_MAX_FRAMES; i++) {
+                char name[16];
+                if (videdit_make_name("rec", i, name,
+                                      sizeof(name)) == 0) {
+                    (void)vfs_delete(name);
+                }
+            }
+            screc_frames = 0;
+            screc_recording = 1;
+            screc_next_ms = ui_now_ms();
+            screc_set_status(
+                "Recording... Space stops. Saved as "
+                "rec-01.pv1 ...",
+                "録画中... Spaceで停止。rec-01.pv1 ... "
+                "に保存します");
+            serial_write_line("screc: started");
+            desktop_redraw();
+        }
+    } else if (a->op == COMPAT_GUI_SCREC_STOP) {
+        if (!screc_recording) {
+            a->result = COMPAT_GUI_SCREC_ERR;
+            screc_set_status("Not recording.",
+                             "録画していません");
+        } else {
+            screc_stop("Stopped. Saved as rec-01.pv1 ... "
+                       "Play it in the Video app (Tab).",
+                       "停止しました。rec-01.pv1 ... に保存済み。"
+                       "動画アプリでTabキーで再生できます");
+        }
+    } else if (a->op != COMPAT_GUI_SCREC_SAMPLE) {
+        return -1;
+    }
+    screc_fill(a);
+    return 0;
+}
+
+
+/* ---- スクリーンショット編集 (64/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void shotedit_enter(void) {
+    serial_write_line("shotedit: opened");
+}
+
+static void draw_shotedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Screenshot Editor could not start.",
+                      "スクリーンショット編集を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_shotedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SHOTEDIT)) {
+        serial_write_line(
+            "appisol: no shotedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SHOTEDIT, &ev);
+}
+
+static void shotedit_draw_overlay(void) {
+}
+
+
+/* スクリーンショット編集のキャプチャ (64/110)。
+ * フレームバッファを 320x200 へ面積平均で縮小し、
+ * shot-src.bmp に保存する。注釈はゲスト側。 */
+#define SHOTEDIT_W 320
+#define SHOTEDIT_H 200
+static uint8_t shotedit_rgb[SHOTEDIT_W * SHOTEDIT_H * 3];
+static uint8_t shotedit_bmp[54 + SHOTEDIT_W * 3 * SHOTEDIT_H];
+static char shotedit_status[160];
+
+static int shotedit_capture(void) {
+    uint64_t fw = fb_width();
+    uint64_t fh = fb_height();
+    if (fw == 0 || fh == 0) {
+        return -1;
+    }
+    for (int y = 0; y < SHOTEDIT_H; y++) {
+        uint64_t sy0 = (uint64_t)y * fh / SHOTEDIT_H;
+        uint64_t sy1 = (uint64_t)(y + 1) * fh / SHOTEDIT_H;
+        if (sy1 <= sy0) {
+            sy1 = sy0 + 1;
+        }
+        for (int x = 0; x < SHOTEDIT_W; x++) {
+            uint64_t sx0 = (uint64_t)x * fw / SHOTEDIT_W;
+            uint64_t sx1 = (uint64_t)(x + 1) * fw / SHOTEDIT_W;
+            if (sx1 <= sx0) {
+                sx1 = sx0 + 1;
+            }
+            uint32_t r = 0, g = 0, b = 0, cnt = 0;
+            for (uint64_t sy = sy0; sy < sy1; sy++) {
+                for (uint64_t sx = sx0; sx < sx1; sx++) {
+                    uint32_t px = fb_get_pixel_rgb(sx, sy);
+                    r += (px >> 16) & 0xFF;
+                    g += (px >> 8) & 0xFF;
+                    b += px & 0xFF;
+                    cnt++;
+                }
+            }
+            uint8_t *p = shotedit_rgb +
+                         ((size_t)y * SHOTEDIT_W + (size_t)x) * 3u;
+            p[0] = (uint8_t)(r / cnt);
+            p[1] = (uint8_t)(g / cnt);
+            p[2] = (uint8_t)(b / cnt);
+        }
+    }
+    int n = img_encode(IMG_FMT_BMP, shotedit_rgb, SHOTEDIT_W,
+                       SHOTEDIT_H, shotedit_bmp,
+                       sizeof(shotedit_bmp), NULL, 0);
+    if (n <= 0) {
+        return -1;
+    }
+    if (vfs_write("shot-src.bmp", (const char *)shotedit_bmp,
+                  (size_t)n) != 0) {
+        return -1;
+    }
+    persist_maybe_sync();
+    serial_write_line("shotedit: captured shot-src.bmp");
+    return 0;
+}
+
+static int sess_shotedit_io(compat_gui_shotedit *a) {
+    /* 画面取込はスクリーンショット編集とカラー
+     * ピッカーだけに開く。 */
+    static const desktop_mode users[] = {
+        DESK_SHOTEDIT, DESK_COLORPICK, DESK_MAGNIFY, DESK_CVDSIM};
+    if (!sess_caller_in(users,
+                        (int)(sizeof(users) / sizeof(users[0])),
+                        "shotedit delegation from another app")) {
+        return -1;
+    }
+    a->result = COMPAT_GUI_SHOTEDIT_OK;
+    a->width = SHOTEDIT_W;
+    a->height = SHOTEDIT_H;
+    if (a->op == COMPAT_GUI_SHOTEDIT_CAPTURE) {
+        if (shotedit_capture() != 0) {
+            a->result = COMPAT_GUI_SHOTEDIT_ERR;
+            inst_copy(shotedit_status, sizeof(shotedit_status),
+                      L("Capture failed.",
+                        "キャプチャに失敗しました"));
+        } else {
+            inst_copy(shotedit_status, sizeof(shotedit_status),
+                      L("Captured as shot-src.bmp (320x200).",
+                        "shot-src.bmp に取り込みました "
+                        "(320x200)"));
+        }
+    } else if (a->op != COMPAT_GUI_SHOTEDIT_SAMPLE) {
+        return -1;
+    }
+    inst_copy(a->status, sizeof(a->status), shotedit_status);
+    return 0;
+}
+
+
+/* キーリマップ (95/110): desk_settings.remap の表を
+ * keyboard.c のスキャンコード層へ適用する。デスク
+ * トップ起動時と変更時に呼ぶ。ログイン画面では
+ * まだ効かない (desktop_init 前のため)。 */
+static void keyremap_apply_settings(void) {
+    remap_pair pairs[REMAP_MAX_PAIRS];
+    int n = remap_parse(desk_settings.remap, pairs,
+                        REMAP_MAX_PAIRS);
+    if (n < 0) {
+        n = 0;
+    }
+    (void)keyboard_set_remap(pairs, n);
+    if (n > 0) {
+        serial_write("keyremap: applied ");
+        serial_write_line(desk_settings.remap);
+    }
+}
+
+static void keyremap_fill(compat_gui_a11y *a) {
+    remap_pair pairs[REMAP_MAX_PAIRS];
+    int n = remap_parse(desk_settings.remap, pairs,
+                        REMAP_MAX_PAIRS);
+    if (n < 0) {
+        n = 0;
+    }
+    a->remap_count = (uint32_t)n;
+    for (int i = 0; i < n; i++) {
+        a->remap_from[i] = pairs[i].from;
+        a->remap_to[i] = pairs[i].to;
+    }
+    a->remap_is_admin =
+        shell_current_user_is_admin() ? 1u : 0u;
+}
+
+/* 表を設定して保存する。管理者でなければ監査に残して
+ * 拒否し、現在の表を返す。 */
+static void keyremap_store(compat_gui_a11y *a,
+                           const remap_pair *pairs,
+                           int count) {
+    if (!shell_current_user_is_admin()) {
+        serial_write_line(
+            "keyremap: change refused (not admin)");
+        audit_log_event("keyremap-deny",
+                        "change by non-admin");
+        a->remap_result = COMPAT_GUI_A11Y_REMAP_ERR_ADMIN;
+        keyremap_fill(a);
+        return;
+    }
+    char text[REMAP_TEXT_CAP];
+    if (remap_serialize(pairs, count, text,
+                        sizeof(text)) < 0) {
+        a->remap_result =
+            COMPAT_GUI_A11Y_REMAP_ERR_INVALID;
+        keyremap_fill(a);
+        return;
+    }
+    size_t j = 0;
+    while (text[j] != '\0' &&
+           j + 1 < sizeof(desk_settings.remap)) {
+        desk_settings.remap[j] = text[j];
+        j++;
+    }
+    desk_settings.remap[j] = '\0';
+    keyremap_apply_settings();
+    settings_autosave();
+    persist_maybe_sync();
+    if (settings_save_failed) {
+        a->remap_result = COMPAT_GUI_A11Y_REMAP_ERR_SAVE;
+    } else {
+        a->remap_result = COMPAT_GUI_A11Y_REMAP_OK;
+    }
+    serial_write("keyremap: saved ");
+    serial_write_line(text[0] != '\0' ? text : "none");
+    audit_log_event("keyremap",
+                    text[0] != '\0' ? text : "reset");
+    keyremap_fill(a);
+}
+
+/* ポインター支援 (97/110): 現在値を委譲構造体へ
+ * 入れる。変更は管理者のみで、即時適用して保存
+ * する。拒否は監査ログに残す。 */
+static ptr_dwell_state pointer_dwell;
+
+/* 設定変更直後から滞留の計測を始める (静止したまま
+ * 有効化したら dwell_ms 後に発火する)。 */
+static void pointer_dwell_rearm(void) {
+    ptr_dwell_reset(&pointer_dwell);
+    pointer_dwell.anchor_x = mouse_x;
+    pointer_dwell.anchor_y = mouse_y;
+    pointer_dwell.since_ms = ui_now_ms();
+    pointer_dwell.have_anchor = 1;
+}
+
+static void pointer_apply_settings(void) {
+    mouse_set_speed(desk_settings.mouse_speed);
+    mouse_set_accel(desk_settings.pointer_accel);
+    pointer_dwell_rearm();
+}
+
+static void pointer_fill(compat_gui_a11y *a) {
+    a->ptr_speed = (uint32_t)desk_settings.mouse_speed;
+    a->ptr_accel = desk_settings.pointer_accel ? 1u : 0u;
+    a->ptr_dwell_ms =
+        (uint32_t)desk_settings.pointer_dwell_ms;
+    a->ptr_cursor_size =
+        (uint32_t)desk_settings.cursor_size;
+    a->ptr_is_admin =
+        shell_current_user_is_admin() ? 1u : 0u;
+}
+
+static void pointer_log(const char *what) {
+    serial_write("pointer: ");
+    serial_write(what);
+    serial_write(" speed ");
+    serial_write_num(desk_settings.mouse_speed);
+    serial_write(" accel ");
+    serial_write_num(desk_settings.pointer_accel ? 1 : 0);
+    serial_write(" dwell ");
+    serial_write_num(desk_settings.pointer_dwell_ms);
+    serial_write(" cursor ");
+    serial_write_num(desk_settings.cursor_size);
+    serial_write_line("");
+}
+
+static void pointer_store(compat_gui_a11y *a) {
+    if (!shell_current_user_is_admin()) {
+        serial_write_line(
+            "pointer: change refused (not admin)");
+        audit_log_event("pointer-deny",
+                        "change by non-admin");
+        a->ptr_result = COMPAT_GUI_A11Y_PTR_ERR_ADMIN;
+        pointer_fill(a);
+        return;
+    }
+    desk_settings.mouse_speed = (int)a->ptr_speed;
+    desk_settings.pointer_accel = (int)a->ptr_accel;
+    desk_settings.pointer_dwell_ms = (int)a->ptr_dwell_ms;
+    desk_settings.cursor_size = (int)a->ptr_cursor_size;
+    pointer_apply_settings();
+    settings_autosave();
+    persist_maybe_sync();
+    a->ptr_result = settings_save_failed
+                        ? COMPAT_GUI_A11Y_PTR_ERR_SAVE
+                        : COMPAT_GUI_A11Y_PTR_OK;
+    pointer_log("saved");
+    {
+        char text[32];
+        if (ptr_serialize(desk_settings.mouse_speed,
+                          desk_settings.pointer_accel,
+                          desk_settings.pointer_dwell_ms,
+                          desk_settings.cursor_size, text,
+                          sizeof(text)) >= 0) {
+            audit_log_event("pointer", text);
+        }
+    }
+    pointer_fill(a);
+}
+
+/* ジェスチャー設定 (100/110): 右ボタンを押しながら
+ * なぞる方向パターンへの操作割り当て。表は
+ * desk_settings.gesture (空 = 既定) に保持し、変更は
+ * 管理者のみで settings.txt へ保存する。なぞらない
+ * 右クリックでは従来どおりメニューが開く。 */
+static void gesture_table(gest_table *table) {
+    if (desk_settings.gesture[0] == '\0' ||
+        gest_parse(desk_settings.gesture, table) < 0) {
+        gest_defaults(table);
+    }
+}
+
+static void gesture_fill(compat_gui_a11y *a) {
+    gest_table table;
+    gesture_table(&table);
+    gest_serialize(&table, a->gest_text,
+                   sizeof(a->gest_text));
+    a->gest_is_admin =
+        shell_current_user_is_admin() ? 1u : 0u;
+}
+
+static void gesture_store(compat_gui_a11y *a,
+                          const gest_table *table) {
+    if (!shell_current_user_is_admin()) {
+        serial_write_line(
+            "gesture: change refused (not admin)");
+        audit_log_event("gesture-deny",
+                        "change by non-admin");
+        a->gest_result = COMPAT_GUI_A11Y_GEST_ERR_ADMIN;
+        gesture_fill(a);
+        return;
+    }
+    char text[GEST_TEXT_CAP];
+    if (gest_serialize(table, text, sizeof(text)) < 0) {
+        a->gest_result =
+            COMPAT_GUI_A11Y_GEST_ERR_INVALID;
+        gesture_fill(a);
+        return;
+    }
+    size_t j = 0;
+    while (text[j] != '\0' &&
+           j + 1 < sizeof(desk_settings.gesture)) {
+        desk_settings.gesture[j] = text[j];
+        j++;
+    }
+    desk_settings.gesture[j] = '\0';
+    settings_autosave();
+    persist_maybe_sync();
+    a->gest_result = settings_save_failed
+                         ? COMPAT_GUI_A11Y_GEST_ERR_SAVE
+                         : COMPAT_GUI_A11Y_GEST_OK;
+    serial_write("gesture: saved ");
+    serial_write_line(text[0] != '\0' ? text : "none");
+    audit_log_event("gesture",
+                    text[0] != '\0' ? text : "none");
+    gesture_fill(a);
+}
+
+static void gesture_execute(const char *pattern) {
+    gest_table table;
+    gesture_table(&table);
+    int action = gest_lookup(&table, pattern);
+    serial_write("gesture: pattern ");
+    serial_write(pattern);
+    serial_write(" action ");
+    serial_write_num(action);
+    serial_write_line("");
+    switch (action) {
+    case GEST_ACT_LAUNCHER:
+        launcher_active = 1;
+        launcher_closing = 0;
+        launcher_anim_t0 = ui_now_ms();
+        launcher_selected = 0;
+        launcher_scroll_row = 0;
+        launcher_scroll_drag = 0;
+        launcher_power_open = 0;
+        launcher_power_focus = 0;
+        serial_write_line("launcher: opened");
+        break;
+    case GEST_ACT_TERMINAL:
+        switch_mode(DESK_TERMINAL);
+        break;
+    case GEST_ACT_FILES:
+        switch_mode(DESK_FILES);
+        break;
+    case GEST_ACT_SETTINGS:
+        switch_mode(DESK_SETTINGS);
+        break;
+    case GEST_ACT_BROWSER:
+        switch_mode(DESK_BROWSER);
+        break;
+    case GEST_ACT_NOTES:
+        if (desk_mode_visible(DESK_NOTES)) {
+            notes_load();
+            switch_mode(DESK_NOTES);
+        }
+        break;
+    default:
+        break;
+    }
+    desktop_redraw();
+}
+
+/* アクセシビリティ委譲: ナレーターキャプションと
+ * 画面キーボードの切替、アナウンス、キー注入。
+ * スクリーンリーダーと画面キーボードだけに開く。
+ * 音声合成は無いため SAY はキャプション表示のみ。 */
+static int sess_a11y_io(compat_gui_a11y *a) {
+    static const desktop_mode users[] = {
+        DESK_READER, DESK_OSKAPP, DESK_KEYREMAP,
+        DESK_POINTER, DESK_GESTURE};
+    if (!sess_caller_in(users,
+                        (int)(sizeof(users) / sizeof(users[0])),
+                        "a11y delegation from another app")) {
+        return -1;
+    }
+    switch (a->op) {
+    case COMPAT_GUI_A11Y_GET:
+        break;
+    case COMPAT_GUI_A11Y_TOGGLE_NARRATOR:
+        desk_settings.narrator = !desk_settings.narrator;
+        if (!desk_settings.narrator) {
+            narrator_caption[0] = '\0';
+        }
+        serial_write_line(desk_settings.narrator
+                              ? "a11y: narrator on"
+                              : "a11y: narrator off");
+        break;
+    case COMPAT_GUI_A11Y_TOGGLE_OSK:
+        desk_settings.osk = !desk_settings.osk;
+        serial_write_line(desk_settings.osk
+                              ? "a11y: osk on"
+                              : "a11y: osk off");
+        break;
+    case COMPAT_GUI_A11Y_SAY:
+        a->text[sizeof(a->text) - 1] = '\0';
+        if (desk_settings.narrator) {
+            narrator_say(a->text);
+        } else {
+            serial_write("a11y say: ");
+            serial_write_line(a->text);
+        }
+        break;
+    case COMPAT_GUI_A11Y_GET_REMAP:
+        a->remap_result = COMPAT_GUI_A11Y_REMAP_OK;
+        keyremap_fill(a);
+        break;
+    case COMPAT_GUI_A11Y_SET_REMAP: {
+        remap_pair pairs[REMAP_MAX_PAIRS];
+        int n = a->remap_count <= REMAP_MAX_PAIRS
+                    ? (int)a->remap_count
+                    : -1;
+        if (n >= 0) {
+            for (int i = 0; i < n; i++) {
+                pairs[i].from = a->remap_from[i];
+                pairs[i].to = a->remap_to[i];
+            }
+        }
+        if (n < 0 || !remap_validate(pairs, n)) {
+            a->remap_result =
+                COMPAT_GUI_A11Y_REMAP_ERR_INVALID;
+            keyremap_fill(a);
+            break;
+        }
+        keyremap_store(a, pairs, n);
+        break;
+    }
+    case COMPAT_GUI_A11Y_RESET_REMAP:
+        keyremap_store(a, NULL, 0);
+        break;
+    case COMPAT_GUI_A11Y_GET_POINTER:
+        if (!sess_caller_is(
+                DESK_POINTER,
+                "pointer get from another app")) {
+            return -1;
+        }
+        a->ptr_result = COMPAT_GUI_A11Y_PTR_OK;
+        pointer_fill(a);
+        break;
+    case COMPAT_GUI_A11Y_SET_POINTER:
+        if (!sess_caller_is(
+                DESK_POINTER,
+                "pointer set from another app")) {
+            return -1;
+        }
+        if (!ptr_settings_valid((int)a->ptr_speed,
+                                (int)a->ptr_accel,
+                                (int)a->ptr_dwell_ms,
+                                (int)a->ptr_cursor_size)) {
+            a->ptr_result =
+                COMPAT_GUI_A11Y_PTR_ERR_INVALID;
+            pointer_fill(a);
+            break;
+        }
+        pointer_store(a);
+        break;
+    case COMPAT_GUI_A11Y_GET_GESTURE:
+        if (!sess_caller_is(
+                DESK_GESTURE,
+                "gesture get from another app")) {
+            return -1;
+        }
+        a->gest_result = COMPAT_GUI_A11Y_GEST_OK;
+        gesture_fill(a);
+        break;
+    case COMPAT_GUI_A11Y_SET_GESTURE: {
+        if (!sess_caller_is(
+                DESK_GESTURE,
+                "gesture set from another app")) {
+            return -1;
+        }
+        a->gest_text[sizeof(a->gest_text) - 1] = '\0';
+        gest_table table;
+        if (gest_parse(a->gest_text, &table) < 0) {
+            a->gest_result =
+                COMPAT_GUI_A11Y_GEST_ERR_INVALID;
+            gesture_fill(a);
+            break;
+        }
+        gesture_store(a, &table);
+        break;
+    }
+    case COMPAT_GUI_A11Y_RESET_GESTURE: {
+        if (!sess_caller_is(
+                DESK_GESTURE,
+                "gesture reset from another app")) {
+            return -1;
+        }
+        gest_table table;
+        gest_defaults(&table);
+        gesture_store(a, &table);
+        break;
+    }
+    case COMPAT_GUI_A11Y_INJECT:
+        if (a->code < 0 || a->code > 0xFF ||
+            osk_queue_len >= OSK_QUEUE_MAX) {
+            return -1;
+        }
+        osk_queue[osk_queue_len++] = (int)a->code;
+        break;
+    default:
+        return -1;
+    }
+    a->narrator = desk_settings.narrator ? 1u : 0u;
+    a->osk = desk_settings.osk ? 1u : 0u;
+    return 0;
+}
+
+
+/* ---- 画像一括変換 (65/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void imgconv_enter(void) {
+    serial_write_line("imgconv: opened");
+}
+
+static void draw_imgconv_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Image Batch Convert could not start.",
+                      "画像一括変換を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_imgconv_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_IMGCONV)) {
+        serial_write_line(
+            "appisol: no imgconv session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_IMGCONV, &ev);
+}
+
+static void imgconv_draw_overlay(void) {
+}
+
+
+/* ---- 画像圧縮 (66/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void imgshrink_enter(void) {
+    serial_write_line("imgshrink: opened");
+}
+
+static void draw_imgshrink_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Image Compressor could not start.",
+                      "画像圧縮を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_imgshrink_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_IMGSHRINK)) {
+        serial_write_line(
+            "appisol: no imgshrink session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_IMGSHRINK, &ev);
+}
+
+static void imgshrink_draw_overlay(void) {
+}
+
+
+/* ---- 写真調整 (67/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void photoedit_enter(void) {
+    serial_write_line("photoedit: opened");
+}
+
+static void draw_photoedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Photo Adjust could not start.",
+                      "写真調整を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_photoedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PHOTOEDIT)) {
+        serial_write_line(
+            "appisol: no photoedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PHOTOEDIT, &ev);
+}
+
+static void photoedit_draw_overlay(void) {
+}
+
+
+/* ---- 音楽タグ編集 (68/110) ----
+ * 分離ゲスト。シェル側は起動と代替表示だけを持つ。 */
+static void tagedit_enter(void) {
+    serial_write_line("tagedit: opened");
+}
+
+static void draw_tagedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Music Tag Editor could not start.",
+                      "音楽タグ編集を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_tagedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TAGEDIT)) {
+        serial_write_line(
+            "appisol: no tagedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TAGEDIT, &ev);
+}
+
+static void tagedit_draw_overlay(void) {
+}
+
+
+/* ---- ポッドキャスト (69/110) ----
+ * 分離ゲスト。シェル側は起動と代替表示だけを持つ。 */
+static void podcast_enter(void) {
+    serial_write_line("podcast: opened");
+}
+
+static void draw_podcast_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Podcast Player could not start.",
+                      "ポッドキャストを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_podcast_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PODCAST)) {
+        serial_write_line(
+            "appisol: no podcast session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PODCAST, &ev);
+}
+
+static void podcast_draw_overlay(void) {
+}
+
+/* ---- メディアライブラリ (70/110) ----
+ * 分離ゲスト。シェル側は起動と代替表示だけを持つ。 */
+static void medialib_enter(void) {
+    serial_write_line("medialib: opened");
+}
+
+static void draw_medialib_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Media Library could not start.",
+                      "メディアライブラリを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_medialib_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_MEDIALIB)) {
+        serial_write_line(
+            "appisol: no medialib session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_MEDIALIB, &ev);
+}
+
+static void medialib_draw_overlay(void) {
+}
+
+/* ---- SVGエディター (71/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void svgedit_enter(void) {
+    serial_write_line("svgedit: opened");
+}
+
+static void draw_svgedit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("SVG Editor could not start.",
+                      "SVGエディターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_svgedit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SVGEDIT)) {
+        serial_write_line(
+            "appisol: no svgedit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SVGEDIT, &ev);
+}
+
+static void svgedit_draw_overlay(void) {
+}
+
+/* ---- アイコン/ピクセルエディター (72/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void pixeledit_enter(void) {
+    serial_write_line("pixeledit: opened");
+}
+
+static void draw_pixeledit_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Icon / Pixel Editor could not start.",
+                      "アイコン/ピクセルエディターを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_pixeledit_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PIXELEDIT)) {
+        serial_write_line(
+            "appisol: no pixeledit session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PIXELEDIT, &ev);
+}
+
+static void pixeledit_draw_overlay(void) {
+}
+
+/* ---- カラーパレット (73/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void palette_enter(void) {
+    serial_write_line("palette: opened");
+}
+
+static void draw_palette_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Color Palette could not start.",
+                      "カラーパレットを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_palette_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PALETTE)) {
+        serial_write_line(
+            "appisol: no palette session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PALETTE, &ev);
+}
+
+static void palette_draw_overlay(void) {
+}
+
+/* ---- 透かし入れ (74/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void watermark_enter(void) {
+    serial_write_line("watermark: opened");
+}
+
+static void draw_watermark_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Watermark could not start.",
+                      "透かし入れを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_watermark_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_WATERMARK)) {
+        serial_write_line(
+            "appisol: no watermark session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_WATERMARK, &ev);
+}
+
+static void watermark_draw_overlay(void) {
+}
+
+/* ---- モザイク/ぼかし (75/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void mosaic_enter(void) {
+    serial_write_line("mosaic: opened");
+}
+
+static void draw_mosaic_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Mosaic / Blur could not start.",
+                      "モザイク/ぼかしを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_mosaic_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_MOSAIC)) {
+        serial_write_line(
+            "appisol: no mosaic session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_MOSAIC, &ev);
+}
+
+static void mosaic_draw_overlay(void) {
+}
+
+/* ---- GIFアニメ作成 (76/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void gifanim_enter(void) {
+    serial_write_line("gifanim: opened");
+}
+
+static void draw_gifanim_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("GIF Animator could not start.",
+                      "GIFアニメ作成を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_gifanim_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_GIFANIM)) {
+        serial_write_line(
+            "appisol: no gifanim session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_GIFANIM, &ev);
+}
+
+static void gifanim_draw_overlay(void) {
+}
+
+/* ---- QRコード (77/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void qrcode_enter(void) {
+    serial_write_line("qrcode: opened");
+}
+
+static void draw_qrcode_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("QR Code could not start.",
+                      "QRコードを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_qrcode_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_QRCODE)) {
+        serial_write_line(
+            "appisol: no qrcode session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_QRCODE, &ev);
+}
+
+static void qrcode_draw_overlay(void) {
+}
+
+/* ---- バーコード (78/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void barcode_enter(void) {
+    serial_write_line("barcode: opened");
+}
+
+static void draw_barcode_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Barcode could not start.",
+                      "バーコードを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_barcode_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_BARCODE)) {
+        serial_write_line(
+            "appisol: no barcode session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_BARCODE, &ev);
+}
+
+static void barcode_draw_overlay(void) {
+}
+
+/* ---- 3Dモデリング (79/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void model3d_enter(void) {
+    serial_write_line("model3d: opened");
+}
+
+static void draw_model3d_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("3D Modeler could not start.",
+                      "3Dモデリングを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_model3d_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_MODEL3D)) {
+        serial_write_line(
+            "appisol: no model3d session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_MODEL3D, &ev);
+}
+
+static void model3d_draw_overlay(void) {
+}
+
+/* ---- カラーピッカー (80/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void colorpick_enter(void) {
+    serial_write_line("colorpick: opened");
+}
+
+static void draw_colorpick_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Color Picker could not start.",
+                      "カラーピッカーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_colorpick_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_COLORPICK)) {
+        serial_write_line(
+            "appisol: no colorpick session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_COLORPICK, &ev);
+}
+
+static void colorpick_draw_overlay(void) {
+}
+
+/* ---- 辞書 (81/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void dict_enter(void) {
+    serial_write_line("dict: opened");
+}
+
+static void draw_dict_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Dictionary could not start.",
+                      "辞書を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_dict_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_DICT)) {
+        serial_write_line(
+            "appisol: no dict session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_DICT, &ev);
+}
+
+static void dict_draw_overlay(void) {
+}
+
+/* ---- フラッシュカード (82/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void flashcard_enter(void) {
+    serial_write_line("flashcard: opened");
+}
+
+static void draw_flashcard_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Flashcards could not start.",
+                      "フラッシュカードを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_flashcard_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FLASHCARD)) {
+        serial_write_line(
+            "appisol: no flashcard session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FLASHCARD, &ev);
+}
+
+static void flashcard_draw_overlay(void) {
+}
+
+/* ---- 間隔反復学習 (83/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void srs_enter(void) {
+    serial_write_line("srs: opened");
+}
+
+static void draw_srs_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Spaced Repetition could not start.",
+                      "間隔反復学習を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_srs_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_SRS)) {
+        serial_write_line(
+            "appisol: no srs session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_SRS, &ev);
+}
+
+static void srs_draw_overlay(void) {
+}
+
+/* ---- 関数グラフ (84/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void funcgraph_enter(void) {
+    serial_write_line("funcgraph: opened");
+}
+
+static void draw_funcgraph_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Function Graph could not start.",
+                      "関数グラフを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_funcgraph_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_FUNCGRAPH)) {
+        serial_write_line(
+            "appisol: no funcgraph session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_FUNCGRAPH, &ev);
+}
+
+static void funcgraph_draw_overlay(void) {
+}
+
+/* ---- 単位変換 (85/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void unitconv_enter(void) {
+    serial_write_line("unitconv: opened");
+}
+
+static void draw_unitconv_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Unit Converter could not start.",
+                      "単位変換を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_unitconv_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_UNITCONV)) {
+        serial_write_line(
+            "appisol: no unitconv session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_UNITCONV, &ev);
+}
+
+static void unitconv_draw_overlay(void) {
+}
+
+/* ---- 周期表 (86/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void ptable_enter(void) {
+    serial_write_line("ptable: opened");
+}
+
+static void draw_ptable_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Periodic Table could not start.",
+                      "周期表を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_ptable_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PTABLE)) {
+        serial_write_line(
+            "appisol: no ptable session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PTABLE, &ev);
+}
+
+static void ptable_draw_overlay(void) {
+}
+
+/* ---- 世界地図 (87/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void worldmap_enter(void) {
+    serial_write_line("worldmap: opened");
+}
+
+static void draw_worldmap_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("World Map could not start.",
+                      "世界地図を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_worldmap_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_WORLDMAP)) {
+        serial_write_line(
+            "appisol: no worldmap session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_WORLDMAP, &ev);
+}
+
+static void worldmap_draw_overlay(void) {
+}
+
+/* ---- タイピング練習 (88/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void typing_enter(void) {
+    serial_write_line("typing: opened");
+}
+
+static void draw_typing_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Typing Practice could not start.",
+                      "タイピング練習を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_typing_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TYPING)) {
+        serial_write_line(
+            "appisol: no typing session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TYPING, &ev);
+}
+
+static void typing_draw_overlay(void) {
+}
+
+/* ---- プログラミング学習 (89/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void proglearn_enter(void) {
+    serial_write_line("proglearn: opened");
+}
+
+static void draw_proglearn_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Programming Lessons could not start.",
+                      "プログラミング学習を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_proglearn_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_PROGLEARN)) {
+        serial_write_line(
+            "appisol: no proglearn session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_PROGLEARN, &ev);
+}
+
+static void proglearn_draw_overlay(void) {
+}
+
+/* ---- 読書管理 (90/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void books_enter(void) {
+    serial_write_line("books: opened");
+}
+
+static void draw_books_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Reading Log could not start.",
+                      "読書管理を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_books_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_BOOKS)) {
+        serial_write_line(
+            "appisol: no books session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_BOOKS, &ev);
+}
+
+static void books_draw_overlay(void) {
+}
+
+/* ---- スクリーンリーダー (91/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void reader_enter(void) {
+    serial_write_line("reader: opened");
+}
+
+static void draw_reader_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Screen Reader could not start.",
+                      "スクリーンリーダーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_reader_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_READER)) {
+        serial_write_line(
+            "appisol: no reader session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_READER, &ev);
+}
+
+static void reader_draw_overlay(void) {
+}
+
+/* ---- 拡大鏡 (92/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void magnify_enter(void) {
+    serial_write_line("magnify: opened");
+}
+
+static void draw_magnify_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Magnifier could not start.",
+                      "拡大鏡を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_magnify_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_MAGNIFY)) {
+        serial_write_line(
+            "appisol: no magnify session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_MAGNIFY, &ev);
+}
+
+static void magnify_draw_overlay(void) {
+}
+
+/* ---- 画面キーボード (93/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void oskapp_enter(void) {
+    serial_write_line("oskapp: opened");
+}
+
+static void draw_oskapp_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("On-Screen Keyboard could not start.",
+                      "画面キーボードを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_oskapp_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_OSKAPP)) {
+        serial_write_line(
+            "appisol: no oskapp session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_OSKAPP, &ev);
+}
+
+static void oskapp_draw_overlay(void) {
+}
+
+/* ---- 音声文字起こし (94/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void transcribe_enter(void) {
+    serial_write_line("transcribe: opened");
+}
+
+static void draw_transcribe_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Transcription could not start.",
+                      "音声文字起こしを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_transcribe_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_TRANSCRIBE)) {
+        serial_write_line(
+            "appisol: no transcribe session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_TRANSCRIBE, &ev);
+}
+
+static void transcribe_draw_overlay(void) {
+}
+
+/* ---- キーリマップ (95/110) ----
+ * 表の実体は keyboard.c (スキャンコード層) と
+ * desk_settings.remap (永続化) が持ち、ゲストは
+ * アクセシビリティ委譲で取得・設定する。 */
+static void keyremap_enter(void) {
+    serial_write_line("keyremap: opened");
+}
+
+static void draw_keyremap_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Key Remap could not start.",
+                      "キーリマップを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_keyremap_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_KEYREMAP)) {
+        serial_write_line(
+            "appisol: no keyremap session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_KEYREMAP, &ev);
+}
+
+static void keyremap_draw_overlay(void) {
+}
+
+/* ---- 色覚シミュレーション (96/110) ----
+ * 変換はゲスト側 cvdcore (近似行列) が行い、画面
+ * 取込は shotedit 委譲を使う。 */
+static void cvdsim_enter(void) {
+    serial_write_line("cvdsim: opened");
+}
+
+static void draw_cvdsim_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Color Vision Simulator could not start.",
+                      "色覚シミュレーションを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_cvdsim_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CVDSIM)) {
+        serial_write_line(
+            "appisol: no cvdsim session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CVDSIM, &ev);
+}
+
+static void cvdsim_draw_overlay(void) {
+}
+
+/* ---- ポインター支援 (97/110) ----
+ * 設定の取得・変更は a11y 委譲 (sess_a11y_io の
+ * GET_POINTER / SET_POINTER)。速度・加速度は
+ * mouse.c、滞留クリックはマウス処理、カーソル
+ * 拡大は draw_cursor が実経路で効かせる。 */
+static void pointer_enter(void) {
+    serial_write_line("pointer: opened");
+}
+
+static void draw_pointer_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Pointer Assist could not start.",
+                      "ポインター支援を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_pointer_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_POINTER)) {
+        serial_write_line(
+            "appisol: no pointer session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_POINTER, &ev);
+}
+
+static void pointer_draw_overlay(void) {
+}
+
+/* ---- 点字変換 (98/110) ----
+ * 変換はゲスト側 braillecore が行い、日本語入力は
+ * IME 委譲 (sess_ime_io の allowlist) を使う。 */
+static void braille_enter(void) {
+    serial_write_line("braille: opened");
+}
+
+static void draw_braille_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Braille Converter could not start.",
+                      "点字変換を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_braille_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_BRAILLE)) {
+        serial_write_line(
+            "appisol: no braille session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_BRAILLE, &ev);
+}
+
+static void braille_draw_overlay(void) {
+}
+
+/* ---- 字幕生成 (99/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void captions_enter(void) {
+    serial_write_line("captions: opened");
+}
+
+static void draw_captions_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Caption Maker could not start.",
+                      "字幕生成を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_captions_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_CAPTIONS)) {
+        serial_write_line(
+            "appisol: no captions session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_CAPTIONS, &ev);
+}
+
+static void captions_draw_overlay(void) {
+}
+
+/* ---- ジェスチャー設定 (100/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void gesture_enter(void) {
+    serial_write_line("gesture: opened");
+}
+
+static void draw_gesture_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Gesture Settings could not start.",
+                      "ジェスチャー設定を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_gesture_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_GESTURE)) {
+        serial_write_line(
+            "appisol: no gesture session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_GESTURE, &ev);
+}
+
+static void gesture_draw_overlay(void) {
+}
+
+/* ---- 家計簿 (101/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void kakeibo_enter(void) {
+    serial_write_line("kakeibo: opened");
+}
+
+static void draw_kakeibo_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Household Ledger could not start.",
+                      "家計簿を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_kakeibo_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_KAKEIBO)) {
+        serial_write_line(
+            "appisol: no kakeibo session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_KAKEIBO, &ev);
+}
+
+static void kakeibo_draw_overlay(void) {
+}
+
+/* ---- 健康記録 (102/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void health_enter(void) {
+    serial_write_line("health: opened");
+}
+
+static void draw_health_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Health Log could not start.",
+                      "健康記録を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_health_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_HEALTH)) {
+        serial_write_line(
+            "appisol: no health session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_HEALTH, &ev);
+}
+
+static void health_draw_overlay(void) {
+}
+
+/* ---- レシピ管理 (103/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void recipe_enter(void) {
+    serial_write_line("recipe: opened");
+}
+
+static void draw_recipe_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Recipe Manager could not start.",
+                      "レシピ管理を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_recipe_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_RECIPE)) {
+        serial_write_line(
+            "appisol: no recipe session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_RECIPE, &ev);
+}
+
+static void recipe_draw_overlay(void) {
+}
+
+/* ---- 天気 (104/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void weather_enter(void) {
+    serial_write_line("weather: opened");
+}
+
+static void draw_weather_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Weather could not start.",
+                      "天気を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_weather_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_WEATHER)) {
+        serial_write_line(
+            "appisol: no weather session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_WEATHER, &ev);
+}
+
+static void weather_draw_overlay(void) {
+}
+
+/* ---- オフライン地図 (105/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void offmap_enter(void) {
+    serial_write_line("offmap: opened");
+}
+
+static void draw_offmap_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Offline Map could not start.",
+                      "オフライン地図を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_offmap_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_OFFMAP)) {
+        serial_write_line(
+            "appisol: no offmap session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_OFFMAP, &ev);
+}
+
+static void offmap_draw_overlay(void) {
+}
+
+/* ---- 世界時計 (106/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void worldclock_enter(void) {
+    serial_write_line("worldclock: opened");
+}
+
+static void draw_worldclock_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("World Clock could not start.",
+                      "世界時計を起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_worldclock_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_WORLDCLOCK)) {
+        serial_write_line(
+            "appisol: no worldclock session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_WORLDCLOCK, &ev);
+}
+
+static void worldclock_draw_overlay(void) {
+}
+
+/* ---- ポモドーロタイマー (107/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void pomodoro_enter(void) {
+    serial_write_line("pomodoro: opened");
+}
+
+static void draw_pomodoro_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Pomodoro Timer could not start.",
+                      "ポモドーロタイマーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_pomodoro_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_POMODORO)) {
+        serial_write_line(
+            "appisol: no pomodoro session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_POMODORO, &ev);
+}
+
+static void pomodoro_draw_overlay(void) {
+}
+
+/* ---- 抽選ルーレット (108/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void roulette_enter(void) {
+    serial_write_line("roulette: opened");
+}
+
+static void draw_roulette_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Roulette could not start.",
+                      "抽選ルーレットを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_roulette_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_ROULETTE)) {
+        serial_write_line(
+            "appisol: no roulette session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_ROULETTE, &ev);
+}
+
+static void roulette_draw_overlay(void) {
+}
+
+/* ---- EPUBリーダー (109/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void epub_enter(void) {
+    serial_write_line("epub: opened");
+}
+
+static void draw_epub_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("EPUB Reader could not start.",
+                      "EPUBリーダーを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_epub_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_EPUB)) {
+        serial_write_line(
+            "appisol: no epub session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_EPUB, &ev);
+}
+
+static void epub_draw_overlay(void) {
+}
+
+/* ---- ボードゲーム (110/110) ----
+ * 純粋ロジック型の分離ゲスト。ファイルの読み書きは
+ * ゲストがファイル委譲 (保護ファイル拒否) で行い、
+ * シェル側は起動と代替表示だけを持つ。 */
+static void boardgames_enter(void) {
+    serial_write_line("boardgames: opened");
+}
+
+static void draw_boardgames_unavailable(void) {
+    draw_text_small(text_x(), text_y(),
+                    L("Board Games could not start.",
+                      "ボードゲームを起動できませんでした"),
+                    col_text(), col_window_bg());
+    draw_text_small(text_x(), text_y() + (uint64_t)CELL_H,
+                    L("Press Esc to return to the Terminal.",
+                      "Esc = ターミナルへ戻る"),
+                    col_dim(), col_window_bg());
+}
+
+void desktop_boardgames_crash_for_test(void) {
+    if (!guisess_alive((int)DESK_BOARDGAMES)) {
+        serial_write_line(
+            "appisol: no boardgames session to crash");
+        return;
+    }
+    compat_gui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GUI_EV_CRASH;
+    (void)sess_deliver(DESK_BOARDGAMES, &ev);
+}
+
+static void boardgames_draw_overlay(void) {
+}
+
+static void connlist_fill(compat_gui_connlist *a) {
+    static conn_entry entries[COMPAT_GUI_CONNLIST_MAX];
+    uint32_t now = 0;
+    int n = net_conn_snapshot(entries,
+                              COMPAT_GUI_CONNLIST_MAX,
+                              &now);
+    int ja = desk_settings.language ? 1 : 0;
+    a->count = 0;
+    a->tcp_count = 0;
+    a->udp_count = 0;
+    a->hist_count = 0;
+    a->is_admin = shell_current_user_is_admin() ? 1u : 0u;
+    int group = -1;
+    for (int i = 0; i < n; i++) {
+        const conn_entry *e = &entries[i];
+        int g = (e->flags & CONN_FLAG_HISTORY) != 0
+                    ? 2
+                    : (e->proto == CONN_PROTO_UDP ? 1 : 0);
+        if (g == 0) a->tcp_count++;
+        if (g == 1) a->udp_count++;
+        if (g == 2) a->hist_count++;
+        if (g != group &&
+            a->count < COMPAT_GUI_CONNLIST_MAX) {
+            compat_gui_connlist_row *h =
+                &a->rows[a->count++];
+            memset(h, 0, sizeof(*h));
+            h->proto = 2;
+            inst_copy(h->line, sizeof(h->line),
+                      g == 0
+                          ? L("-- TCP connections --",
+                              "-- TCP接続 --")
+                          : g == 1
+                                ? L("-- Recent UDP peers "
+                                    "(no connection) --",
+                                    "-- 直近のUDP相手 "
+                                    "(接続ではない) --")
+                                : L("-- Closed recently --",
+                                    "-- 終了済み (直近) --"));
+            group = g;
+        }
+        if (a->count >= COMPAT_GUI_CONNLIST_MAX) {
+            break;
+        }
+        compat_gui_connlist_row *r = &a->rows[a->count++];
+        memset(r, 0, sizeof(*r));
+        r->proto = e->proto;
+        r->v6 = e->v6;
+        r->state = e->state;
+        r->disconnectable =
+            (e->flags & CONN_FLAG_DISCONNECTABLE) != 0
+                ? 1u
+                : 0u;
+        for (int j = 0; j < 16; j++) {
+            r->peer[j] = e->peer[j];
+        }
+        r->peer_port = e->peer_port;
+        r->local_port = e->local_port;
+        r->rx_bytes = e->rx_bytes;
+        r->tx_bytes = e->tx_bytes;
+        conn_format_line(e, ja, r->line, sizeof(r->line));
+    }
+    char *t = a->text;
+    size_t cap = sizeof(a->text);
+    t[0] = '\0';
+    traffic_append(
+        t, cap,
+        L("State is as last seen by the stack; this "
+          "screen does not poll the card, so a peer\n"
+          "hang-up shows when the owning app next "
+          "communicates.\n",
+          "状態はスタックが最後に確認したものです。"
+          "この画面はカードを読まないため、相手の"
+          "切断は所有アプリが次に通信したときに"
+          "反映されます\n"));
+    traffic_append(
+        t, cap,
+        L("There is no resident listening socket: "
+          "servers listen only while they run, when\n"
+          "this screen cannot be opened, so no LISTEN "
+          "rows appear.\n",
+          "常駐の待ち受けソケットはありません。"
+          "サーバーは実行中だけ待ち受け、その間この"
+          "画面は開けないため LISTEN 行は出ません\n"));
+    traffic_append(
+        t, cap,
+        L("UDP has no connection; rows are recent "
+          "peers seen on the wire. Received datagrams\n"
+          "count when read from the card (before the "
+          "firewall check), sent ones after it.\n",
+          "UDPに接続は無く、行は通信路で見えた直近の"
+          "相手です。受信はカードから読んだ時点"
+          " (ファイアウォール判定前)、送信は判定を"
+          "通過した分を数えます\n"));
+    traffic_append(
+        t, cap,
+        L("Byte counts are TCP payload / UDP body "
+          "only. Disconnect is admin-only, is audited, "
+          "and the owning app sees an error.\n",
+          "バイト数はTCPペイロード / UDP本体のみ"
+          "です。切断は管理者のみで監査記録され、"
+          "所有アプリはエラーを受けます\n"));
+    inst_copy(a->status, sizeof(a->status),
+              connlist_status);
+}
+
+static int sess_connlist_io(compat_gui_connlist *a) {
+    if (!sess_caller_is(DESK_CONNLIST,
+                        "connlist delegation from "
+                        "another app")) {
+        return -1;
+    }
+    a->result = COMPAT_GUI_CONNLIST_OK;
+    if (a->op == COMPAT_GUI_CONNLIST_DISCONNECT) {
+        conn_entry key;
+        memset(&key, 0, sizeof(key));
+        key.proto = CONN_PROTO_TCP;
+        key.v6 = a->key_v6 ? 1u : 0u;
+        for (int i = 0; i < 16; i++) {
+            key.peer[i] = a->key_peer[i];
+        }
+        key.peer_port = (uint16_t)a->key_peer_port;
+        key.local_port = (uint16_t)a->key_local_port;
+        char addr[64];
+        conn_format_addr(&key, addr, sizeof(addr));
+        char detail[128];
+        detail[0] = '\0';
+        traffic_append(detail, sizeof(detail), addr);
+        traffic_append(detail, sizeof(detail), ":");
+        traffic_append_u64(detail, sizeof(detail),
+                           key.peer_port);
+        traffic_append(detail, sizeof(detail), " local ");
+        traffic_append_u64(detail, sizeof(detail),
+                           key.local_port);
+        if (!shell_current_user_is_admin()) {
+            audit_log_event("connlist-deny", detail);
+            a->result = COMPAT_GUI_CONNLIST_NOT_ADMIN;
+            connlist_set_status(
+                "Disconnect is admin-only.",
+                "切断は管理者のみ可能です");
+        } else if (net_conn_close(&key) != 0) {
+            a->result = COMPAT_GUI_CONNLIST_NOT_FOUND;
+            connlist_set_status(
+                "That connection is already gone.",
+                "その接続は既に終了しています");
+        } else {
+            audit_log_event("connlist-disconnect",
+                            detail);
+            serial_write("connlist: disconnected ");
+            serial_write_line(detail);
+            connlist_set_status("Disconnected.",
+                                "切断しました");
+        }
+    } else if (a->op != COMPAT_GUI_CONNLIST_SAMPLE) {
+        return -1;
+    } else if (net_ready()) {
+        connlist_set_status("Network configured.",
+                            "ネットワーク設定済みです");
+    } else {
+        connlist_set_status(
+            "Network not configured yet; rows appear "
+            "when it is used.",
+            "ネットワーク未設定です。使うと表示"
+            "されます");
+    }
+    connlist_fill(a);
+    return 0;
+}
+
 static void draw_window_guarded(void) {
     if (appguard_enter() != 0) {
         desk_contain_fault("draw");
@@ -30890,6 +53818,9 @@ void desktop_tick(void) {
         return;
     }
     tick_counter++;
+    screc_tick();
+    /* Prism-V の実行スライス (時間上限つき)。 */
+    prismv_tick();
     /* 動き (stage 4): アニメーションの間は再描画を駆動し、
      * 閉じアニメーションが終わったら確定させる。 */
     if (ui_motion_on()) {
@@ -30909,9 +53840,13 @@ void desktop_tick(void) {
     }
     /* 音楽の再生終了を見張る (C8)。進捗バーのために
      * 再生中はときどき描き直す。 */
-    if ((tick_counter & 0x3FF) == 0) {
+    if ((tick_counter & 0x3F) == 0) {
         music_poll();
+    }
+    if ((tick_counter & 0x3FF) == 0) {
         clock_poll();
+        vault_poll();
+        totpapp_poll();
         sess_tick();
         rec_poll();
         cam_poll();
@@ -31079,8 +54014,10 @@ void desktop_init(void) {
         settings_parse(&desk_settings, saved, len);
     }
     sb16_set_volume(desk_settings.volume);
-    mouse_set_speed(desk_settings.mouse_speed);
+    pointer_apply_settings();
+    pointer_log("applied");
     keyboard_set_repeat(desk_settings.key_repeat);
+    keyremap_apply_settings();
     /* 通知履歴を前回起動から引き継ぐ。 */
     notify_hist_load();
     /* 保存された解像度があれば適用する (res コマンド /
@@ -31187,7 +54124,11 @@ void desktop_init(void) {
             sess_textclip_io, sess_store_io, sess_mail_io,
             sess_settings_io, sess_browser_io, sess_terminal_io,
             sess_installer_io, sess_policy_io, sess_taskmgr_io,
-            sess_auditview_io};
+            sess_auditview_io, sess_diskmgmt_io,
+            sess_devmgr_io, sess_perfmon_io,
+            sess_prismsec_io, sess_backup_io,
+            sess_prismv_io, sess_archive_io,
+            sess_apiclient_io, sess_startup_io, sess_uninstaller_io, sess_diskusage_io, sess_filesearch_io, sess_dupfinder_io, sess_shredder_io, sess_sysinfo_io, sess_fontmgr_io, sess_scheduler_io, sess_cliphist_io, sess_vault_io, sess_pwgen_io, sess_filecrypt_io, sess_totpapp_io, sess_certmgr_io, sess_firewall_io, sess_seccheck_io, sess_usbkey_io, sess_auditreport_io, sess_secnotes_io, sess_vnc_io, sess_ftp_io, sess_speed_io, sess_portscan_io, sess_dnslook_io, sess_wol_io, sess_share_io, sess_traffic_io, sess_download_io, sess_connlist_io, sess_screc_io, sess_shotedit_io, sess_a11y_io};
         guisess_register_hooks(&hooks);
     }
     /* 端末は起動直後の到達点で、switch_mode を経由しない
@@ -31268,6 +54209,8 @@ void desktop_init(void) {
     }
     desktop_redraw();
     serial_write_line("[boot] desktop: ready (screen apps on framebuffer).");
+    /* ログイン時スタートアップ: 有効なアプリを実際に開く。 */
+    startup_launch();
 }
 
 int desktop_ready(void) {
@@ -31439,21 +54382,53 @@ static void switch_mode(desktop_mode m) {
         desktop_redraw();
         return;
     }
-    if ((m == DESK_POLICY || m == DESK_AUDITVIEW) &&
+    if ((m == DESK_POLICY || m == DESK_AUDITVIEW ||
+         m == DESK_DISKMGMT || m == DESK_PRISMSEC ||
+         m == DESK_BACKUP) &&
         !shell_current_user_is_admin()) {
-        /* ポリシーエディターと監査ログビューアーは
-         * 管理者限定。 */
+        /* ポリシーエディター、監査ログビューアー、
+         * ディスク管理、Prism Security、バックアップは
+         * 管理者限定 (バックアップは全ユーザーのデータ
+         * を含み、復元は上書きのため)。 */
         serial_write_line(m == DESK_POLICY
                               ? "desktop: Policy Editor is "
                                 "admin only."
-                              : "desktop: Audit Log Viewer is "
-                                "admin only.");
+                              : m == DESK_AUDITVIEW
+                                    ? "desktop: Audit Log "
+                                      "Viewer is admin only."
+                                    : m == DESK_DISKMGMT
+                                          ? "desktop: Disk "
+                                            "Management is admin "
+                                            "only."
+                                          : m == DESK_BACKUP
+                                                ? "desktop: "
+                                                  "Backup is "
+                                                  "admin only."
+                                                : "desktop: Prism "
+                                                  "Security is "
+                                                  "admin only.");
         audit_log_event(m == DESK_POLICY ? "policy-deny"
-                                         : "auditview-deny",
+                        : m == DESK_AUDITVIEW
+                            ? "auditview-deny"
+                            : m == DESK_DISKMGMT
+                                  ? "diskmgmt-deny"
+                                  : m == DESK_BACKUP
+                                        ? "backup-deny"
+                                        : "prismsec-deny",
                         m == DESK_POLICY
                             ? "Policy Editor opened by non-admin"
-                            : "Audit Log Viewer opened by "
-                              "non-admin");
+                            : m == DESK_AUDITVIEW
+                                  ? "Audit Log Viewer opened "
+                                    "by non-admin"
+                                  : m == DESK_DISKMGMT
+                                        ? "Disk Management opened "
+                                          "by non-admin"
+                                        : m == DESK_BACKUP
+                                              ? "Backup opened by "
+                                                "non-admin"
+                                              : "Prism Security "
+                                                "opened by "
+                                                "non-admin");
         size_t p = 0;
         const char *a = L("Admin only.", "管理者のみ開けます");
         while (*a != '\0' && p + 1 < sizeof(desk_notice)) {
@@ -31483,6 +54458,206 @@ static void switch_mode(desktop_mode m) {
     if (m == DESK_AUDITVIEW) {
         auditview_enter();
     }
+    if (m == DESK_DISKMGMT) {
+        diskmgmt_enter();
+    }
+    if (m == DESK_DEVMGR) {
+        devmgr_enter();
+    }
+    if (m == DESK_PERFMON) {
+        perfmon_enter();
+    }
+    if (m == DESK_PRISMSEC) {
+        prismsec_enter();
+    }
+    if (m == DESK_CALCULATOR) {
+        calculator_enter();
+    }
+    if (m == DESK_BACKUP) {
+        backup_enter();
+    }
+    if (m == DESK_PRISMV) {
+        prismv_enter();
+    }
+    if (m == DESK_ARCHIVE) {
+        archive_enter();
+    }
+    if (m == DESK_TODO) {
+        todo_enter();
+    }
+    if (m == DESK_TIMETRACKER) {
+        timetracker_enter();
+    }
+    if (m == DESK_GANTT) {
+        gantt_enter();
+    }
+    if (m == DESK_MINDMAP) {
+        mindmap_enter();
+    }
+    if (m == DESK_DIAGRAM) {
+        diagram_enter();
+    }
+    if (m == DESK_BIZCARD) {
+        bizcard_enter();
+    }
+    if (m == DESK_INVOICE) {
+        invoice_enter();
+    }
+    if (m == DESK_PDFVIEW) {
+        pdfview_enter();
+    }
+    if (m == DESK_PDFEDIT) {
+        pdfedit_enter();
+    }
+    if (m == DESK_CODEEDIT) {
+        codeedit_enter();
+    }
+    if (m == DESK_REGEX) {
+        regex_enter();
+    }
+    if (m == DESK_JSONXML) {
+        jsonxml_enter();
+    }
+    if (m == DESK_HEXEDIT) {
+        hexedit_enter();
+    }
+    if (m == DESK_DIFFVIEW) {
+        diffview_enter();
+    }
+    if (m == DESK_ENCODE) {
+        encode_enter();
+    }
+    if (m == DESK_APICLIENT) {
+        apiclient_enter();
+    }
+    if (m == DESK_DBBROWSER) {
+        dbbrowser_enter();
+    }
+    if (m == DESK_GITCLIENT) {
+        gitclient_enter();
+    }
+    if (m == DESK_PCAPVIEW) {
+        pcapview_enter();
+    }
+    if (m == DESK_STARTUP) {
+        startup_enter();
+    }
+    if (m == DESK_UNINSTALLER) {
+        uninstaller_enter();
+    }
+    if (m == DESK_DISKUSAGE) {
+        diskusage_enter();
+    }
+    if (m == DESK_FILESEARCH) {
+        filesearch_enter();
+    }
+    if (m == DESK_DUPFINDER) {
+        dupfinder_enter();
+    }
+    if (m == DESK_SHREDDER) {
+        shredder_enter();
+    }
+    if (m == DESK_SYSINFO) {
+        sysinfo_enter();
+    }
+    if (m == DESK_FONTMGR) {
+        fontmgr_enter();
+    }
+    if (m == DESK_SCHEDULER) {
+        scheduler_enter();
+    }
+    if (m == DESK_CLIPHIST) {
+        cliphist_enter();
+    }
+    if (m == DESK_VAULT) {
+        vault_enter();
+    }
+    if (m == DESK_PWGEN) {
+        pwgen_enter();
+    }
+    if (m == DESK_FILECRYPT) {
+        filecrypt_enter();
+    }
+    if (m == DESK_TOTPAPP) {
+        totpapp_enter();
+    }
+    if (m == DESK_CERTMGR) {
+        certmgr_enter();
+    }
+    if (m == DESK_FIREWALL) {
+        firewall_enter();
+    }
+    if (m == DESK_SECCHECK) {
+        seccheck_enter();
+    }
+    if (m == DESK_USBKEY) {
+        usbkey_enter();
+    }
+    if (m == DESK_AUDITREPORT) {
+        auditreport_enter();
+    }
+    if (m == DESK_SECNOTES) {
+        secnotes_enter();
+    }
+    if (m == DESK_VNC) {
+        vnc_enter();
+    }
+    if (m == DESK_FTP) {
+        ftp_enter();
+    }
+    if (m == DESK_SPEED) {
+        speed_enter();
+    }
+    if (m == DESK_PORTSCAN) {
+        portscan_enter();
+    }
+    if (m == DESK_DNSLOOK) {
+        dnslook_enter();
+    }
+    if (m == DESK_WOL) {
+        wol_enter();
+    }
+    if (m == DESK_SHARE) {
+        share_enter();
+    }
+    if (m == DESK_TRAFFIC) {
+        traffic_enter();
+    }
+    if (m == DESK_DOWNLOAD) {
+        download_enter();
+    }
+    if (m == DESK_CONNLIST) {
+        connlist_enter();
+    }
+    if (m == DESK_VIDEDIT) {
+        videdit_enter();
+    }
+    if (m == DESK_AUDEDIT) {
+        audedit_enter();
+    }
+    if (m == DESK_SCREC) {
+        screc_enter();
+    }
+    if (m == DESK_SHOTEDIT) {
+        shotedit_enter();
+    }
+    if (m == DESK_IMGCONV) {
+        imgconv_enter();
+    }
+    if (m == DESK_IMGSHRINK) {
+        imgshrink_enter();
+    }
+    if (m == DESK_PHOTOEDIT) {
+        photoedit_enter();
+    }
+    if (m == DESK_TAGEDIT) {
+        tagedit_enter();
+    }
+    if (m == DESK_VIDEO) {
+        /* ランチャーから開いた場合もフレーム列を読み直す
+         * (編集・録画で増えたクリップを拾うため)。 */
+        video_rebuild();
+    }
     if (m == DESK_MAIL) {
         mail_rebuild();
         if (!mail_configured()) {
@@ -31492,6 +54667,132 @@ static void switch_mode(desktop_mode m) {
     }
     if (m == DESK_SETTINGS) {
         settings_gui_enter();
+    }
+    if (m == DESK_PODCAST) {
+        podcast_enter();
+    }
+    if (m == DESK_MEDIALIB) {
+        medialib_enter();
+    }
+    if (m == DESK_SVGEDIT) {
+        svgedit_enter();
+    }
+    if (m == DESK_PIXELEDIT) {
+        pixeledit_enter();
+    }
+    if (m == DESK_PALETTE) {
+        palette_enter();
+    }
+    if (m == DESK_WATERMARK) {
+        watermark_enter();
+    }
+    if (m == DESK_MOSAIC) {
+        mosaic_enter();
+    }
+    if (m == DESK_GIFANIM) {
+        gifanim_enter();
+    }
+    if (m == DESK_QRCODE) {
+        qrcode_enter();
+    }
+    if (m == DESK_BARCODE) {
+        barcode_enter();
+    }
+    if (m == DESK_MODEL3D) {
+        model3d_enter();
+    }
+    if (m == DESK_COLORPICK) {
+        colorpick_enter();
+    }
+    if (m == DESK_DICT) {
+        dict_enter();
+    }
+    if (m == DESK_FLASHCARD) {
+        flashcard_enter();
+    }
+    if (m == DESK_SRS) {
+        srs_enter();
+    }
+    if (m == DESK_FUNCGRAPH) {
+        funcgraph_enter();
+    }
+    if (m == DESK_UNITCONV) {
+        unitconv_enter();
+    }
+    if (m == DESK_PTABLE) {
+        ptable_enter();
+    }
+    if (m == DESK_WORLDMAP) {
+        worldmap_enter();
+    }
+    if (m == DESK_TYPING) {
+        typing_enter();
+    }
+    if (m == DESK_PROGLEARN) {
+        proglearn_enter();
+    }
+    if (m == DESK_BOOKS) {
+        books_enter();
+    }
+    if (m == DESK_READER) {
+        reader_enter();
+    }
+    if (m == DESK_MAGNIFY) {
+        magnify_enter();
+    }
+    if (m == DESK_OSKAPP) {
+        oskapp_enter();
+    }
+    if (m == DESK_TRANSCRIBE) {
+        transcribe_enter();
+    }
+    if (m == DESK_KEYREMAP) {
+        keyremap_enter();
+    }
+    if (m == DESK_CVDSIM) {
+        cvdsim_enter();
+    }
+    if (m == DESK_POINTER) {
+        pointer_enter();
+    }
+    if (m == DESK_BRAILLE) {
+        braille_enter();
+    }
+    if (m == DESK_CAPTIONS) {
+        captions_enter();
+    }
+    if (m == DESK_GESTURE) {
+        gesture_enter();
+    }
+    if (m == DESK_KAKEIBO) {
+        kakeibo_enter();
+    }
+    if (m == DESK_HEALTH) {
+        health_enter();
+    }
+    if (m == DESK_RECIPE) {
+        recipe_enter();
+    }
+    if (m == DESK_WEATHER) {
+        weather_enter();
+    }
+    if (m == DESK_OFFMAP) {
+        offmap_enter();
+    }
+    if (m == DESK_WORLDCLOCK) {
+        worldclock_enter();
+    }
+    if (m == DESK_POMODORO) {
+        pomodoro_enter();
+    }
+    if (m == DESK_ROULETTE) {
+        roulette_enter();
+    }
+    if (m == DESK_EPUB) {
+        epub_enter();
+    }
+    if (m == DESK_BOARDGAMES) {
+        boardgames_enter();
     }
     if (m == DESK_NOTIF) {
         notif_scroll = 0;
@@ -31518,7 +54819,7 @@ static int dock_button_at(int x, int y) {
     }
     const int bw = dock_btn_w();
     const int bh = dock_btn_h();
-    const int gap = 4;
+    const int gap = dock_gap();
     int64_t start = 0;
     int64_t cross = 0;
     int count = dock_layout(&start, &cross);
@@ -32768,6 +56069,178 @@ static void desktop_mouse_click(int x, int y) {
         }
         return;
     }
+    if (desk_mode == DESK_TAGEDIT &&
+        sess_click(DESK_TAGEDIT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PODCAST &&
+        sess_click(DESK_PODCAST, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_MEDIALIB &&
+        sess_click(DESK_MEDIALIB, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SVGEDIT &&
+        sess_click(DESK_SVGEDIT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PIXELEDIT &&
+        sess_click(DESK_PIXELEDIT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PALETTE &&
+        sess_click(DESK_PALETTE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_WATERMARK &&
+        sess_click(DESK_WATERMARK, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_MOSAIC &&
+        sess_click(DESK_MOSAIC, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_GIFANIM &&
+        sess_click(DESK_GIFANIM, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_QRCODE &&
+        sess_click(DESK_QRCODE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_BARCODE &&
+        sess_click(DESK_BARCODE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_MODEL3D &&
+        sess_click(DESK_MODEL3D, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_COLORPICK &&
+        sess_click(DESK_COLORPICK, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_DICT &&
+        sess_click(DESK_DICT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FLASHCARD &&
+        sess_click(DESK_FLASHCARD, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SRS &&
+        sess_click(DESK_SRS, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FUNCGRAPH &&
+        sess_click(DESK_FUNCGRAPH, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_UNITCONV &&
+        sess_click(DESK_UNITCONV, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PTABLE &&
+        sess_click(DESK_PTABLE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_WORLDMAP &&
+        sess_click(DESK_WORLDMAP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_TYPING &&
+        sess_click(DESK_TYPING, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PROGLEARN &&
+        sess_click(DESK_PROGLEARN, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_BOOKS &&
+        sess_click(DESK_BOOKS, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_READER &&
+        sess_click(DESK_READER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_MAGNIFY &&
+        sess_click(DESK_MAGNIFY, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_OSKAPP &&
+        sess_click(DESK_OSKAPP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_TRANSCRIBE &&
+        sess_click(DESK_TRANSCRIBE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_KEYREMAP &&
+        sess_click(DESK_KEYREMAP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_CVDSIM &&
+        sess_click(DESK_CVDSIM, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_POINTER &&
+        sess_click(DESK_POINTER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_BRAILLE &&
+        sess_click(DESK_BRAILLE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_CAPTIONS &&
+        sess_click(DESK_CAPTIONS, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_GESTURE &&
+        sess_click(DESK_GESTURE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_KAKEIBO &&
+        sess_click(DESK_KAKEIBO, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_HEALTH &&
+        sess_click(DESK_HEALTH, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_RECIPE &&
+        sess_click(DESK_RECIPE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_WEATHER &&
+        sess_click(DESK_WEATHER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_OFFMAP &&
+        sess_click(DESK_OFFMAP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_WORLDCLOCK &&
+        sess_click(DESK_WORLDCLOCK, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_POMODORO &&
+        sess_click(DESK_POMODORO, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_ROULETTE &&
+        sess_click(DESK_ROULETTE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_EPUB &&
+        sess_click(DESK_EPUB, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_BOARDGAMES &&
+        sess_click(DESK_BOARDGAMES, x, y)) {
+        return;
+    }
     if (desk_mode == DESK_INSTALLER &&
         sess_click(DESK_INSTALLER, x, y)) {
         /* 分離版: クリックはゲストが自分の記録した
@@ -32792,6 +56265,316 @@ static void desktop_mouse_click(int x, int y) {
         sess_click(DESK_AUDITVIEW, x, y)) {
         /* 分離版が唯一の実体。セッションが無ければ
          * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_DISKMGMT &&
+        sess_click(DESK_DISKMGMT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_DEVMGR &&
+        sess_click(DESK_DEVMGR, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_PERFMON &&
+        sess_click(DESK_PERFMON, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_PRISMSEC &&
+        sess_click(DESK_PRISMSEC, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_CALCULATOR &&
+        sess_click(DESK_CALCULATOR, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_BACKUP &&
+        sess_click(DESK_BACKUP, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_PRISMV &&
+        sess_click(DESK_PRISMV, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_ARCHIVE &&
+        sess_click(DESK_ARCHIVE, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_TODO &&
+        sess_click(DESK_TODO, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_TIMETRACKER &&
+        sess_click(DESK_TIMETRACKER, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_GANTT &&
+        sess_click(DESK_GANTT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_MINDMAP &&
+        sess_click(DESK_MINDMAP, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_DIAGRAM &&
+        sess_click(DESK_DIAGRAM, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_BIZCARD &&
+        sess_click(DESK_BIZCARD, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_INVOICE &&
+        sess_click(DESK_INVOICE, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_PDFVIEW &&
+        sess_click(DESK_PDFVIEW, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_PDFEDIT &&
+        sess_click(DESK_PDFEDIT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_CODEEDIT &&
+        sess_click(DESK_CODEEDIT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_REGEX &&
+        sess_click(DESK_REGEX, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_JSONXML &&
+        sess_click(DESK_JSONXML, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_HEXEDIT &&
+        sess_click(DESK_HEXEDIT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_DIFFVIEW &&
+        sess_click(DESK_DIFFVIEW, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_ENCODE &&
+        sess_click(DESK_ENCODE, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_APICLIENT &&
+        sess_click(DESK_APICLIENT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_DBBROWSER &&
+        sess_click(DESK_DBBROWSER, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_GITCLIENT &&
+        sess_click(DESK_GITCLIENT, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_PCAPVIEW &&
+        sess_click(DESK_PCAPVIEW, x, y)) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * 何もしない (内蔵版は無い)。 */
+        return;
+    }
+    if (desk_mode == DESK_STARTUP &&
+        sess_click(DESK_STARTUP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_UNINSTALLER &&
+        sess_click(DESK_UNINSTALLER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_DISKUSAGE &&
+        sess_click(DESK_DISKUSAGE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FILESEARCH &&
+        sess_click(DESK_FILESEARCH, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_DUPFINDER &&
+        sess_click(DESK_DUPFINDER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SHREDDER &&
+        sess_click(DESK_SHREDDER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SYSINFO &&
+        sess_click(DESK_SYSINFO, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FONTMGR &&
+        sess_click(DESK_FONTMGR, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SCHEDULER &&
+        sess_click(DESK_SCHEDULER, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_CLIPHIST &&
+        sess_click(DESK_CLIPHIST, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_VAULT &&
+        sess_click(DESK_VAULT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PWGEN &&
+        sess_click(DESK_PWGEN, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FILECRYPT &&
+        sess_click(DESK_FILECRYPT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_TOTPAPP &&
+        sess_click(DESK_TOTPAPP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_CERTMGR &&
+        sess_click(DESK_CERTMGR, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FIREWALL &&
+        sess_click(DESK_FIREWALL, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SECCHECK &&
+        sess_click(DESK_SECCHECK, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_USBKEY &&
+        sess_click(DESK_USBKEY, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_AUDITREPORT &&
+        sess_click(DESK_AUDITREPORT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SECNOTES &&
+        sess_click(DESK_SECNOTES, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_VNC &&
+        sess_click(DESK_VNC, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_FTP &&
+        sess_click(DESK_FTP, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SPEED &&
+        sess_click(DESK_SPEED, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PORTSCAN &&
+        sess_click(DESK_PORTSCAN, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_DNSLOOK &&
+        sess_click(DESK_DNSLOOK, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_WOL &&
+        sess_click(DESK_WOL, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SHARE &&
+        sess_click(DESK_SHARE, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_TRAFFIC &&
+        sess_click(DESK_TRAFFIC, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_DOWNLOAD &&
+        sess_click(DESK_DOWNLOAD, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_CONNLIST &&
+        sess_click(DESK_CONNLIST, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_VIDEDIT &&
+        sess_click(DESK_VIDEDIT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_AUDEDIT &&
+        sess_click(DESK_AUDEDIT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SCREC &&
+        sess_click(DESK_SCREC, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_SHOTEDIT &&
+        sess_click(DESK_SHOTEDIT, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_IMGCONV &&
+        sess_click(DESK_IMGCONV, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_IMGSHRINK &&
+        sess_click(DESK_IMGSHRINK, x, y)) {
+        return;
+    }
+    if (desk_mode == DESK_PHOTOEDIT &&
+        sess_click(DESK_PHOTOEDIT, x, y)) {
         return;
     }
     if (desk_mode == DESK_INSTALLER &&
@@ -33212,6 +56995,35 @@ static void draw_drag_chip(void) {
  * 処理は desk_contain_fault (描画側と共用)。 */
 static void desktop_mouse_poll_inner(void);
 
+/* 滞留クリック (97/110): カーソルが許容半径内に
+ * pointer_dwell_ms 静止したら左クリックを 1 回
+ * 発火する。ボタン押下中・ドラッグ中は発火せず、
+ * 発火後は大きく動くまで再発火しない (判定は
+ * ptrassistcore)。マウスが動いていない間も
+ * desktop_mouse_poll が繰り返し呼ばれるので、
+ * ここで時刻を見て発火できる。 */
+static void pointer_dwell_check(int buttons) {
+    if (desk_settings.pointer_dwell_ms <= 0 ||
+        desk_mode == DESK_SHOOTER) {
+        return;
+    }
+    int blocked = buttons != 0 || drag_active ||
+                  drag_pending || win_drag >= 0 ||
+                  launcher_scroll_drag;
+    if (ptr_dwell_update(&pointer_dwell, mouse_x, mouse_y,
+                         ui_now_ms(),
+                         desk_settings.pointer_dwell_ms,
+                         blocked)) {
+        serial_write("pointer: dwell click ");
+        serial_write_num(mouse_x);
+        serial_write(" ");
+        serial_write_num(mouse_y);
+        serial_write_line("");
+        desktop_mouse_click(mouse_x, mouse_y);
+        desktop_redraw();
+    }
+}
+
 void desktop_mouse_poll(void) {
     if (appguard_enter() != 0) {
         desk_contain_fault("mouse");
@@ -33246,6 +57058,9 @@ static void desktop_mouse_poll_inner(void) {
         }
     }
     if (!have) {
+        /* 動きが無くても滞留クリックの時刻判定は進める。 */
+        mouse_position(&mouse_x, &mouse_y);
+        pointer_dwell_check(mouse_prev_buttons);
         return;
     }
     if (desk_mode == DESK_SHOOTER) {
@@ -33303,6 +57118,27 @@ static void desktop_mouse_poll_inner(void) {
     int left_pressed = (buttons & 1) && !(mouse_prev_buttons & 1);
     int right_pressed = (buttons & 2) && !(mouse_prev_buttons & 2);
     mouse_prev_buttons = buttons;
+    /* ジェスチャー (100/110): 右ボタンドラッグの方向
+     * パターンを追跡する。パターンができたら離した
+     * ときに割り当て操作を実行し、メニューは開かない。
+     * なぞらなければ従来どおり右クリックメニュー。 */
+    static gest_track gest;
+    static int gest_tracking;
+    int right_click = 0;
+    if (right_pressed) {
+        gest_track_begin(&gest, mouse_x, mouse_y);
+        gest_tracking = 1;
+    } else if (gest_tracking && (buttons & 2)) {
+        gest_track_move(&gest, mouse_x, mouse_y);
+    } else if (gest_tracking && !(buttons & 2)) {
+        gest_tracking = 0;
+        if (gest_track_end(&gest) > 0) {
+            gesture_execute(gest.pattern);
+            desktop_redraw();
+            return;
+        }
+        right_click = 1;
+    }
     /* ランチャーのスクロールバー: ドラッグ追跡とホイール。
      * ホイールはパネルの上にあるときだけ効く (奥へ回すと
      * 上の行へ、手前へ回すと下の行へ、1 ノッチ 1 行)。 */
@@ -33419,7 +57255,7 @@ static void desktop_mouse_poll_inner(void) {
             desktop_redraw();
         }
     }
-    if (right_pressed) {
+    if (right_click) {
         if (menu_active) {
             menu_active = 0;
             desktop_redraw();
@@ -33480,6 +57316,13 @@ static void desktop_mouse_poll_inner(void) {
     }
     if (left_pressed) {
         desktop_mouse_click(mouse_x, mouse_y);
+    }
+    if (left_pressed || right_pressed) {
+        /* 物理クリック直後に滞留で二重に押さない。 */
+        ptr_dwell_mark_fired(&pointer_dwell, mouse_x,
+                             mouse_y, ui_now_ms());
+    } else {
+        pointer_dwell_check(buttons);
     }
     desktop_redraw();
 }
@@ -33582,6 +57425,648 @@ static void launch_action(int a) {
             break;
         }
         switch_mode(DESK_AUDITVIEW);
+        break;
+    case PRISM_ACT_DISKMGMT:
+        if (!desk_mode_visible(DESK_DISKMGMT)) {
+            break;
+        }
+        switch_mode(DESK_DISKMGMT);
+        break;
+    case PRISM_ACT_DEVMGR:
+        if (!desk_mode_visible(DESK_DEVMGR)) {
+            break;
+        }
+        switch_mode(DESK_DEVMGR);
+        break;
+    case PRISM_ACT_PERFMON:
+        if (!desk_mode_visible(DESK_PERFMON)) {
+            break;
+        }
+        switch_mode(DESK_PERFMON);
+        break;
+    case PRISM_ACT_PRISMSEC:
+        if (!desk_mode_visible(DESK_PRISMSEC)) {
+            break;
+        }
+        switch_mode(DESK_PRISMSEC);
+        break;
+    case PRISM_ACT_CALCULATOR:
+        if (!desk_mode_visible(DESK_CALCULATOR)) {
+            break;
+        }
+        switch_mode(DESK_CALCULATOR);
+        break;
+    case PRISM_ACT_BACKUP:
+        if (!desk_mode_visible(DESK_BACKUP)) {
+            break;
+        }
+        switch_mode(DESK_BACKUP);
+        break;
+    case PRISM_ACT_PRISMV:
+        if (!desk_mode_visible(DESK_PRISMV)) {
+            break;
+        }
+        switch_mode(DESK_PRISMV);
+        break;
+    case PRISM_ACT_ARCHIVE:
+        if (!desk_mode_visible(DESK_ARCHIVE)) {
+            break;
+        }
+        switch_mode(DESK_ARCHIVE);
+        break;
+    case PRISM_ACT_TODO:
+        if (!desk_mode_visible(DESK_TODO)) {
+            break;
+        }
+        switch_mode(DESK_TODO);
+        break;
+    case PRISM_ACT_TIMETRACKER:
+        if (!desk_mode_visible(DESK_TIMETRACKER)) {
+            break;
+        }
+        switch_mode(DESK_TIMETRACKER);
+        break;
+    case PRISM_ACT_GANTT:
+        if (!desk_mode_visible(DESK_GANTT)) {
+            break;
+        }
+        switch_mode(DESK_GANTT);
+        break;
+    case PRISM_ACT_MINDMAP:
+        if (!desk_mode_visible(DESK_MINDMAP)) {
+            break;
+        }
+        switch_mode(DESK_MINDMAP);
+        break;
+    case PRISM_ACT_DIAGRAM:
+        if (!desk_mode_visible(DESK_DIAGRAM)) {
+            break;
+        }
+        switch_mode(DESK_DIAGRAM);
+        break;
+    case PRISM_ACT_BIZCARD:
+        if (!desk_mode_visible(DESK_BIZCARD)) {
+            break;
+        }
+        switch_mode(DESK_BIZCARD);
+        break;
+    case PRISM_ACT_INVOICE:
+        if (!desk_mode_visible(DESK_INVOICE)) {
+            break;
+        }
+        switch_mode(DESK_INVOICE);
+        break;
+    case PRISM_ACT_PDFVIEW:
+        if (!desk_mode_visible(DESK_PDFVIEW)) {
+            break;
+        }
+        switch_mode(DESK_PDFVIEW);
+        break;
+    case PRISM_ACT_PDFEDIT:
+        if (!desk_mode_visible(DESK_PDFEDIT)) {
+            break;
+        }
+        switch_mode(DESK_PDFEDIT);
+        break;
+    case PRISM_ACT_CODEEDIT:
+        if (!desk_mode_visible(DESK_CODEEDIT)) {
+            break;
+        }
+        switch_mode(DESK_CODEEDIT);
+        break;
+    case PRISM_ACT_REGEX:
+        if (!desk_mode_visible(DESK_REGEX)) {
+            break;
+        }
+        switch_mode(DESK_REGEX);
+        break;
+    case PRISM_ACT_JSONXML:
+        if (!desk_mode_visible(DESK_JSONXML)) {
+            break;
+        }
+        switch_mode(DESK_JSONXML);
+        break;
+    case PRISM_ACT_HEXEDIT:
+        if (!desk_mode_visible(DESK_HEXEDIT)) {
+            break;
+        }
+        switch_mode(DESK_HEXEDIT);
+        break;
+    case PRISM_ACT_DIFFVIEW:
+        if (!desk_mode_visible(DESK_DIFFVIEW)) {
+            break;
+        }
+        switch_mode(DESK_DIFFVIEW);
+        break;
+    case PRISM_ACT_ENCODE:
+        if (!desk_mode_visible(DESK_ENCODE)) {
+            break;
+        }
+        switch_mode(DESK_ENCODE);
+        break;
+    case PRISM_ACT_APICLIENT:
+        if (!desk_mode_visible(DESK_APICLIENT)) {
+            break;
+        }
+        switch_mode(DESK_APICLIENT);
+        break;
+    case PRISM_ACT_DBBROWSER:
+        if (!desk_mode_visible(DESK_DBBROWSER)) {
+            break;
+        }
+        switch_mode(DESK_DBBROWSER);
+        break;
+    case PRISM_ACT_GITCLIENT:
+        if (!desk_mode_visible(DESK_GITCLIENT)) {
+            break;
+        }
+        switch_mode(DESK_GITCLIENT);
+        break;
+    case PRISM_ACT_PCAPVIEW:
+        if (!desk_mode_visible(DESK_PCAPVIEW)) {
+            break;
+        }
+        switch_mode(DESK_PCAPVIEW);
+        break;
+    case PRISM_ACT_STARTUP:
+        if (!desk_mode_visible(DESK_STARTUP)) {
+            break;
+        }
+        switch_mode(DESK_STARTUP);
+        break;
+    case PRISM_ACT_UNINSTALLER:
+        if (!desk_mode_visible(DESK_UNINSTALLER)) {
+            break;
+        }
+        switch_mode(DESK_UNINSTALLER);
+        break;
+    case PRISM_ACT_DISKUSAGE:
+        if (!desk_mode_visible(DESK_DISKUSAGE)) {
+            break;
+        }
+        switch_mode(DESK_DISKUSAGE);
+        break;
+    case PRISM_ACT_FILESEARCH:
+        if (!desk_mode_visible(DESK_FILESEARCH)) {
+            break;
+        }
+        switch_mode(DESK_FILESEARCH);
+        break;
+    case PRISM_ACT_DUPFINDER:
+        if (!desk_mode_visible(DESK_DUPFINDER)) {
+            break;
+        }
+        switch_mode(DESK_DUPFINDER);
+        break;
+    case PRISM_ACT_SHREDDER:
+        if (!desk_mode_visible(DESK_SHREDDER)) {
+            break;
+        }
+        switch_mode(DESK_SHREDDER);
+        break;
+    case PRISM_ACT_SYSINFO:
+        if (!desk_mode_visible(DESK_SYSINFO)) {
+            break;
+        }
+        switch_mode(DESK_SYSINFO);
+        break;
+    case PRISM_ACT_FONTMGR:
+        if (!desk_mode_visible(DESK_FONTMGR)) {
+            break;
+        }
+        switch_mode(DESK_FONTMGR);
+        break;
+    case PRISM_ACT_SCHEDULER:
+        if (!desk_mode_visible(DESK_SCHEDULER)) {
+            break;
+        }
+        switch_mode(DESK_SCHEDULER);
+        break;
+    case PRISM_ACT_CLIPHIST:
+        if (!desk_mode_visible(DESK_CLIPHIST)) {
+            break;
+        }
+        switch_mode(DESK_CLIPHIST);
+        break;
+    case PRISM_ACT_VAULT:
+        if (!desk_mode_visible(DESK_VAULT)) {
+            break;
+        }
+        switch_mode(DESK_VAULT);
+        break;
+    case PRISM_ACT_PWGEN:
+        if (!desk_mode_visible(DESK_PWGEN)) {
+            break;
+        }
+        switch_mode(DESK_PWGEN);
+        break;
+    case PRISM_ACT_FILECRYPT:
+        if (!desk_mode_visible(DESK_FILECRYPT)) {
+            break;
+        }
+        switch_mode(DESK_FILECRYPT);
+        break;
+    case PRISM_ACT_TOTPAPP:
+        if (!desk_mode_visible(DESK_TOTPAPP)) {
+            break;
+        }
+        switch_mode(DESK_TOTPAPP);
+        break;
+    case PRISM_ACT_CERTMGR:
+        if (!desk_mode_visible(DESK_CERTMGR)) {
+            break;
+        }
+        switch_mode(DESK_CERTMGR);
+        break;
+    case PRISM_ACT_FIREWALL:
+        if (!desk_mode_visible(DESK_FIREWALL)) {
+            break;
+        }
+        switch_mode(DESK_FIREWALL);
+        break;
+    case PRISM_ACT_SECCHECK:
+        if (!desk_mode_visible(DESK_SECCHECK)) {
+            break;
+        }
+        switch_mode(DESK_SECCHECK);
+        break;
+    case PRISM_ACT_USBKEY:
+        if (!desk_mode_visible(DESK_USBKEY)) {
+            break;
+        }
+        switch_mode(DESK_USBKEY);
+        break;
+    case PRISM_ACT_AUDITREPORT:
+        if (!desk_mode_visible(DESK_AUDITREPORT)) {
+            break;
+        }
+        switch_mode(DESK_AUDITREPORT);
+        break;
+    case PRISM_ACT_SECNOTES:
+        if (!desk_mode_visible(DESK_SECNOTES)) {
+            break;
+        }
+        switch_mode(DESK_SECNOTES);
+        break;
+    case PRISM_ACT_VNC:
+        if (!desk_mode_visible(DESK_VNC)) {
+            break;
+        }
+        switch_mode(DESK_VNC);
+        break;
+    case PRISM_ACT_FTP:
+        if (!desk_mode_visible(DESK_FTP)) {
+            break;
+        }
+        switch_mode(DESK_FTP);
+        break;
+    case PRISM_ACT_SPEED:
+        if (!desk_mode_visible(DESK_SPEED)) {
+            break;
+        }
+        switch_mode(DESK_SPEED);
+        break;
+    case PRISM_ACT_PORTSCAN:
+        if (!desk_mode_visible(DESK_PORTSCAN)) {
+            break;
+        }
+        switch_mode(DESK_PORTSCAN);
+        break;
+    case PRISM_ACT_DNSLOOK:
+        if (!desk_mode_visible(DESK_DNSLOOK)) {
+            break;
+        }
+        switch_mode(DESK_DNSLOOK);
+        break;
+    case PRISM_ACT_WOL:
+        if (!desk_mode_visible(DESK_WOL)) {
+            break;
+        }
+        switch_mode(DESK_WOL);
+        break;
+    case PRISM_ACT_SHARE:
+        if (!desk_mode_visible(DESK_SHARE)) {
+            break;
+        }
+        switch_mode(DESK_SHARE);
+        break;
+    case PRISM_ACT_TRAFFIC:
+        if (!desk_mode_visible(DESK_TRAFFIC)) {
+            break;
+        }
+        switch_mode(DESK_TRAFFIC);
+        break;
+    case PRISM_ACT_DOWNLOAD:
+        if (!desk_mode_visible(DESK_DOWNLOAD)) {
+            break;
+        }
+        switch_mode(DESK_DOWNLOAD);
+        break;
+    case PRISM_ACT_CONNLIST:
+        if (!desk_mode_visible(DESK_CONNLIST)) {
+            break;
+        }
+        switch_mode(DESK_CONNLIST);
+        break;
+    case PRISM_ACT_VIDEDIT:
+        if (!desk_mode_visible(DESK_VIDEDIT)) {
+            break;
+        }
+        switch_mode(DESK_VIDEDIT);
+        break;
+    case PRISM_ACT_AUDEDIT:
+        if (!desk_mode_visible(DESK_AUDEDIT)) {
+            break;
+        }
+        switch_mode(DESK_AUDEDIT);
+        break;
+    case PRISM_ACT_SCREC:
+        if (!desk_mode_visible(DESK_SCREC)) {
+            break;
+        }
+        switch_mode(DESK_SCREC);
+        break;
+    case PRISM_ACT_SHOTEDIT:
+        if (!desk_mode_visible(DESK_SHOTEDIT)) {
+            break;
+        }
+        switch_mode(DESK_SHOTEDIT);
+        break;
+    case PRISM_ACT_IMGCONV:
+        if (!desk_mode_visible(DESK_IMGCONV)) {
+            break;
+        }
+        switch_mode(DESK_IMGCONV);
+        break;
+    case PRISM_ACT_IMGSHRINK:
+        if (!desk_mode_visible(DESK_IMGSHRINK)) {
+            break;
+        }
+        switch_mode(DESK_IMGSHRINK);
+        break;
+    case PRISM_ACT_PHOTOEDIT:
+        if (!desk_mode_visible(DESK_PHOTOEDIT)) {
+            break;
+        }
+        switch_mode(DESK_PHOTOEDIT);
+        break;
+    case PRISM_ACT_TAGEDIT:
+        if (!desk_mode_visible(DESK_TAGEDIT)) {
+            break;
+        }
+        switch_mode(DESK_TAGEDIT);
+        break;
+    case PRISM_ACT_PODCAST:
+        if (!desk_mode_visible(DESK_PODCAST)) {
+            break;
+        }
+        switch_mode(DESK_PODCAST);
+        break;
+    case PRISM_ACT_MEDIALIB:
+        if (!desk_mode_visible(DESK_MEDIALIB)) {
+            break;
+        }
+        switch_mode(DESK_MEDIALIB);
+        break;
+    case PRISM_ACT_SVGEDIT:
+        if (!desk_mode_visible(DESK_SVGEDIT)) {
+            break;
+        }
+        switch_mode(DESK_SVGEDIT);
+        break;
+    case PRISM_ACT_PIXELEDIT:
+        if (!desk_mode_visible(DESK_PIXELEDIT)) {
+            break;
+        }
+        switch_mode(DESK_PIXELEDIT);
+        break;
+    case PRISM_ACT_PALETTE:
+        if (!desk_mode_visible(DESK_PALETTE)) {
+            break;
+        }
+        switch_mode(DESK_PALETTE);
+        break;
+    case PRISM_ACT_WATERMARK:
+        if (!desk_mode_visible(DESK_WATERMARK)) {
+            break;
+        }
+        switch_mode(DESK_WATERMARK);
+        break;
+    case PRISM_ACT_MOSAIC:
+        if (!desk_mode_visible(DESK_MOSAIC)) {
+            break;
+        }
+        switch_mode(DESK_MOSAIC);
+        break;
+    case PRISM_ACT_GIFANIM:
+        if (!desk_mode_visible(DESK_GIFANIM)) {
+            break;
+        }
+        switch_mode(DESK_GIFANIM);
+        break;
+    case PRISM_ACT_QRCODE:
+        if (!desk_mode_visible(DESK_QRCODE)) {
+            break;
+        }
+        switch_mode(DESK_QRCODE);
+        break;
+    case PRISM_ACT_BARCODE:
+        if (!desk_mode_visible(DESK_BARCODE)) {
+            break;
+        }
+        switch_mode(DESK_BARCODE);
+        break;
+    case PRISM_ACT_MODEL3D:
+        if (!desk_mode_visible(DESK_MODEL3D)) {
+            break;
+        }
+        switch_mode(DESK_MODEL3D);
+        break;
+    case PRISM_ACT_COLORPICK:
+        if (!desk_mode_visible(DESK_COLORPICK)) {
+            break;
+        }
+        switch_mode(DESK_COLORPICK);
+        break;
+    case PRISM_ACT_DICT:
+        if (!desk_mode_visible(DESK_DICT)) {
+            break;
+        }
+        switch_mode(DESK_DICT);
+        break;
+    case PRISM_ACT_FLASHCARD:
+        if (!desk_mode_visible(DESK_FLASHCARD)) {
+            break;
+        }
+        switch_mode(DESK_FLASHCARD);
+        break;
+    case PRISM_ACT_SRS:
+        if (!desk_mode_visible(DESK_SRS)) {
+            break;
+        }
+        switch_mode(DESK_SRS);
+        break;
+    case PRISM_ACT_FUNCGRAPH:
+        if (!desk_mode_visible(DESK_FUNCGRAPH)) {
+            break;
+        }
+        switch_mode(DESK_FUNCGRAPH);
+        break;
+    case PRISM_ACT_UNITCONV:
+        if (!desk_mode_visible(DESK_UNITCONV)) {
+            break;
+        }
+        switch_mode(DESK_UNITCONV);
+        break;
+    case PRISM_ACT_PTABLE:
+        if (!desk_mode_visible(DESK_PTABLE)) {
+            break;
+        }
+        switch_mode(DESK_PTABLE);
+        break;
+    case PRISM_ACT_WORLDMAP:
+        if (!desk_mode_visible(DESK_WORLDMAP)) {
+            break;
+        }
+        switch_mode(DESK_WORLDMAP);
+        break;
+    case PRISM_ACT_TYPING:
+        if (!desk_mode_visible(DESK_TYPING)) {
+            break;
+        }
+        switch_mode(DESK_TYPING);
+        break;
+    case PRISM_ACT_PROGLEARN:
+        if (!desk_mode_visible(DESK_PROGLEARN)) {
+            break;
+        }
+        switch_mode(DESK_PROGLEARN);
+        break;
+    case PRISM_ACT_BOOKS:
+        if (!desk_mode_visible(DESK_BOOKS)) {
+            break;
+        }
+        switch_mode(DESK_BOOKS);
+        break;
+    case PRISM_ACT_READER:
+        if (!desk_mode_visible(DESK_READER)) {
+            break;
+        }
+        switch_mode(DESK_READER);
+        break;
+    case PRISM_ACT_MAGNIFY:
+        if (!desk_mode_visible(DESK_MAGNIFY)) {
+            break;
+        }
+        switch_mode(DESK_MAGNIFY);
+        break;
+    case PRISM_ACT_OSKAPP:
+        if (!desk_mode_visible(DESK_OSKAPP)) {
+            break;
+        }
+        switch_mode(DESK_OSKAPP);
+        break;
+    case PRISM_ACT_TRANSCRIBE:
+        if (!desk_mode_visible(DESK_TRANSCRIBE)) {
+            break;
+        }
+        switch_mode(DESK_TRANSCRIBE);
+        break;
+    case PRISM_ACT_KEYREMAP:
+        if (!desk_mode_visible(DESK_KEYREMAP)) {
+            break;
+        }
+        switch_mode(DESK_KEYREMAP);
+        break;
+    case PRISM_ACT_CVDSIM:
+        if (!desk_mode_visible(DESK_CVDSIM)) {
+            break;
+        }
+        switch_mode(DESK_CVDSIM);
+        break;
+    case PRISM_ACT_POINTER:
+        if (!desk_mode_visible(DESK_POINTER)) {
+            break;
+        }
+        switch_mode(DESK_POINTER);
+        break;
+    case PRISM_ACT_BRAILLE:
+        if (!desk_mode_visible(DESK_BRAILLE)) {
+            break;
+        }
+        switch_mode(DESK_BRAILLE);
+        break;
+    case PRISM_ACT_CAPTIONS:
+        if (!desk_mode_visible(DESK_CAPTIONS)) {
+            break;
+        }
+        switch_mode(DESK_CAPTIONS);
+        break;
+    case PRISM_ACT_GESTURE:
+        if (!desk_mode_visible(DESK_GESTURE)) {
+            break;
+        }
+        switch_mode(DESK_GESTURE);
+        break;
+    case PRISM_ACT_KAKEIBO:
+        if (!desk_mode_visible(DESK_KAKEIBO)) {
+            break;
+        }
+        switch_mode(DESK_KAKEIBO);
+        break;
+    case PRISM_ACT_HEALTH:
+        if (!desk_mode_visible(DESK_HEALTH)) {
+            break;
+        }
+        switch_mode(DESK_HEALTH);
+        break;
+    case PRISM_ACT_RECIPE:
+        if (!desk_mode_visible(DESK_RECIPE)) {
+            break;
+        }
+        switch_mode(DESK_RECIPE);
+        break;
+    case PRISM_ACT_WEATHER:
+        if (!desk_mode_visible(DESK_WEATHER)) {
+            break;
+        }
+        switch_mode(DESK_WEATHER);
+        break;
+    case PRISM_ACT_OFFMAP:
+        if (!desk_mode_visible(DESK_OFFMAP)) {
+            break;
+        }
+        switch_mode(DESK_OFFMAP);
+        break;
+    case PRISM_ACT_WORLDCLOCK:
+        if (!desk_mode_visible(DESK_WORLDCLOCK)) {
+            break;
+        }
+        switch_mode(DESK_WORLDCLOCK);
+        break;
+    case PRISM_ACT_POMODORO:
+        if (!desk_mode_visible(DESK_POMODORO)) {
+            break;
+        }
+        switch_mode(DESK_POMODORO);
+        break;
+    case PRISM_ACT_ROULETTE:
+        if (!desk_mode_visible(DESK_ROULETTE)) {
+            break;
+        }
+        switch_mode(DESK_ROULETTE);
+        break;
+    case PRISM_ACT_EPUB:
+        if (!desk_mode_visible(DESK_EPUB)) {
+            break;
+        }
+        switch_mode(DESK_EPUB);
+        break;
+    case PRISM_ACT_BOARDGAMES:
+        if (!desk_mode_visible(DESK_BOARDGAMES)) {
+            break;
+        }
+        switch_mode(DESK_BOARDGAMES);
         break;
     case PRISM_ACT_MAIL:
         if (!desk_mode_visible(DESK_MAIL)) {
@@ -34603,6 +59088,11 @@ static int desktop_handle_key_inner(int c) {
     if (desk_locked) {
         return lock_key(c);
     }
+    /* USB認証キーの PIN確認 / 回復コード表示中はキーを
+     * シェルで占有する (秘密をゲストへ渡さない)。 */
+    if (desk_mode == DESK_USBKEY && usbkey_overlay_key(c)) {
+        return 1;
+    }
     /* Ctrl+U: スクリーンショット (どのアプリでも)。 */
     if (c == PRISM_KEY_CTRL_LETTER_BASE + ('u' - 'a')) {
         desktop_screenshot();
@@ -34930,6 +59420,200 @@ static int desktop_handle_key_inner(int c) {
         desktop_refresh_console();
         return 1;
     }
+    if (desk_mode == DESK_CODEEDIT && c == 0xA2 &&
+        sess_key(DESK_CODEEDIT, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_REGEX && c == 0xA2 &&
+        sess_key(DESK_REGEX, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_JSONXML && c == 0xA2 &&
+        sess_key(DESK_JSONXML, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_HEXEDIT && c == 0xA2 &&
+        sess_key(DESK_HEXEDIT, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_DIFFVIEW && c == 0xA2 &&
+        sess_key(DESK_DIFFVIEW, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_ENCODE && c == 0xA2 &&
+        sess_key(DESK_ENCODE, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_APICLIENT && c == 0xA2 &&
+        sess_key(DESK_APICLIENT, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_DBBROWSER && c == 0xA2 &&
+        sess_key(DESK_DBBROWSER, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_GITCLIENT && c == 0xA2 &&
+        sess_key(DESK_GITCLIENT, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_PCAPVIEW && c == 0xA2 &&
+        sess_key(DESK_PCAPVIEW, c)) {
+        /* 分離版: 貼り付けはゲストがテキストクリップ
+         * ボード (シェル保持) から行う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_SECNOTES &&
+        (c == 0xA2 || c == 0xC2) &&
+        secnotes_secret_key(c)) {
+        /* 秘密メモの編集中は Ctrl+V = 貼り付け、
+         * Ctrl+S = 保存 (平文を含むためシェル側で
+         * 処理し、ゲストへは渡さない)。Ctrl+S は
+         * タスクマネージャーの起動キーより優先する。
+         * 一覧では従来どおり起動キーに回る。 */
+        return 1;
+    }
+    if (desk_mode == DESK_VNC && vnc_connected &&
+        c == 0xC0 && sess_key(DESK_VNC, c)) {
+        /* リモートデスクトップ接続中の Ctrl+Q は切断
+         * (レコーダーの起動キーより優先する)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_FTP && ftp_connected &&
+        c == 0xC0 && sess_key(DESK_FTP, c)) {
+        /* FTP 接続中の Ctrl+Q は切断
+         * (レコーダーの起動キーより優先する)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_FTP && ftp_secret_key(c)) {
+        return 1;
+    }
+    if (desk_mode == DESK_PORTSCAN &&
+        (c == DESK_KEY_F6 || c == 0xB2) &&
+        sess_key(DESK_PORTSCAN, c)) {
+        /* 保存 (F6) とコピー (Ctrl+C) はゲストが扱う
+         * (全体の F6 保存・行コピーより優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_DNSLOOK &&
+        (c == DESK_KEY_F6 || c == 0xB2) &&
+        sess_key(DESK_DNSLOOK, c)) {
+        /* 保存 (F6) とコピー (Ctrl+C) はゲストが扱う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_WOL &&
+        (c == DESK_KEY_F6 || c == DESK_KEY_F2) &&
+        sess_key(DESK_WOL, c)) {
+        /* 登録 (F6) と削除 (F2) はゲストが扱う
+         * (全体の起動キーより優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_TAGEDIT &&
+        c == DESK_KEY_F5 &&
+        sess_key(DESK_TAGEDIT, c)) {
+        /* 再生 (F5) はゲストが扱う (起動キーより優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_MEDIALIB &&
+        c == DESK_KEY_F2 &&
+        sess_key(DESK_MEDIALIB, c)) {
+        /* 分類切替 (F2) はゲストが扱う (起動キーより優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_SHARE && c == 0xB2 &&
+        sess_key(DESK_SHARE, c)) {
+        /* URL コピー (Ctrl+C) はゲストが扱う。 */
+        return 1;
+    }
+    if (desk_mode == DESK_QRCODE &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_QRCODE, c)) {
+        /* BMP 保存 (F6) はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_BARCODE &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_BARCODE, c)) {
+        /* BMP 保存 (F6) はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_MODEL3D &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_MODEL3D, c)) {
+        /* F6 はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_COLORPICK &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_COLORPICK, c)) {
+        /* F6 はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_DICT &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_DICT, c)) {
+        /* F6 はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_FLASHCARD &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_FLASHCARD, c)) {
+        /* F6 はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_SRS &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_SRS, c)) {
+        /* F6 はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_BRAILLE &&
+        (c == DESK_KEY_F2 || c == DESK_KEY_F3 ||
+         c == DESK_KEY_F6) &&
+        sess_key(DESK_BRAILLE, c)) {
+        /* サンプル (F2)・消去 (F3)・保存 (F6) は
+         * ゲストが扱う (起動キーより優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_PROGLEARN &&
+        c == DESK_KEY_F6 &&
+        sess_key(DESK_PROGLEARN, c)) {
+        /* 実行 (F6) はゲストが扱う
+         * (全体の F6 保存より優先)。 */
+        return 1;
+    }
+    if (desk_mode == DESK_TOTPAPP && c == 0xA2 &&
+        totpapp_secret_key(c)) {
+        /* 認証アプリの追加入力では Ctrl+V は貼り付け
+         * (シークレットを含むためシェル側で処理し、
+         * ゲストへは渡さない)。解錠中の一覧では
+         * 従来どおり動画起動に回る。 */
+        return 1;
+    }
     if (desk_mode == DESK_MAIL && c == 0xA2 &&
         sess_key(DESK_MAIL, c)) {
         /* 分離版: 貼り付けはゲストがテキストクリップ
@@ -34980,7 +59664,32 @@ static int desktop_handle_key_inner(int c) {
     /* テキスト入力アプリでは F9 は日本語入力 (IME) の
      * オン/オフ (アプリ起動キーより優先)。 */
     if ((desk_mode == DESK_NOTES || desk_mode == DESK_EDITOR ||
-         desk_mode == DESK_DOCS || desk_mode == DESK_MAIL) &&
+         desk_mode == DESK_DOCS || desk_mode == DESK_MAIL ||
+         desk_mode == DESK_TODO ||
+         desk_mode == DESK_TIMETRACKER ||
+         desk_mode == DESK_GANTT ||
+         desk_mode == DESK_MINDMAP ||
+         desk_mode == DESK_DIAGRAM ||
+         desk_mode == DESK_BIZCARD ||
+         desk_mode == DESK_INVOICE ||
+         desk_mode == DESK_PDFVIEW ||
+         desk_mode == DESK_CODEEDIT ||
+         desk_mode == DESK_REGEX ||
+         desk_mode == DESK_JSONXML ||
+         desk_mode == DESK_HEXEDIT ||
+         desk_mode == DESK_DIFFVIEW ||
+         desk_mode == DESK_ENCODE ||
+         desk_mode == DESK_APICLIENT ||
+         desk_mode == DESK_DBBROWSER ||
+         desk_mode == DESK_GITCLIENT ||
+         desk_mode == DESK_PCAPVIEW ||
+         desk_mode == DESK_SECNOTES ||
+         desk_mode == DESK_FILESEARCH ||
+         desk_mode == DESK_BRAILLE ||
+         desk_mode == DESK_CAPTIONS ||
+         desk_mode == DESK_KAKEIBO ||
+         desk_mode == DESK_HEALTH ||
+         desk_mode == DESK_RECIPE) &&
         c == DESK_KEY_F9) {
         if (desk_mode == DESK_NOTES && sess_key(DESK_NOTES, c)) {
             /* 分離版: ゲストが IME ブリッジで切り替える
@@ -34995,6 +59704,129 @@ static int desktop_handle_key_inner(int c) {
             return 1;
         }
         if (desk_mode == DESK_MAIL && sess_key(DESK_MAIL, c)) {
+            return 1;
+        }
+        if (desk_mode == DESK_TODO && sess_key(DESK_TODO, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_TIMETRACKER &&
+            sess_key(DESK_TIMETRACKER, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_GANTT &&
+            sess_key(DESK_GANTT, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_MINDMAP &&
+            sess_key(DESK_MINDMAP, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_DIAGRAM &&
+            sess_key(DESK_DIAGRAM, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_BIZCARD &&
+            sess_key(DESK_BIZCARD, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_INVOICE &&
+            sess_key(DESK_INVOICE, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_PDFVIEW &&
+            sess_key(DESK_PDFVIEW, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_CODEEDIT &&
+            sess_key(DESK_CODEEDIT, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_REGEX &&
+            sess_key(DESK_REGEX, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_JSONXML &&
+            sess_key(DESK_JSONXML, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_HEXEDIT &&
+            sess_key(DESK_HEXEDIT, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_DIFFVIEW &&
+            sess_key(DESK_DIFFVIEW, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_ENCODE &&
+            sess_key(DESK_ENCODE, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_APICLIENT &&
+            sess_key(DESK_APICLIENT, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_DBBROWSER &&
+            sess_key(DESK_DBBROWSER, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_GITCLIENT &&
+            sess_key(DESK_GITCLIENT, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_PCAPVIEW &&
+            sess_key(DESK_PCAPVIEW, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_FILESEARCH &&
+            sess_key(DESK_FILESEARCH, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_TAGEDIT &&
+            sess_key(DESK_TAGEDIT, c)) {
+            return 1;
+        }
+        if (desk_mode == DESK_BRAILLE &&
+            sess_key(DESK_BRAILLE, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_CAPTIONS &&
+            sess_key(DESK_CAPTIONS, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_KAKEIBO &&
+            sess_key(DESK_KAKEIBO, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_HEALTH &&
+            sess_key(DESK_HEALTH, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
+            return 1;
+        }
+        if (desk_mode == DESK_RECIPE &&
+            sess_key(DESK_RECIPE, c)) {
+            /* 分離版: ゲストが IME ブリッジで切り替える。 */
             return 1;
         }
         int on = ime_toggle();
@@ -35101,6 +59933,25 @@ static int desktop_handle_key_inner(int c) {
             if (!sess_key(DESK_EDITOR, c)) {
                 editor_save();
             }
+        }
+        if (desk_mode == DESK_CODEEDIT) {
+            /* 分離版が唯一の実体 (保存はゲストが行う)。 */
+            (void)sess_key(DESK_CODEEDIT, c);
+        }
+        if (desk_mode == DESK_HEXEDIT) {
+            /* 分離版が唯一の実体 (保存はゲストが行う)。 */
+            (void)sess_key(DESK_HEXEDIT, c);
+        }
+        if (desk_mode == DESK_ENCODE) {
+            /* 分離版が唯一の実体 (保存はゲストが行う)。 */
+            (void)sess_key(DESK_ENCODE, c);
+        }
+        if (desk_mode == DESK_APICLIENT) {
+            /* 分離版が唯一の実体 (保存はゲストが行う)。 */
+            (void)sess_key(DESK_APICLIENT, c);
+        }
+        if (desk_mode == DESK_TAGEDIT) {
+            (void)sess_key(DESK_TAGEDIT, c);
         }
         if (desk_mode == DESK_PAINT) {
             if (!sess_key(DESK_PAINT, DESK_KEY_F6)) {
@@ -35265,6 +60116,97 @@ static int desktop_handle_key_inner(int c) {
             photos_zoom = 0;
             photos_rot = 0;
             desktop_redraw();
+            return 1;
+        }
+        if (desk_mode == DESK_ARCHIVE) {
+            /* 分離版: Esc はゲストが扱う (中身・選択・
+             * プレビューなら前の画面へ、一覧なら
+             * ターミナルへ戻る。セッションは残す)。 */
+            int was_pane = ar_pane;
+            if (sess_key(DESK_ARCHIVE, c)) {
+                if (was_pane == 0) {
+                    switch_mode(DESK_TERMINAL);
+                }
+                return 1;
+            }
+        }
+        if (desk_mode == DESK_PRISMV &&
+            pv_console_active &&
+            sess_key(DESK_PRISMV, c)) {
+            /* 分離版: Esc はゲストが扱う (コンソール中
+             * なら一覧へ、一覧ならゲストが終わって
+             * ターミナルへ戻る)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_APICLIENT &&
+            apiclient_ui_mode != 0 &&
+            sess_key(DESK_APICLIENT, c)) {
+            /* 分離版: 一覧・保存名入力の Esc は
+             * ゲストが取り消しに使う。通常画面の
+             * Esc は下でターミナルへ戻る
+             * (セッションは残す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_USBKEY &&
+            usbkey_guest_mode != 0 &&
+            sess_key(DESK_USBKEY, c)) {
+            /* USB認証キー管理: 入力・確認中の Esc は
+             * ゲストが取り消しに使う。一覧の Esc は下で
+             * ターミナルへ戻る (セッションは残す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_AUDITREPORT &&
+            auditreport_guest_mode != 0 &&
+            sess_key(DESK_AUDITREPORT, c)) {
+            /* 監査レポート生成: 上書き確認中・範囲入力中の
+             * Esc はゲストが取り消しに使う。一覧の Esc は
+             * 下でターミナルへ戻る (セッションは残す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_SECCHECK &&
+            seccheck_guest_mode != 0 &&
+            sess_key(DESK_SECCHECK, c)) {
+            /* セキュリティ診断: 上書き確認中の Esc は
+             * ゲストが取り消しに使う。一覧の Esc は下で
+             * ターミナルへ戻る (セッションは残す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_FIREWALL &&
+            firewall_guest_mode != 0 &&
+            sess_key(DESK_FIREWALL, c)) {
+            /* ファイアウォール管理: 追加フォーム・
+             * 確認中の Esc はゲストが取り消しに使う。
+             * 一覧の Esc は下でターミナルへ戻る
+             * (セッションは残す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_CERTMGR &&
+            (certmgr_state == 1 || certmgr_detail_open) &&
+            sess_key(DESK_CERTMGR, c)) {
+            /* 証明書マネージャー: 詳細・削除確認中の
+             * Esc はゲストが取り消しに使う。一覧の Esc
+             * は下でターミナルへ戻る (セッションは残す)。 */
+            return 1;
+        }
+        if (desk_mode == DESK_TOTPAPP &&
+            totpapp_secret_key(c)) {
+            /* 認証アプリ: 追加入力・削除確認中の Esc は
+             * 取り消し (シェル側の秘密入力処理)。
+             * 一覧では下でターミナルへ戻る。 */
+            return 1;
+        }
+        if (desk_mode == DESK_SECNOTES &&
+            secnotes_secret_key(c)) {
+            /* 秘密メモ: 編集・検索・表示・削除確認中の
+             * Esc は取り消し/一覧へ戻る (シェル側の
+             * 秘密入力処理)。一覧では下でターミナルへ
+             * 戻る。 */
+            return 1;
+        }
+        if (desk_mode == DESK_VNC && vnc_connected &&
+            sess_key(DESK_VNC, c)) {
+            /* 接続中の Esc はリモートへ送る (切断は
+             * 画面のボタンか Ctrl+Q)。 */
             return 1;
         }
         if (desk_mode != DESK_TERMINAL) {
@@ -35604,6 +60546,1065 @@ static int desktop_handle_key_inner(int c) {
         /* 分離版が唯一の実体。セッションが無ければ
          * Esc で端末へ戻る (内蔵版は無い)。 */
         if (sess_key(DESK_AUDITVIEW, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DISKMGMT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_DISKMGMT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DEVMGR) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_DEVMGR, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PERFMON) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_PERFMON, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PRISMSEC) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_PRISMSEC, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CALCULATOR) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_CALCULATOR, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_BACKUP) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_BACKUP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PRISMV) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_PRISMV, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_ARCHIVE) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_ARCHIVE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TODO) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_TODO, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TIMETRACKER) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_TIMETRACKER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_GANTT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_GANTT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_MINDMAP) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_MINDMAP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DIAGRAM) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_DIAGRAM, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_BIZCARD) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_BIZCARD, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_INVOICE) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_INVOICE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PDFVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_PDFVIEW, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PDFEDIT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。スタンプ
+         * 文字列は ASCII のみのため F9 (IME) は
+         * 転送しない。 */
+        if (sess_key(DESK_PDFEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CODEEDIT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME) と
+         * Ctrl+V (貼り付け) と F6 (保存) は上の節で
+         * 起動キーより優先して転送済み。 */
+        if (sess_key(DESK_CODEEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_REGEX) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME) と
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_REGEX, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_JSONXML) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME) と
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_JSONXML, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_HEXEDIT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME) と
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_HEXEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DIFFVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME) と
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_DIFFVIEW, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_ENCODE) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME)、
+         * Ctrl+V (貼り付け)、F6 (保存) は上の節で
+         * 起動キーより優先して転送済み。 */
+        if (sess_key(DESK_ENCODE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_APICLIENT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME)、
+         * Ctrl+V (貼り付け)、F6 (保存) は上の節で
+         * 起動キーより優先して転送済み。 */
+        if (sess_key(DESK_APICLIENT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DBBROWSER) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME)、
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_DBBROWSER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_GITCLIENT) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME)、
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_GITCLIENT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PCAPVIEW) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。F9 (IME)、
+         * Ctrl+V (貼り付け) は上の節で起動キーより
+         * 優先して転送済み。 */
+        if (sess_key(DESK_PCAPVIEW, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_STARTUP) {
+        /* 分離版が唯一の実体。セッションが無ければ
+         * Esc で端末へ戻る (内蔵版は無い)。 */
+        if (sess_key(DESK_STARTUP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_UNINSTALLER) {
+        if (sess_key(DESK_UNINSTALLER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DISKUSAGE) {
+        if (sess_key(DESK_DISKUSAGE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FILESEARCH) {
+        if (sess_key(DESK_FILESEARCH, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DUPFINDER) {
+        if (sess_key(DESK_DUPFINDER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SHREDDER) {
+        if (sess_key(DESK_SHREDDER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SYSINFO) {
+        if (sess_key(DESK_SYSINFO, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FONTMGR) {
+        if (sess_key(DESK_FONTMGR, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SCHEDULER) {
+        if (sess_key(DESK_SCHEDULER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CLIPHIST) {
+        if (sess_key(DESK_CLIPHIST, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_VAULT) {
+        if (vault_secret_key(c)) {
+            return 1;
+        }
+        if (sess_key(DESK_VAULT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PWGEN) {
+        if (sess_key(DESK_PWGEN, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FILECRYPT) {
+        if (filecrypt_secret_key(c)) {
+            return 1;
+        }
+        if (sess_key(DESK_FILECRYPT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TOTPAPP) {
+        if (totpapp_secret_key(c)) {
+            return 1;
+        }
+        if (sess_key(DESK_TOTPAPP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CERTMGR) {
+        if (sess_key(DESK_CERTMGR, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FIREWALL) {
+        if (sess_key(DESK_FIREWALL, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SECCHECK) {
+        if (sess_key(DESK_SECCHECK, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_USBKEY) {
+        if (sess_key(DESK_USBKEY, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_AUDITREPORT) {
+        if (sess_key(DESK_AUDITREPORT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SECNOTES) {
+        if (secnotes_secret_key(c)) {
+            return 1;
+        }
+        if (sess_key(DESK_SECNOTES, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_VNC) {
+        if (vnc_secret_key(c)) {
+            return 1;
+        }
+        if (sess_key(DESK_VNC, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FTP) {
+        if (ftp_secret_key(c)) {
+            return 1;
+        }
+        if (sess_key(DESK_FTP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SPEED) {
+        if (sess_key(DESK_SPEED, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PORTSCAN) {
+        if (sess_key(DESK_PORTSCAN, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DNSLOOK) {
+        if (sess_key(DESK_DNSLOOK, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_WOL) {
+        if (sess_key(DESK_WOL, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SHARE) {
+        if (sess_key(DESK_SHARE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TRAFFIC) {
+        if (sess_key(DESK_TRAFFIC, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DOWNLOAD) {
+        if (sess_key(DESK_DOWNLOAD, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CONNLIST) {
+        if (sess_key(DESK_CONNLIST, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_VIDEDIT) {
+        if (sess_key(DESK_VIDEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_AUDEDIT) {
+        if (sess_key(DESK_AUDEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SCREC) {
+        if (sess_key(DESK_SCREC, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SHOTEDIT) {
+        if (sess_key(DESK_SHOTEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_IMGCONV) {
+        if (sess_key(DESK_IMGCONV, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_IMGSHRINK) {
+        if (sess_key(DESK_IMGSHRINK, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PHOTOEDIT) {
+        if (sess_key(DESK_PHOTOEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TAGEDIT) {
+        if (sess_key(DESK_TAGEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PODCAST) {
+        if (sess_key(DESK_PODCAST, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_MEDIALIB) {
+        if (sess_key(DESK_MEDIALIB, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SVGEDIT) {
+        if (sess_key(DESK_SVGEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PIXELEDIT) {
+        if (sess_key(DESK_PIXELEDIT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PALETTE) {
+        if (sess_key(DESK_PALETTE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_WATERMARK) {
+        if (sess_key(DESK_WATERMARK, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_MOSAIC) {
+        if (sess_key(DESK_MOSAIC, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_GIFANIM) {
+        if (sess_key(DESK_GIFANIM, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_QRCODE) {
+        if (sess_key(DESK_QRCODE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_BARCODE) {
+        if (sess_key(DESK_BARCODE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_MODEL3D) {
+        if (sess_key(DESK_MODEL3D, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_COLORPICK) {
+        if (sess_key(DESK_COLORPICK, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_DICT) {
+        if (sess_key(DESK_DICT, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FLASHCARD) {
+        if (sess_key(DESK_FLASHCARD, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_SRS) {
+        if (sess_key(DESK_SRS, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_FUNCGRAPH) {
+        if (sess_key(DESK_FUNCGRAPH, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_UNITCONV) {
+        if (sess_key(DESK_UNITCONV, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PTABLE) {
+        if (sess_key(DESK_PTABLE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_WORLDMAP) {
+        if (sess_key(DESK_WORLDMAP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TYPING) {
+        if (sess_key(DESK_TYPING, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_PROGLEARN) {
+        if (sess_key(DESK_PROGLEARN, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_BOOKS) {
+        if (sess_key(DESK_BOOKS, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_READER) {
+        if (sess_key(DESK_READER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_MAGNIFY) {
+        if (sess_key(DESK_MAGNIFY, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_OSKAPP) {
+        if (sess_key(DESK_OSKAPP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_TRANSCRIBE) {
+        if (sess_key(DESK_TRANSCRIBE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_KEYREMAP) {
+        if (sess_key(DESK_KEYREMAP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CVDSIM) {
+        if (sess_key(DESK_CVDSIM, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_POINTER) {
+        if (sess_key(DESK_POINTER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_BRAILLE) {
+        if (sess_key(DESK_BRAILLE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_CAPTIONS) {
+        if (sess_key(DESK_CAPTIONS, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_GESTURE) {
+        if (sess_key(DESK_GESTURE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_KAKEIBO) {
+        if (sess_key(DESK_KAKEIBO, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_HEALTH) {
+        if (sess_key(DESK_HEALTH, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_RECIPE) {
+        if (sess_key(DESK_RECIPE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_WEATHER) {
+        if (sess_key(DESK_WEATHER, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_OFFMAP) {
+        if (sess_key(DESK_OFFMAP, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_WORLDCLOCK) {
+        if (sess_key(DESK_WORLDCLOCK, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_POMODORO) {
+        if (sess_key(DESK_POMODORO, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_ROULETTE) {
+        if (sess_key(DESK_ROULETTE, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_EPUB) {
+        if (sess_key(DESK_EPUB, c)) {
+            return 1;
+        }
+        if (c == 0x1B) {
+            switch_mode(DESK_TERMINAL);
+        }
+        return 1;
+    }
+    if (desk_mode == DESK_BOARDGAMES) {
+        if (sess_key(DESK_BOARDGAMES, c)) {
             return 1;
         }
         if (c == 0x1B) {

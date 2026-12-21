@@ -64,6 +64,7 @@
 #include "xhci.h"
 #include "uvc.h"
 #include "uhci.h"
+#include "usbkey.h"
 #include "update.h"
 #include "version.h"
 #include "wav.h"
@@ -580,70 +581,34 @@ static void print_ip_serial(const uint8_t *ip) {
     }
 }
 
-/* fw.txt (1 行 1 IP) から遮断ルールを読み直す。 */
+/* fw.txt からルールを読み直す。新形式 (fwcore.h) と
+ * 旧形式 (1 行 1 IPv4 = 両方向遮断) の両方を読める。
+ * fw.txt は保護ファイル (ゲストからは触れない)。 */
 static void fw_load(void) {
-    net_fw_clear();
     size_t len = 0;
     const char *text = vfs_read_ptr("fw.txt", &len);
     if (text == NULL) {
+        net_fw_clear();
         return;
     }
-    size_t off = 0;
-    while (off < len) {
-        char line[24];
-        size_t n = 0;
-        while (off < len && text[off] != '\n') {
-            if (n + 1 < sizeof(line)) {
-                line[n++] = text[off];
-            }
-            off++;
-        }
-        if (off < len) {
-            off++;
-        }
-        if (n > 0 && line[n - 1] == '\r') {
-            n--;
-        }
-        line[n] = '\0';
-        uint8_t ip[4];
-        if (n > 0 && parse_ipv4_str(line, ip) == 0) {
-            net_fw_add_drop(ip);
-        }
+    int bad = 0;
+    fw_parse(text, len, net_fw_state(), &bad);
+    if (bad > 0) {
+        serial_write("[fw] fw.txt: ");
+        print_u64_serial((uint64_t)bad);
+        serial_write_line(" bad line(s) skipped");
     }
 }
 
 static void fw_save(void) {
-    char buf[512];
-    size_t p = 0;
-    for (int i = 0; i < net_fw_count(); i++) {
-        uint8_t ip[4];
-        if (net_fw_get(i, ip) != 0) {
-            continue;
-        }
-        for (int part = 0; part < 4; part++) {
-            if (part > 0 && p + 1 < sizeof(buf)) {
-                buf[p++] = '.';
-            }
-            int v = ip[part];
-            char rev[4];
-            int ri = 0;
-            if (v == 0) {
-                rev[ri++] = '0';
-            }
-            while (v > 0) {
-                rev[ri++] = (char)('0' + v % 10);
-                v /= 10;
-            }
-            while (ri > 0 && p + 1 < sizeof(buf)) {
-                buf[p++] = rev[--ri];
-            }
-        }
-        if (p + 1 < sizeof(buf)) {
-            buf[p++] = '\n';
-        }
+    static char buf[4096];
+    size_t len = fw_serialize(net_fw_state(), buf,
+                              sizeof(buf));
+    if (len == (size_t)-1) {
+        serial_write_line("[fw] fw.txt: too large to save");
+        return;
     }
-    buf[p] = '\0';
-    if (vfs_write("fw.txt", buf, p) == 0) {
+    if (vfs_write("fw.txt", buf, len) == 0) {
         persist_maybe_sync();
     }
 }
@@ -664,8 +629,23 @@ static void serve_flow(char *line) {
         p++;
     }
     if (port <= 0 || port > 65535) {
-        serial_write_line("Usage: serve <port>");
+        serial_write_line("Usage: serve <port> [timeout-sec]");
         return;
+    }
+    /* 接続待ちの上限 (秒、既定 120)。 */
+    int wait_sec = 120;
+    p = skip_spaces(p);
+    if (*p >= '0' && *p <= '9') {
+        wait_sec = 0;
+        while (*p >= '0' && *p <= '9') {
+            wait_sec = wait_sec * 10 + (*p - '0');
+            p++;
+        }
+        if (wait_sec < 1 || wait_sec > 600) {
+            serial_write_line(
+                "Usage: serve <port> [timeout-sec]");
+            return;
+        }
     }
     if (net_ensure() != 0) {
         serial_write_line("serve: network is not ready.");
@@ -676,7 +656,8 @@ static void serve_flow(char *line) {
     print_u64_serial((uint64_t)port);
     serial_write_line("");
     for (int conn = 0; conn < 3; conn++) {
-        if (net_tcp_listen((uint16_t)port, 120, &s) != 0) {
+        if (net_tcp_listen((uint16_t)port,
+                           (uint32_t)wait_sec, &s) != 0) {
             serial_write_line("serve: no connection (timeout).");
             return;
         }
@@ -1162,14 +1143,29 @@ static void serve6_flow(char *line) {
         p++;
     }
     if (port <= 0 || port > 65535) {
-        serial_write_line("Usage: serve6 <port>");
+        serial_write_line("Usage: serve6 <port> [timeout-sec]");
         return;
+    }
+    int wait_sec = 120;
+    p = skip_spaces(p);
+    if (*p >= '0' && *p <= '9') {
+        wait_sec = 0;
+        while (*p >= '0' && *p <= '9') {
+            wait_sec = wait_sec * 10 + (*p - '0');
+            p++;
+        }
+        if (wait_sec < 1 || wait_sec > 600) {
+            serial_write_line(
+                "Usage: serve6 <port> [timeout-sec]");
+            return;
+        }
     }
     static net_tcp_stream s;
     serial_write("serve6: listening on port ");
     print_u64_serial((uint64_t)port);
     serial_write_line("");
-    if (net6_tcp_listen((uint16_t)port, 120, &s) != 0) {
+    if (net6_tcp_listen((uint16_t)port,
+                        (uint32_t)wait_sec, &s) != 0) {
         serial_write_line("serve6: no connection (timeout).");
         return;
     }
@@ -1198,32 +1194,102 @@ static void serve6_flow(char *line) {
     serial_write_line("serve6: done");
 }
 
+/* fw コマンド。list は誰でも、変更は管理者のみ
+ * (拒否も監査記録)。従来の list/add/clear はそのまま
+ * 使え、rule/del/on/off/default で新ルールを扱う。 */
+static int fw_require_admin(const char *what) {
+    if (shell_current_user_is_admin()) {
+        return 1;
+    }
+    audit_log_event("fw-deny", what);
+    serial_write_line("fw: administrator only.");
+    return 0;
+}
+
+static void fw_print_list(void) {
+    fw_state *st = net_fw_state();
+    serial_write("fw: default in=");
+    serial_write(st->default_in == FW_DENY ? "deny" : "allow");
+    serial_write(" out=");
+    serial_write_line(st->default_out == FW_DENY ? "deny"
+                                                 : "allow");
+    if (st->count == 0) {
+        serial_write_line("fw: no rules");
+    }
+    for (int i = 0; i < st->count; i++) {
+        char line[128];
+        fw_format_rule(&st->rules[i], line, sizeof(line));
+        serial_write("fw: ");
+        print_u64_serial((uint64_t)(i + 1));
+        serial_write(". ");
+        serial_write_line(line);
+    }
+    serial_write("fw: hits default-in=");
+    print_u64_serial(st->default_hits_in);
+    serial_write(" default-out=");
+    print_u64_serial(st->default_hits_out);
+    serial_write(" established=");
+    print_u64_serial(st->established_hits);
+    serial_write(" exception=");
+    print_u64_serial(st->exception_hits);
+    serial_write_line("");
+}
+
+/* 空白区切りの語を 1 つ取り出す。次位置を返す。 */
+static const char *fw_next_word(const char *p, char *out,
+                                size_t cap) {
+    p = skip_spaces(p);
+    size_t n = 0;
+    while (p[n] != '\0' && p[n] != ' ' && p[n] != '\t') {
+        if (n + 1 < cap) {
+            out[n] = p[n];
+        }
+        n++;
+    }
+    out[n < cap ? n : cap - 1] = '\0';
+    return p + n;
+}
+
+static int fw_parse_index(const char *s, int *idx) {
+    long v = 0;
+    int digits = 0;
+    for (const char *p = s; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') {
+            return -1;
+        }
+        v = v * 10 + (*p - '0');
+        digits++;
+        if (v > 1000) {
+            return -1;
+        }
+    }
+    if (digits == 0 || v < 1 ||
+        v > net_fw_count()) {
+        return -1;
+    }
+    *idx = (int)v - 1;
+    return 0;
+}
+
+static void fw_audit_rule(const char *event,
+                          const fw_rule *r) {
+    char line[128];
+    fw_format_rule(r, line, sizeof(line));
+    audit_log_event(event, line);
+}
+
 static void fw_flow(char *line) {
     const char *arg = skip_spaces(line + 2);
     if (line_eq(arg, "list")) {
-        if (net_fw_count() == 0) {
-            serial_write_line("fw: no rules (all traffic allowed)");
-            return;
-        }
-        for (int i = 0; i < net_fw_count(); i++) {
-            uint8_t ip[4];
-            if (net_fw_get(i, ip) == 0) {
-                serial_write("drop ");
-                print_ip_serial(ip);
-                serial_write_line("");
-            }
-        }
+        fw_print_list();
         return;
     }
     if (starts_with_word(arg, "add")) {
-        const char *p = skip_spaces(arg + 3);
-        char ips[24];
-        size_t n = 0;
-        while (p[n] != '\0' && p[n] != ' ' && n + 1 < sizeof(ips)) {
-            ips[n] = p[n];
-            n++;
+        if (!fw_require_admin("fw add")) {
+            return;
         }
-        ips[n] = '\0';
+        char ips[24];
+        fw_next_word(arg + 3, ips, sizeof(ips));
         uint8_t ip[4];
         if (parse_ipv4_str(ips, ip) != 0) {
             serial_write_line("fw: bad IP address.");
@@ -1234,18 +1300,214 @@ static void fw_flow(char *line) {
             return;
         }
         fw_save();
+        fw_rule r;
+        if (net_fw_rule_get(net_fw_count() - 1, &r) == 0) {
+            fw_audit_rule("fw-add", &r);
+        }
         serial_write("fw: now dropping ");
         print_ip_serial(ip);
         serial_write_line("");
         return;
     }
+    if (starts_with_word(arg, "rule")) {
+        if (!fw_require_admin("fw rule")) {
+            return;
+        }
+        char wdir[8], wact[8], wproto[8], wpeer[24],
+            wport[8];
+        const char *p = arg + 4;
+        p = fw_next_word(p, wdir, sizeof(wdir));
+        p = fw_next_word(p, wact, sizeof(wact));
+        p = fw_next_word(p, wproto, sizeof(wproto));
+        p = fw_next_word(p, wpeer, sizeof(wpeer));
+        fw_next_word(p, wport, sizeof(wport));
+        fw_rule r;
+        for (size_t i = 0; i < sizeof(r); i++) {
+            ((uint8_t *)&r)[i] = 0;
+        }
+        r.enabled = 1;
+        int ok = 1;
+        if (strcmp(wdir, "in") == 0) {
+            r.dir = FW_DIR_IN;
+        } else if (strcmp(wdir, "out") == 0) {
+            r.dir = FW_DIR_OUT;
+        } else if (strcmp(wdir, "both") == 0) {
+            r.dir = FW_DIR_BOTH;
+        } else {
+            ok = 0;
+        }
+        if (strcmp(wact, "allow") == 0) {
+            r.action = FW_ALLOW;
+        } else if (strcmp(wact, "deny") == 0) {
+            r.action = FW_DENY;
+        } else {
+            ok = 0;
+        }
+        if (strcmp(wproto, "any") == 0) {
+            r.proto = FW_PROTO_ANY;
+        } else if (strcmp(wproto, "tcp") == 0) {
+            r.proto = FW_PROTO_TCP;
+        } else if (strcmp(wproto, "udp") == 0) {
+            r.proto = FW_PROTO_UDP;
+        } else if (strcmp(wproto, "icmp") == 0) {
+            r.proto = FW_PROTO_ICMP;
+        } else {
+            ok = 0;
+        }
+        if (fw_parse_peer(wpeer, r.peer, &r.prefix) != 0) {
+            ok = 0;
+        }
+        if (wport[0] != '\0' &&
+            strcmp(wport, "any") != 0) {
+            long v = 0;
+            for (const char *q = wport; *q != '\0'; q++) {
+                if (*q < '0' || *q > '9') {
+                    ok = 0;
+                    break;
+                }
+                v = v * 10 + (*q - '0');
+                if (v > 65535) {
+                    ok = 0;
+                    break;
+                }
+            }
+            r.port = (uint16_t)v;
+            if (v == 0) {
+                ok = 0;
+            }
+        }
+        if (!ok) {
+            serial_write_line(
+                "Usage: fw rule <in|out|both> "
+                "<allow|deny> <any|tcp|udp|icmp> "
+                "<peer[/prefix]|any> [port|any]");
+            return;
+        }
+        int rc = net_fw_add_rule(&r);
+        if (rc == -1) {
+            serial_write_line("fw: rule list is full.");
+            return;
+        }
+        if (rc == -3) {
+            serial_write_line("fw: rule already exists.");
+            return;
+        }
+        if (rc < 0) {
+            serial_write_line(
+                "fw: invalid rule (port needs tcp/udp).");
+            return;
+        }
+        fw_save();
+        fw_audit_rule("fw-add", &r);
+        char text[128];
+        fw_format_rule(&r, text, sizeof(text));
+        serial_write("fw: rule added: ");
+        serial_write_line(text);
+        return;
+    }
+    if (starts_with_word(arg, "del")) {
+        if (!fw_require_admin("fw del")) {
+            return;
+        }
+        char widx[8];
+        fw_next_word(arg + 3, widx, sizeof(widx));
+        int idx;
+        if (fw_parse_index(widx, &idx) != 0) {
+            serial_write_line("fw: no such rule.");
+            return;
+        }
+        fw_rule r;
+        net_fw_rule_get(idx, &r);
+        net_fw_delete_rule(idx);
+        fw_save();
+        fw_audit_rule("fw-delete", &r);
+        serial_write_line("fw: rule deleted.");
+        return;
+    }
+    if (starts_with_word(arg, "on") ||
+        starts_with_word(arg, "off")) {
+        int en = starts_with_word(arg, "on");
+        if (!fw_require_admin(en ? "fw on" : "fw off")) {
+            return;
+        }
+        char widx[8];
+        fw_next_word(arg + (en ? 2 : 3), widx,
+                     sizeof(widx));
+        int idx;
+        if (fw_parse_index(widx, &idx) != 0) {
+            serial_write_line("fw: no such rule.");
+            return;
+        }
+        net_fw_set_enabled(idx, en);
+        fw_save();
+        fw_rule r;
+        net_fw_rule_get(idx, &r);
+        fw_audit_rule(en ? "fw-enable" : "fw-disable", &r);
+        serial_write_line(en ? "fw: rule enabled."
+                             : "fw: rule disabled.");
+        return;
+    }
+    if (starts_with_word(arg, "default")) {
+        if (!fw_require_admin("fw default")) {
+            return;
+        }
+        char wdir[8], wact[8];
+        const char *p = fw_next_word(arg + 7, wdir,
+                                     sizeof(wdir));
+        fw_next_word(p, wact, sizeof(wact));
+        int dir = strcmp(wdir, "in") == 0 ? FW_DIR_IN
+                  : strcmp(wdir, "out") == 0
+                      ? FW_DIR_OUT
+                      : -1;
+        int act = strcmp(wact, "allow") == 0 ? FW_ALLOW
+                  : strcmp(wact, "deny") == 0 ? FW_DENY
+                                              : -1;
+        if (dir < 0 || act < 0 ||
+            net_fw_set_default(dir, act) != 0) {
+            serial_write_line(
+                "Usage: fw default <in|out> "
+                "<allow|deny>");
+            return;
+        }
+        fw_save();
+        char detail[48];
+        size_t dp = 0;
+        detail[0] = '\0';
+        const char *parts[3] = {wdir, " ", wact};
+        for (int i = 0; i < 3; i++) {
+            for (const char *q = parts[i]; *q != '\0' &&
+                                          dp + 1 <
+                                              sizeof(detail);
+                 q++) {
+                detail[dp++] = *q;
+            }
+        }
+        detail[dp] = '\0';
+        audit_log_event("fw-default", detail);
+        serial_write("fw: default ");
+        serial_write(wdir);
+        serial_write(" = ");
+        serial_write_line(wact);
+        return;
+    }
     if (line_eq(arg, "clear")) {
+        if (!fw_require_admin("fw clear")) {
+            return;
+        }
         net_fw_clear();
         fw_save();
+        audit_log_event("fw-clear",
+                        "rules and defaults reset");
         serial_write_line("fw: all rules cleared.");
         return;
     }
-    serial_write_line("Usage: fw list | fw add <ip> | fw clear");
+    serial_write_line(
+        "Usage: fw list | fw add <ip> | fw clear | "
+        "fw rule <in|out|both> <allow|deny> "
+        "<any|tcp|udp|icmp> <peer[/prefix]|any> "
+        "[port|any] | fw del <n> | fw on <n> | "
+        "fw off <n> | fw default <in|out> "
+        "<allow|deny>");
 }
 
 static char current_user[PRISM_USER_NAME_MAX + 1] = "admin";
@@ -1467,6 +1729,63 @@ static int totp_gate(const char *name) {
     return 0;
 }
 
+/* USB認証キーのログイン門。必須方式のときだけ、PIN
+ * (と TOTP) の後に鍵の提示を求める。鍵が無ければ
+ * 回復コードを一度だけ聞き、合えば方式をオフに戻して
+ * 通す (締め出し回避)。戻り値 1 = 通す、0 = 止める。 */
+static int usbkey_login_gate(void) {
+    usbkey_registry reg;
+    if (usbkey_load(&reg) != 0) {
+        audit_log_event("usbkey-registry-damaged",
+                        "treated as off at login");
+        serial_write_line(
+            "usbkey: registry damaged, treated as off");
+        return 1;
+    }
+    if (reg.mode != USBKEY_MODE_REQUIRE) {
+        return 1;
+    }
+    if (usbkey_medium_check(&reg) >= 0) {
+        serial_write_line("USB key accepted.");
+        audit_log_event("login-usbkey", "USB key accepted");
+        return 1;
+    }
+    serial_write_line(
+        "USB key required but not found. Insert the "
+        "registered key before power-on, or enter the "
+        "recovery code.");
+    if (bootui_available()) {
+        bootui_prompt("USB key required",
+                      "USB鍵が必要です",
+                      "Enter the recovery code, or restart "
+                      "with the registered key inserted.",
+                      "回復コードを入力するか、登録済みの"
+                      "鍵を挿して再起動してください",
+                      "Recovery code:", "回復コード:");
+        bootui_mirror = 1;
+    }
+    char code[32];
+    serial_write("Recovery code: ");
+    read_secret(code, sizeof(code));
+    bootui_mirror = 0;
+    int ok = usbkey_recovery_check(&reg, code);
+    memset(code, 0, sizeof(code));
+    if (ok) {
+        (void)usbkey_recovery_consume();
+        serial_write_line(
+            "Recovery code accepted. USB key mode is "
+            "now off.");
+        audit_log_event(
+            "login-usbkey",
+            "recovery code accepted, mode off");
+        return 1;
+    }
+    serial_write_line("USB key check failed. Halting.");
+    audit_log_event("login-fail",
+                    "USB key missing at login");
+    return 0;
+}
+
 /* 複数ユーザー有効時のログイン。戻り値は login_flow と
  * 同じ (1 = 成功、0 = 失敗で呼び出し側が停止する)。 */
 static int login_flow_multi(char *pin_out, size_t pin_cap,
@@ -1540,6 +1859,24 @@ static int login_flow_multi(char *pin_out, size_t pin_cap,
         memcpy(name, "admin", 6);
     }
     if (strcmp(name, "guest") == 0) {
+        usbkey_registry ukreg;
+        if (usbkey_load(&ukreg) == 0 &&
+            ukreg.mode == USBKEY_MODE_REQUIRE) {
+            /* 必須方式の間はゲストで迂回できない。 */
+            serial_write_line(
+                "Guest login is disabled while a USB key "
+                "is required.");
+            audit_log_event(
+                "policy-deny",
+                "guest login refused (USB key required)");
+            if (gui) {
+                bootui_message(
+                    "Guest login is disabled.",
+                    "ゲストログインは無効です", 1);
+            }
+            bootui_mirror = 0;
+            return 0;
+        }
         if (!guest_ok) {
             serial_write_line(
                 "Guest login is disabled by policy.");
@@ -1622,6 +1959,9 @@ static int login_flow_multi(char *pin_out, size_t pin_cap,
             }
             if (!totp_gate(name)) {
                 serial_write_line("Second factor failed. Halting.");
+                return 0;
+            }
+            if (!usbkey_login_gate()) {
                 return 0;
             }
             size_t cn = 0;
@@ -2045,6 +2385,9 @@ static int login_flow(char *pin_out, size_t pin_cap, int attempts,
             int rc = account_verify(pin, text, len);
             if (rc == 1) {
                 bootui_mirror = 0;
+                if (!usbkey_login_gate()) {
+                    prism_halt();
+                }
                 serial_write_line("Welcome to PrismOS.");
                 audit_log_event("login-ok", "PIN accepted");
                 if (pin_out != NULL && pin_cap > 0) {
@@ -2773,25 +3116,70 @@ static void bio_flow(const char *line) {
         "bio status | bio clear | bio mock <id>");
 }
 
-/* セッションの再ロック。PIN か生体で解除する。 */
+/* セッションの再ロック。PIN か生体で解除する。
+ * USB認証キーの方式が alt なら鍵単独 (usb) でも、
+ * require なら PIN+鍵か回復コードで解除する。 */
 static void lock_flow(void) {
     size_t len = 0;
     const char *text = vfs_read_ptr(PRISM_ACCOUNT_FILE, &len);
     int have_bio = bio_enrolled(BIO_TYPE_FINGER) ||
                    bio_enrolled(BIO_TYPE_FACE);
-    if (text == NULL && !have_bio) {
+    usbkey_registry reg;
+    int mode = usbkey_load(&reg) == 0 ? reg.mode
+                                      : USBKEY_MODE_OFF;
+    if (text == NULL && !have_bio &&
+        !(mode == USBKEY_MODE_ALT && reg.count > 0)) {
         serial_write_line(
             "lock: no PIN set and no biometrics enrolled.");
         return;
     }
-    serial_write_line("Locked. Enter PIN, or type bio to use "
-                      "biometrics.");
+    if (mode == USBKEY_MODE_REQUIRE) {
+        serial_write_line(
+            "Locked. Enter PIN with the USB key "
+            "inserted, or the recovery code.");
+    } else if (mode == USBKEY_MODE_ALT) {
+        serial_write_line(
+            "Locked. Enter PIN, type usb for the USB "
+            "key, or bio for biometrics.");
+    } else {
+        serial_write_line(
+            "Locked. Enter PIN, or type bio to use "
+            "biometrics.");
+    }
     int wrong = 0;
     for (;;) {
         char line[PIN_CAP + 8];
         serial_write("unlock: ");
         read_line_merged(line, sizeof(line));
+        if (strcmp(line, "usb") == 0 &&
+            mode == USBKEY_MODE_ALT) {
+            if (usbkey_medium_check(&reg) >= 0) {
+                serial_write_line("Unlocked.");
+                audit_log_event("unlock", "USB key accepted");
+                return;
+            }
+            serial_write_line("USB key not accepted.");
+            audit_log_event("unlock-fail",
+                            "USB key refused at lock screen");
+            wrong++;
+            if (wrong >= 9) {
+                serial_write_line(
+                    "Too many attempts. Halting.");
+                prism_halt();
+            }
+            continue;
+        }
         if (strcmp(line, "bio") == 0) {
+            if (mode == USBKEY_MODE_REQUIRE) {
+                serial_write_line(
+                    "Biometrics alone cannot unlock while "
+                    "a USB key is required.");
+                audit_log_event(
+                    "unlock-fail",
+                    "biometrics refused (USB key "
+                    "required)");
+                continue;
+            }
             int rc = -3;
             if (bio_enrolled(BIO_TYPE_FINGER)) {
                 rc = bio_verify(BIO_TYPE_FINGER);
@@ -2814,14 +3202,40 @@ static void lock_flow(void) {
             }
             continue;
         }
-        if (text != NULL && account_verify(line, text, len) == 1) {
+        int pin_ok = text != NULL &&
+                     account_verify(line, text, len) == 1;
+        int recovery_ok =
+            mode == USBKEY_MODE_REQUIRE &&
+            usbkey_recovery_check(&reg, line);
+        int key_ok = pin_ok &&
+                     mode == USBKEY_MODE_REQUIRE &&
+                     usbkey_medium_check(&reg) >= 0;
+        if (usbkey_unlock_allowed(mode, pin_ok, key_ok,
+                                  recovery_ok, 0, 0)) {
             bio_unlock_reset();
             serial_write_line("Unlocked.");
-            audit_log_event("unlock", "PIN accepted");
+            if (recovery_ok) {
+                (void)usbkey_recovery_consume();
+                audit_log_event(
+                    "unlock",
+                    "recovery code accepted, mode off");
+            } else if (mode == USBKEY_MODE_REQUIRE) {
+                audit_log_event("unlock",
+                                "PIN and USB key accepted");
+            } else {
+                audit_log_event("unlock", "PIN accepted");
+            }
             return;
         }
-        serial_write_line("Wrong PIN.");
-        audit_log_event("unlock-fail", "wrong PIN at lock screen");
+        serial_write_line(mode == USBKEY_MODE_REQUIRE
+                              ? "PIN or USB key not "
+                                "accepted."
+                              : "Wrong PIN.");
+        audit_log_event(
+            "unlock-fail",
+            pin_ok && mode == USBKEY_MODE_REQUIRE
+                ? "PIN ok but USB key missing at lock screen"
+                : "wrong PIN at lock screen");
         wrong++;
         if (wrong >= 9) {
             serial_write_line("Too many attempts. Halting.");
@@ -6221,7 +6635,7 @@ static void security_flow(const char *line) {
         } else {
             allowed[sec_app_id(name)] = 0;
         }
-        char buf[256];
+        char buf[2048] /* 全アプリ名が入る大きさ (103アプリで約900バイト) */;
         size_t m = allowlist_serialize(allowed, buf, sizeof(buf));
         if (vfs_write("allowlist.txt", buf, m) != 0) {
             serial_write_line("security: could not save allowlist.txt.");
@@ -8045,6 +8459,443 @@ session_start:
         }
         if (line_eq(line, "appisol crash auditviewer")) {
             desktop_auditview_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash diskmgmt")) {
+            desktop_diskmgmt_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash devmgr")) {
+            desktop_devmgr_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash perfmon")) {
+            desktop_perfmon_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash prismsecurity")) {
+            desktop_prismsec_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash calculator")) {
+            desktop_calculator_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash backup")) {
+            desktop_backup_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash prismv")) {
+            desktop_prismv_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash archive")) {
+            desktop_archive_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash todo")) {
+            desktop_todo_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash timetracker")) {
+            desktop_timetracker_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash gantt")) {
+            desktop_gantt_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash mindmap")) {
+            desktop_mindmap_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash diagram")) {
+            desktop_diagram_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash bizcard")) {
+            desktop_bizcard_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash invoice")) {
+            desktop_invoice_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pdfview")) {
+            desktop_pdfview_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pdfedit")) {
+            desktop_pdfedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash codeedit")) {
+            desktop_codeedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash regex")) {
+            desktop_regex_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash jsonxml")) {
+            desktop_jsonxml_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash hexedit")) {
+            desktop_hexedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash diffview")) {
+            desktop_diffview_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash encode")) {
+            desktop_encode_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash dbbrowser")) {
+            desktop_dbbrowser_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash gitclient")) {
+            desktop_gitclient_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash diskusage")) {
+            desktop_diskusage_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash filesearch")) {
+            desktop_filesearch_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash dupfinder")) {
+            desktop_dupfinder_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash shredder")) {
+            desktop_shredder_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash sysinfo")) {
+            desktop_sysinfo_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash fontmgr")) {
+            desktop_fontmgr_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash scheduler")) {
+            desktop_scheduler_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash cliphist")) {
+            desktop_cliphist_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash vault")) {
+            desktop_vault_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pwgen")) {
+            desktop_pwgen_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash filecrypt")) {
+            desktop_filecrypt_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash totpapp")) {
+            desktop_totpapp_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash certmgr")) {
+            desktop_certmgr_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash firewall")) {
+            desktop_firewall_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash seccheck")) {
+            desktop_seccheck_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash usbkey")) {
+            desktop_usbkey_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash auditreport")) {
+            desktop_auditreport_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash secnotes")) {
+            desktop_secnotes_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash vnc")) {
+            desktop_vnc_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash ftp")) {
+            desktop_ftp_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash speed")) {
+            desktop_speed_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash portscan")) {
+            desktop_portscan_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash dnslook")) {
+            desktop_dnslook_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash wol")) {
+            desktop_wol_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash share")) {
+            desktop_share_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash traffic")) {
+            desktop_traffic_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash download")) {
+            desktop_download_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash connlist")) {
+            desktop_connlist_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash videdit")) {
+            desktop_videdit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash audedit")) {
+            desktop_audedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash screc")) {
+            desktop_screc_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash shotedit")) {
+            desktop_shotedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash imgconv")) {
+            desktop_imgconv_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash imgshrink")) {
+            desktop_imgshrink_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash photoedit")) {
+            desktop_photoedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash uninstaller")) {
+            desktop_uninstaller_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash startup")) {
+            desktop_startup_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pcapview")) {
+            desktop_pcapview_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash apiclient")) {
+            desktop_apiclient_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash tagedit")) {
+            desktop_tagedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash podcast")) {
+            desktop_podcast_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash medialib")) {
+            desktop_medialib_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash svgedit")) {
+            desktop_svgedit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pixeledit")) {
+            desktop_pixeledit_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash palette")) {
+            desktop_palette_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash watermark")) {
+            desktop_watermark_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash mosaic")) {
+            desktop_mosaic_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash gifanim")) {
+            desktop_gifanim_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash qrcode")) {
+            desktop_qrcode_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash barcode")) {
+            desktop_barcode_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash model3d")) {
+            desktop_model3d_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash colorpick")) {
+            desktop_colorpick_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash dict")) {
+            desktop_dict_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash flashcard")) {
+            desktop_flashcard_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash srs")) {
+            desktop_srs_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash funcgraph")) {
+            desktop_funcgraph_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash unitconv")) {
+            desktop_unitconv_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash ptable")) {
+            desktop_ptable_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash worldmap")) {
+            desktop_worldmap_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash typing")) {
+            desktop_typing_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash proglearn")) {
+            desktop_proglearn_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash books")) {
+            desktop_books_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash reader")) {
+            desktop_reader_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash magnify")) {
+            desktop_magnify_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash oskapp")) {
+            desktop_oskapp_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash transcribe")) {
+            desktop_transcribe_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash keyremap")) {
+            desktop_keyremap_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash cvdsim")) {
+            desktop_cvdsim_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pointer")) {
+            desktop_pointer_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash braille")) {
+            desktop_braille_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash captions")) {
+            desktop_captions_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash gesture")) {
+            desktop_gesture_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash kakeibo")) {
+            desktop_kakeibo_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash health")) {
+            desktop_health_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash recipe")) {
+            desktop_recipe_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash weather")) {
+            desktop_weather_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash offmap")) {
+            desktop_offmap_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash worldclock")) {
+            desktop_worldclock_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash pomodoro")) {
+            desktop_pomodoro_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash roulette")) {
+            desktop_roulette_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash epub")) {
+            desktop_epub_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "appisol crash boardgames")) {
+            desktop_boardgames_crash_for_test();
+            continue;
+        }
+        if (line_eq(line, "prismv") ||
+            line_eq(line, "prismv info")) {
+            desktop_prismv_shell_info();
+            continue;
+        }
+        if (line_eq(line, "prismv demo")) {
+            desktop_prismv_shell_demo();
             continue;
         }
         if (line_eq(line, "uvc")) {
