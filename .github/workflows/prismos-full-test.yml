@@ -1,0 +1,933 @@
+name: PrismOS Full Test
+
+# Single workflow: variant boot + operation test + tunnel for every
+# variant, full function tests (recovery included), UEFI+TPM tests,
+# mock-hardware tests, and a 5-hour soak, all as parallel jobs.
+# Mock results are labelled MOCK and are not real-hardware proof.
+# Soak note: until a 5-hour run completes, the verified record stays
+# "138 minutes verified, long soak not yet completed".
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_soak:
+        description: "Run the 5-hour soak job"
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            gcc make curl xorriso mtools xz-utils qemu-utils gcc-aarch64-linux-gnu
+      - name: Build all variants
+        run: |
+          make iso
+          make iso32
+          make live-usb
+          make vm-image
+          make arm-kernel
+          ls -la build/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: variants
+          path: |
+            build/prismos.iso
+            build/prismos-32.iso
+            build/prismos-live-usb.img
+            build/prismos-vm.qcow2
+            build/kernel-arm.bin
+          if-no-files-found: error
+
+  host-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+      - name: Host unit tests and asm check
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee host-test.log
+          grep -E "checks, [0-9]+ failures" host-test.log | tail -5 || true
+          make check-asm
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: host-test-log, path: host-test.log, if-no-files-found: warn }
+
+  win64-tpm-uefi:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: "Step 0 preflight (nested virt / Hyper-V host check)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Write-Host "user=$env:USERNAME admin=$([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+          try { Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All | Format-List FeatureName,State } catch { Write-Host "FEATURE-ERROR: $($_.Exception.ToString())" }
+          try { Get-Service vmms,vmcompute | Format-Table Name,Status,StartType } catch { Write-Host "SERVICE-ERROR: $($_.Exception.ToString())" }
+          try { Get-VMHost | Format-List Name,LogicalProcessorCount,MemoryCapacity } catch { Write-Host "VMHOST-ERROR: $($_.Exception.ToString())" }
+          try { (Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled } catch { Write-Host "CPU-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 1 prepare image"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            $img = (Resolve-Path "iso\prismos.iso").Path
+            "IMG=$img" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-Host "image: $img"
+          } catch { Write-Host "PREPARE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 2 create VM (Gen2 + vTPM + SecureBoot on)"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            New-VM -Name PrismOS64 -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOS64 -NewLocalKeyProtector
+          Enable-VMTPM -VMName PrismOS64
+          Set-VMFirmware -VMName PrismOS64 -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+            Add-VMDvdDrive -VMName PrismOS64 -Path $env:IMG
+            $dvd = Get-VMDvdDrive -VMName PrismOS64
+            try { Set-VMFirmware -VMName PrismOS64 -FirstBootDevice $dvd } catch { Write-Host "firmware boot order note: $($_.Exception.Message)" }
+            try { Set-VMComPort -VMName PrismOS64 -Number 1 -Path "\\.\pipe\PrismOS64-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
+            if (true) { Get-VMSecurity -VMName PrismOS64 | Format-List TpmEnabled,Shielded }
+            Get-VM -Name PrismOS64 | Format-List Name,Generation,State
+          } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 3 start VM and collect boot evidence"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $reader = Start-Job -ScriptBlock {
+            param($pipe,$out)
+            try {
+              $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              $srv.WaitForConnection()
+              $buf = New-Object byte[] 4096
+              $fs = [IO.File]::Create($out)
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              while ($sw.Elapsed.TotalSeconds -lt 150) {
+                if ($srv.IsConnected) {
+                  $n = $srv.Read($buf,0,$buf.Length)
+                  if ($n -gt 0) { $fs.Write($buf,0,$n); $fs.Flush() }
+                } else { break }
+              }
+              $fs.Close(); $srv.Close()
+            } catch { "serial reader error: $_" | Out-File $out.err }
+          } -ArgumentList "PrismOS64-serial","$PWD\serial-64.log"
+          try { Start-VM -Name PrismOS64 } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
+          Start-Sleep 90
+          Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
+          Get-VMIntegrationService -VMName PrismOS64 | Format-Table Name,Enabled,PrimaryStatusDescription
+          if (Test-Path "serial-64.log") { Get-Content "serial-64.log" -Tail 30 }
+      - name: "Step 4 screen thumbnail (best effort, full error shown)"
+        shell: pwsh
+        run: |
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-64.rgb", $thumb.ImageData)
+              $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+              Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+            } else { Write-Host "THUMBNAIL-EMPTY: no ImageData returned" }
+          } catch { Write-Host "THUMBNAIL-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 5 operation test (key injection + screen/serial diff)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $serialBefore = if (Test-Path "serial-64.log") { (Get-Item "serial-64.log").Length } else { 0 }
+          try {
+            $vm0 = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
+            $kb = Get-CimAssociatedInstance -InputObject $vm0 -ResultClassName Msvm_Keyboard | Select-Object -First 1
+            if (-not $kb) { $kb = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_Keyboard -Filter "SystemName='$($vm0.Name)'" }
+            if ($kb) {
+              $r1 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r2 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Start-Sleep 2
+              $r3 = Invoke-CimMethod -InputObject $kb -MethodName TypeText -Arguments @{ asciiText = "help" }
+              $r4 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r5 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Write-Host "keys sent ReturnValues=$($r1.ReturnValue),$($r2.ReturnValue),$($r3.ReturnValue),$($r4.ReturnValue),$($r5.ReturnValue)"
+            } else { Write-Host "KEYBOARD-ERROR: device not found" }
+          } catch { Write-Host "KEY-ERROR: $($_.Exception.ToString())" }
+          Start-Sleep 15
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-64-after.rgb", $thumb.ImageData)
+              if (Test-Path "screen-64.rgb") {
+                $before = [IO.File]::ReadAllBytes("$PWD\screen-64.rgb")
+                $diff = 0; for ($i=0; $i -lt [Math]::Min($before.Length,$thumb.ImageData.Length); $i++) { if ($before[$i] -ne $thumb.ImageData[$i]) { $diff++ } }
+                Write-Host "screen diff bytes=$diff"
+              }
+            } else { Write-Host "THUMBNAIL-AFTER-EMPTY" }
+          } catch { Write-Host "THUMBNAIL-AFTER-ERROR: $($_.Exception.ToString())" }
+          $serialAfter = if (Test-Path "serial-64.log") { (Get-Item "serial-64.log").Length } else { 0 }
+          Write-Host "serial bytes before=$serialBefore after=$serialAfter"
+          Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage
+          $state = (Get-VM -Name PrismOS64).State
+          if ($state -ne 'Running') { throw "VM not running: $state" }
+          if ($serialAfter -eq 0 -and -not (Test-Path "screen-64.rgb")) {
+            throw "no boot evidence: serial empty and no thumbnail"
+          }
+      - name: "Step 6 tunnel hold (stagger 0s, SSH+RDP)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          if (0 -gt 0) { Write-Host "waiting 0s for this job's tunnel window"; Start-Sleep 0 }
+          choco install cloudflared -y --no-progress
+          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+          if ($sshd) { Start-Service sshd; Write-Host "sshd started" } else { Write-Host "sshd not present" }
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
+          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardError tunnel-ssh.err -NoNewWindow
+          Start-Process cloudflared -ArgumentList "tunnel --url rdp://localhost:3389" -RedirectStandardError tunnel-rdp.err -NoNewWindow
+          Start-Sleep 20
+          Write-Host "=== win64-tpm-uefi tunnel URLs ==="
+          Get-Content tunnel-ssh.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Get-Content tunnel-rdp.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Write-Host "holding VM 180s for operator connection"
+          Start-Sleep 180
+          Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-64
+          path: |
+            screen-64*.rgb
+            serial-64.log
+          if-no-files-found: warn
+
+  win32-bios:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: "Step 0 preflight (nested virt / Hyper-V host check)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Write-Host "user=$env:USERNAME admin=$([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+          try { Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All | Format-List FeatureName,State } catch { Write-Host "FEATURE-ERROR: $($_.Exception.ToString())" }
+          try { Get-Service vmms,vmcompute | Format-Table Name,Status,StartType } catch { Write-Host "SERVICE-ERROR: $($_.Exception.ToString())" }
+          try { Get-VMHost | Format-List Name,LogicalProcessorCount,MemoryCapacity } catch { Write-Host "VMHOST-ERROR: $($_.Exception.ToString())" }
+          try { (Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled } catch { Write-Host "CPU-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 1 prepare image"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            $img = (Resolve-Path "iso\prismos-32.iso").Path
+            "IMG=$img" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-Host "image: $img"
+          } catch { Write-Host "PREPARE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 2 create VM (Gen1 BIOS)"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            New-VM -Name PrismOS32 -Generation 1 -MemoryStartupBytes 1GB -NoVHD
+          Set-VMBios -VMName PrismOS32 -StartupOrder @("CD","IDE","Floppy","LegacyNetworkAdapter")
+            Set-VMDvdDrive -VMName PrismOS32 -Path $env:IMG
+            try { Set-VMComPort -VMName PrismOS32 -Number 1 -Path "\\.\pipe\PrismOS32-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
+            if (false) { Get-VMSecurity -VMName PrismOS32 | Format-List TpmEnabled,Shielded }
+            Get-VM -Name PrismOS32 | Format-List Name,Generation,State
+          } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 3 start VM and collect boot evidence"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $reader = Start-Job -ScriptBlock {
+            param($pipe,$out)
+            try {
+              $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              $srv.WaitForConnection()
+              $buf = New-Object byte[] 4096
+              $fs = [IO.File]::Create($out)
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              while ($sw.Elapsed.TotalSeconds -lt 150) {
+                if ($srv.IsConnected) {
+                  $n = $srv.Read($buf,0,$buf.Length)
+                  if ($n -gt 0) { $fs.Write($buf,0,$n); $fs.Flush() }
+                } else { break }
+              }
+              $fs.Close(); $srv.Close()
+            } catch { "serial reader error: $_" | Out-File $out.err }
+          } -ArgumentList "PrismOS32-serial","$PWD\serial-32.log"
+          try { Start-VM -Name PrismOS32 } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
+          Start-Sleep 90
+          Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
+          Get-VMIntegrationService -VMName PrismOS32 | Format-Table Name,Enabled,PrimaryStatusDescription
+          if (Test-Path "serial-32.log") { Get-Content "serial-32.log" -Tail 30 }
+      - name: "Step 4 screen thumbnail (best effort, full error shown)"
+        shell: pwsh
+        run: |
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS32'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-32.rgb", $thumb.ImageData)
+              $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+              Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+            } else { Write-Host "THUMBNAIL-EMPTY: no ImageData returned" }
+          } catch { Write-Host "THUMBNAIL-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 5 operation test (key injection + screen/serial diff)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $serialBefore = if (Test-Path "serial-32.log") { (Get-Item "serial-32.log").Length } else { 0 }
+          try {
+            $vm0 = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS32'"
+            $kb = Get-CimAssociatedInstance -InputObject $vm0 -ResultClassName Msvm_Keyboard | Select-Object -First 1
+            if (-not $kb) { $kb = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_Keyboard -Filter "SystemName='$($vm0.Name)'" }
+            if ($kb) {
+              $r1 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r2 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Start-Sleep 2
+              $r3 = Invoke-CimMethod -InputObject $kb -MethodName TypeText -Arguments @{ asciiText = "help" }
+              $r4 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r5 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Write-Host "keys sent ReturnValues=$($r1.ReturnValue),$($r2.ReturnValue),$($r3.ReturnValue),$($r4.ReturnValue),$($r5.ReturnValue)"
+            } else { Write-Host "KEYBOARD-ERROR: device not found" }
+          } catch { Write-Host "KEY-ERROR: $($_.Exception.ToString())" }
+          Start-Sleep 15
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS32'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-32-after.rgb", $thumb.ImageData)
+              if (Test-Path "screen-32.rgb") {
+                $before = [IO.File]::ReadAllBytes("$PWD\screen-32.rgb")
+                $diff = 0; for ($i=0; $i -lt [Math]::Min($before.Length,$thumb.ImageData.Length); $i++) { if ($before[$i] -ne $thumb.ImageData[$i]) { $diff++ } }
+                Write-Host "screen diff bytes=$diff"
+              }
+            } else { Write-Host "THUMBNAIL-AFTER-EMPTY" }
+          } catch { Write-Host "THUMBNAIL-AFTER-ERROR: $($_.Exception.ToString())" }
+          $serialAfter = if (Test-Path "serial-32.log") { (Get-Item "serial-32.log").Length } else { 0 }
+          Write-Host "serial bytes before=$serialBefore after=$serialAfter"
+          Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage
+          $state = (Get-VM -Name PrismOS32).State
+          if ($state -ne 'Running') { throw "VM not running: $state" }
+          if ($serialAfter -eq 0 -and -not (Test-Path "screen-32.rgb")) {
+            throw "no boot evidence: serial empty and no thumbnail"
+          }
+      - name: "Step 6 tunnel hold (stagger 180s, SSH+RDP)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          if (180 -gt 0) { Write-Host "waiting 180s for this job's tunnel window"; Start-Sleep 180 }
+          choco install cloudflared -y --no-progress
+          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+          if ($sshd) { Start-Service sshd; Write-Host "sshd started" } else { Write-Host "sshd not present" }
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
+          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardError tunnel-ssh.err -NoNewWindow
+          Start-Process cloudflared -ArgumentList "tunnel --url rdp://localhost:3389" -RedirectStandardError tunnel-rdp.err -NoNewWindow
+          Start-Sleep 20
+          Write-Host "=== win32-bios tunnel URLs ==="
+          Get-Content tunnel-ssh.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Get-Content tunnel-rdp.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Write-Host "holding VM 180s for operator connection"
+          Start-Sleep 180
+          Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-32
+          path: |
+            screen-32*.rgb
+            serial-32.log
+          if-no-files-found: warn
+
+  usb-live-tpm-uefi:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: "Step 0 preflight (nested virt / Hyper-V host check)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Write-Host "user=$env:USERNAME admin=$([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+          try { Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All | Format-List FeatureName,State } catch { Write-Host "FEATURE-ERROR: $($_.Exception.ToString())" }
+          try { Get-Service vmms,vmcompute | Format-Table Name,Status,StartType } catch { Write-Host "SERVICE-ERROR: $($_.Exception.ToString())" }
+          try { Get-VMHost | Format-List Name,LogicalProcessorCount,MemoryCapacity } catch { Write-Host "VMHOST-ERROR: $($_.Exception.ToString())" }
+          try { (Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled } catch { Write-Host "CPU-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 1 prepare image"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            $img = (Resolve-Path "iso\prismos-live-usb.img").Path
+            "IMG=$img" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-Host "image: $img"
+            choco install qemu -y --no-progress
+            $env:Path += ";C:\Program Files\qemu"
+            qemu-img convert -f raw -O vhdx $img live.vhdx
+            if ($LASTEXITCODE -ne 0) { throw "qemu-img convert failed rc=$LASTEXITCODE" }
+            "IMG=$PWD\live.vhdx" | Out-File -FilePath $env:GITHUB_ENV -Append
+          } catch { Write-Host "PREPARE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 2 create VM (Gen2 + vTPM + SecureBoot on)"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            New-VM -Name PrismOSLive -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOSLive -NewLocalKeyProtector
+          Enable-VMTPM -VMName PrismOSLive
+          Set-VMFirmware -VMName PrismOSLive -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+            Add-VMHardDiskDrive -VMName PrismOSLive -Path $env:IMG
+            $disk = Get-VMHardDiskDrive -VMName PrismOSLive
+            Set-VMFirmware -VMName PrismOSLive -FirstBootDevice $disk
+            try { Set-VMComPort -VMName PrismOSLive -Number 1 -Path "\\.\pipe\PrismOSLive-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
+            if (true) { Get-VMSecurity -VMName PrismOSLive | Format-List TpmEnabled,Shielded }
+            Get-VM -Name PrismOSLive | Format-List Name,Generation,State
+          } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 3 start VM and collect boot evidence"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $reader = Start-Job -ScriptBlock {
+            param($pipe,$out)
+            try {
+              $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              $srv.WaitForConnection()
+              $buf = New-Object byte[] 4096
+              $fs = [IO.File]::Create($out)
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              while ($sw.Elapsed.TotalSeconds -lt 150) {
+                if ($srv.IsConnected) {
+                  $n = $srv.Read($buf,0,$buf.Length)
+                  if ($n -gt 0) { $fs.Write($buf,0,$n); $fs.Flush() }
+                } else { break }
+              }
+              $fs.Close(); $srv.Close()
+            } catch { "serial reader error: $_" | Out-File $out.err }
+          } -ArgumentList "PrismOSLive-serial","$PWD\serial-live.log"
+          try { Start-VM -Name PrismOSLive } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
+          Start-Sleep 90
+          Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
+          Get-VMIntegrationService -VMName PrismOSLive | Format-Table Name,Enabled,PrimaryStatusDescription
+          if (Test-Path "serial-live.log") { Get-Content "serial-live.log" -Tail 30 }
+      - name: "Step 4 screen thumbnail (best effort, full error shown)"
+        shell: pwsh
+        run: |
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-live.rgb", $thumb.ImageData)
+              $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+              Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+            } else { Write-Host "THUMBNAIL-EMPTY: no ImageData returned" }
+          } catch { Write-Host "THUMBNAIL-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 5 operation test (key injection + screen/serial diff)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $serialBefore = if (Test-Path "serial-live.log") { (Get-Item "serial-live.log").Length } else { 0 }
+          try {
+            $vm0 = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
+            $kb = Get-CimAssociatedInstance -InputObject $vm0 -ResultClassName Msvm_Keyboard | Select-Object -First 1
+            if (-not $kb) { $kb = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_Keyboard -Filter "SystemName='$($vm0.Name)'" }
+            if ($kb) {
+              $r1 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r2 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Start-Sleep 2
+              $r3 = Invoke-CimMethod -InputObject $kb -MethodName TypeText -Arguments @{ asciiText = "help" }
+              $r4 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r5 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Write-Host "keys sent ReturnValues=$($r1.ReturnValue),$($r2.ReturnValue),$($r3.ReturnValue),$($r4.ReturnValue),$($r5.ReturnValue)"
+            } else { Write-Host "KEYBOARD-ERROR: device not found" }
+          } catch { Write-Host "KEY-ERROR: $($_.Exception.ToString())" }
+          Start-Sleep 15
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-live-after.rgb", $thumb.ImageData)
+              if (Test-Path "screen-live.rgb") {
+                $before = [IO.File]::ReadAllBytes("$PWD\screen-live.rgb")
+                $diff = 0; for ($i=0; $i -lt [Math]::Min($before.Length,$thumb.ImageData.Length); $i++) { if ($before[$i] -ne $thumb.ImageData[$i]) { $diff++ } }
+                Write-Host "screen diff bytes=$diff"
+              }
+            } else { Write-Host "THUMBNAIL-AFTER-EMPTY" }
+          } catch { Write-Host "THUMBNAIL-AFTER-ERROR: $($_.Exception.ToString())" }
+          $serialAfter = if (Test-Path "serial-live.log") { (Get-Item "serial-live.log").Length } else { 0 }
+          Write-Host "serial bytes before=$serialBefore after=$serialAfter"
+          Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage
+          $state = (Get-VM -Name PrismOSLive).State
+          if ($state -ne 'Running') { throw "VM not running: $state" }
+          if ($serialAfter -eq 0 -and -not (Test-Path "screen-live.rgb")) {
+            throw "no boot evidence: serial empty and no thumbnail"
+          }
+      - name: "Step 6 tunnel hold (stagger 360s, SSH+RDP)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          if (360 -gt 0) { Write-Host "waiting 360s for this job's tunnel window"; Start-Sleep 360 }
+          choco install cloudflared -y --no-progress
+          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+          if ($sshd) { Start-Service sshd; Write-Host "sshd started" } else { Write-Host "sshd not present" }
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
+          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardError tunnel-ssh.err -NoNewWindow
+          Start-Process cloudflared -ArgumentList "tunnel --url rdp://localhost:3389" -RedirectStandardError tunnel-rdp.err -NoNewWindow
+          Start-Sleep 20
+          Write-Host "=== usb-live-tpm-uefi tunnel URLs ==="
+          Get-Content tunnel-ssh.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Get-Content tunnel-rdp.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Write-Host "holding VM 180s for operator connection"
+          Start-Sleep 180
+          Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-live
+          path: |
+            screen-live*.rgb
+            serial-live.log
+          if-no-files-found: warn
+
+  vm-image-tpm-uefi:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: variants, path: iso }
+      - name: "Step 0 preflight (nested virt / Hyper-V host check)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Write-Host "user=$env:USERNAME admin=$([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+          try { Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All | Format-List FeatureName,State } catch { Write-Host "FEATURE-ERROR: $($_.Exception.ToString())" }
+          try { Get-Service vmms,vmcompute | Format-Table Name,Status,StartType } catch { Write-Host "SERVICE-ERROR: $($_.Exception.ToString())" }
+          try { Get-VMHost | Format-List Name,LogicalProcessorCount,MemoryCapacity } catch { Write-Host "VMHOST-ERROR: $($_.Exception.ToString())" }
+          try { (Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled } catch { Write-Host "CPU-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 1 prepare image"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            $img = (Resolve-Path "iso\prismos-vm.qcow2").Path
+            "IMG=$img" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-Host "image: $img"
+            choco install qemu -y --no-progress
+            $env:Path += ";C:\Program Files\qemu"
+            qemu-img convert -f qcow2 -O vhdx $img vm.vhdx
+            if ($LASTEXITCODE -ne 0) { throw "qemu-img convert failed rc=$LASTEXITCODE" }
+            "IMG=$PWD\vm.vhdx" | Out-File -FilePath $env:GITHUB_ENV -Append
+          } catch { Write-Host "PREPARE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 2 create VM (Gen2 + vTPM + SecureBoot on)"
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = 'Stop'
+            New-VM -Name PrismOSVM -Generation 2 -MemoryStartupBytes 2GB -NoVHD
+          Set-VMKeyProtector -VMName PrismOSVM -NewLocalKeyProtector
+          Enable-VMTPM -VMName PrismOSVM
+          Set-VMFirmware -VMName PrismOSVM -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority
+            Add-VMHardDiskDrive -VMName PrismOSVM -Path $env:IMG
+            $disk = Get-VMHardDiskDrive -VMName PrismOSVM
+            Set-VMFirmware -VMName PrismOSVM -FirstBootDevice $disk
+            try { Set-VMComPort -VMName PrismOSVM -Number 1 -Path "\\.\pipe\PrismOSVM-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
+            if (true) { Get-VMSecurity -VMName PrismOSVM | Format-List TpmEnabled,Shielded }
+            Get-VM -Name PrismOSVM | Format-List Name,Generation,State
+          } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
+      - name: "Step 3 start VM and collect boot evidence"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $reader = Start-Job -ScriptBlock {
+            param($pipe,$out)
+            try {
+              $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              $srv.WaitForConnection()
+              $buf = New-Object byte[] 4096
+              $fs = [IO.File]::Create($out)
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              while ($sw.Elapsed.TotalSeconds -lt 150) {
+                if ($srv.IsConnected) {
+                  $n = $srv.Read($buf,0,$buf.Length)
+                  if ($n -gt 0) { $fs.Write($buf,0,$n); $fs.Flush() }
+                } else { break }
+              }
+              $fs.Close(); $srv.Close()
+            } catch { "serial reader error: $_" | Out-File $out.err }
+          } -ArgumentList "PrismOSVM-serial","$PWD\serial-vm.log"
+          try { Start-VM -Name PrismOSVM } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
+          Start-Sleep 90
+          Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
+          Get-VMIntegrationService -VMName PrismOSVM | Format-Table Name,Enabled,PrimaryStatusDescription
+          if (Test-Path "serial-vm.log") { Get-Content "serial-vm.log" -Tail 30 }
+      - name: "Step 4 screen thumbnail (best effort, full error shown)"
+        shell: pwsh
+        run: |
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-vm.rgb", $thumb.ImageData)
+              $uniq = ($thumb.ImageData | Sort-Object -Unique).Count
+              Write-Host "thumbnail bytes=$($thumb.ImageData.Length) unique=$uniq"
+            } else { Write-Host "THUMBNAIL-EMPTY: no ImageData returned" }
+          } catch { Write-Host "THUMBNAIL-ERROR: $($_.Exception.ToString())" }
+      - name: "Step 5 operation test (key injection + screen/serial diff)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $serialBefore = if (Test-Path "serial-vm.log") { (Get-Item "serial-vm.log").Length } else { 0 }
+          try {
+            $vm0 = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
+            $kb = Get-CimAssociatedInstance -InputObject $vm0 -ResultClassName Msvm_Keyboard | Select-Object -First 1
+            if (-not $kb) { $kb = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_Keyboard -Filter "SystemName='$($vm0.Name)'" }
+            if ($kb) {
+              $r1 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r2 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Start-Sleep 2
+              $r3 = Invoke-CimMethod -InputObject $kb -MethodName TypeText -Arguments @{ asciiText = "help" }
+              $r4 = Invoke-CimMethod -InputObject $kb -MethodName PressKey -Arguments @{ keyCode = [uint32]13 }
+              $r5 = Invoke-CimMethod -InputObject $kb -MethodName ReleaseKey -Arguments @{ keyCode = [uint32]13 }
+              Write-Host "keys sent ReturnValues=$($r1.ReturnValue),$($r2.ReturnValue),$($r3.ReturnValue),$($r4.ReturnValue),$($r5.ReturnValue)"
+            } else { Write-Host "KEYBOARD-ERROR: device not found" }
+          } catch { Write-Host "KEY-ERROR: $($_.Exception.ToString())" }
+          Start-Sleep 15
+          try {
+            $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
+            $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
+            $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
+            if ($thumb.ImageData) {
+              [IO.File]::WriteAllBytes("$PWD\screen-vm-after.rgb", $thumb.ImageData)
+              if (Test-Path "screen-vm.rgb") {
+                $before = [IO.File]::ReadAllBytes("$PWD\screen-vm.rgb")
+                $diff = 0; for ($i=0; $i -lt [Math]::Min($before.Length,$thumb.ImageData.Length); $i++) { if ($before[$i] -ne $thumb.ImageData[$i]) { $diff++ } }
+                Write-Host "screen diff bytes=$diff"
+              }
+            } else { Write-Host "THUMBNAIL-AFTER-EMPTY" }
+          } catch { Write-Host "THUMBNAIL-AFTER-ERROR: $($_.Exception.ToString())" }
+          $serialAfter = if (Test-Path "serial-vm.log") { (Get-Item "serial-vm.log").Length } else { 0 }
+          Write-Host "serial bytes before=$serialBefore after=$serialAfter"
+          Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage
+          $state = (Get-VM -Name PrismOSVM).State
+          if ($state -ne 'Running') { throw "VM not running: $state" }
+          if ($serialAfter -eq 0 -and -not (Test-Path "screen-vm.rgb")) {
+            throw "no boot evidence: serial empty and no thumbnail"
+          }
+      - name: "Step 6 tunnel hold (stagger 540s, SSH+RDP)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          if (540 -gt 0) { Write-Host "waiting 540s for this job's tunnel window"; Start-Sleep 540 }
+          choco install cloudflared -y --no-progress
+          $sshd = Get-Service sshd -ErrorAction SilentlyContinue
+          if ($sshd) { Start-Service sshd; Write-Host "sshd started" } else { Write-Host "sshd not present" }
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
+          Start-Process cloudflared -ArgumentList "tunnel --url ssh://localhost:22" -RedirectStandardError tunnel-ssh.err -NoNewWindow
+          Start-Process cloudflared -ArgumentList "tunnel --url rdp://localhost:3389" -RedirectStandardError tunnel-rdp.err -NoNewWindow
+          Start-Sleep 20
+          Write-Host "=== vm-image-tpm-uefi tunnel URLs ==="
+          Get-Content tunnel-ssh.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Get-Content tunnel-rdp.err -ErrorAction SilentlyContinue | Select-String trycloudflare
+          Write-Host "holding VM 180s for operator connection"
+          Start-Sleep 180
+          Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-vm
+          path: |
+            screen-vm*.rgb
+            serial-vm.log
+          if-no-files-found: warn
+
+  arm-uefi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install QEMU ARM + firmware
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            gcc make curl xorriso mtools xz-utils qemu-system-arm qemu-efi-aarch64 gcc-aarch64-linux-gnu
+      - name: ARM boot test
+        run: make arm-boot-test
+      - name: "Operation test (monitor sendkey + screendump diff)"
+        run: |
+          cat > /tmp/arm_op.py <<'PYEOF'
+          import socket, subprocess, time, os, sys
+          mon="/tmp/arm-mon.sock"; ser=open("/tmp/arm-serial.log","wb")
+          for f in (mon,):
+              try: os.unlink(f)
+              except FileNotFoundError: pass
+          p=subprocess.Popen(["qemu-system-aarch64","-M","virt","-cpu","cortex-a57",
+              "-m","256","-device","ramfb","-device","virtio-keyboard-pci",
+              "-serial","stdio","-monitor",f"unix:{mon},server,nowait",
+              "-display","none","-no-reboot","-kernel","build/kernel-arm.bin"],
+              stdout=ser, stderr=subprocess.STDOUT)
+          try:
+              time.sleep(20)
+              s=socket.socket(socket.AF_UNIX); s.connect(mon); s.settimeout(5)
+              def cmd(c):
+                  s.sendall((c+"\n").encode()); time.sleep(1)
+                  try: print(s.recv(65536).decode(errors="replace"))
+                  except Exception as e: print("mon read:",e)
+              cmd("screendump /tmp/arm-before.ppm")
+              cmd("sendkey ret")
+              time.sleep(2)
+              for k in ("h","e","l","p","ret"):
+                  cmd(f"sendkey {k}"); time.sleep(0.5)
+              time.sleep(5)
+              cmd("screendump /tmp/arm-after.ppm")
+              cmd("quit")
+          finally:
+              try: p.wait(timeout=10)
+              except Exception: p.kill()
+          a=open("/tmp/arm-before.ppm","rb").read() if os.path.exists("/tmp/arm-before.ppm") else b""
+          b=open("/tmp/arm-after.ppm","rb").read() if os.path.exists("/tmp/arm-after.ppm") else b""
+          diff=sum(1 for x,y in zip(a,b) if x!=y)
+          print(f"screendump before={len(a)} after={len(b)} diff={diff}")
+          ser.close()
+          print(open("/tmp/arm-serial.log",errors="replace").read()[-2000:])
+          if not a or not b: sys.exit("no screendump evidence")
+          PYEOF
+          make arm-kernel
+          python3 /tmp/arm_op.py
+      - name: "Tunnel hold (stagger 720s, SSH)"
+        run: |
+          echo "waiting 720s for this job's tunnel window"; sleep 720
+          curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x /tmp/cloudflared
+          sudo service ssh start || sudo systemctl start ssh || true
+          /tmp/cloudflared tunnel --url ssh://localhost:22 > tunnel-arm.log 2>&1 &
+          sleep 20
+          grep -E "trycloudflare" tunnel-arm.log || cat tunnel-arm.log
+          echo "holding 180s for operator connection"; sleep 180
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-arm
+          path: |
+            /tmp/arm-before.ppm
+            /tmp/arm-after.ppm
+            /tmp/arm-serial.log
+          if-no-files-found: warn
+
+  qemu-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: qemu-full-1, tests: "a11y-test arm-disk-test auditviewer-test boot-test clock-gui-test dbbrowser-test diskfs-test driver-test files-gui-test gesture-test hexeditor-test jsonxml-test mail-setup-test net32-test pdfviewer-test policy-test ptable-test roulette-test secureboot-test shotedit-test sysinfo-test traffic-test users-rewrap-test watermark-test xhci-test" }
+          - { shard: qemu-full-2, tests: "admin-destructive-test arm-input-test backup-test boot32-test clock-test desktop-test diskmgmt-test dualboot-test filesearch-test gifanim-test hub-test kakeibo-test mail-test notif-test perfmon-test pomodoro-test pwgen-test s3-mouse-test security-app-test shredder-test tablet-test transcribe-test vault-test weather-test" }
+          - { shard: qemu-full-3, tests: "admin-gui-test arm-net-test barcode-test braille-test codeeditor-test devmgr-test diskusage-test dupfinder-test firewall-test gitclient-test ime-apps-test kernel-update-test medialib-test nvme-test photoedit-test portscan-test qrcode-test scheduler-test security-test smp-test tagedit-test typing-test videdit-test widgets-test" }
+          - { shard: qemu-full-4, tests: "apiclient-test arm-screen-test bio-test browser-test colorpick-test diagram-test dnslook-test ehci-test flash-test gui32-test imgconv-test keyremap-test mindmap-test offmap-test ping-test power-menu-test reader-test screc-test serve-test speed-test taskmgr-test undo-test video-audio-test wifi-gui-test" }
+          - { shard: qemu-full-5, tests: "appguard-test arm-totp-test bizcard-test calculator-test compat-test dict-test dock-drop-test encode-test fontmgr-test hda-cap-test imgshrink-test launcher-scroll-test model3d-test oskapp-test ping6-test power-test recipe-test screenshot-test serve2-test srs-test tcp6-test uninstaller-test virtio-gpu-test wifi-test" }
+          - { shard: qemu-full-6, tests: "apps-mgmt-test arm-users-test boardgames-test captions-test connlist-test diffviewer-test download-test epub-test ftp-test hda-record-test install-test live-usb-test mosaic-test palette-test pixeledit-test pq-test recovery-test sdhci-test settings-gui-test startup-test timetracker-test unitconv-test vm-test wol-test" }
+          - { shard: qemu-full-7, tests: "archive-test audedit-test books-test certmgr-test crypto-test disk-boot-test drag-test fde-test funcgraph-test hda-test installer-test login-test music-test pcapview-test podcast-test prismv-test regex-test seccheck-test settings-mouse-test store-test todo-test update-test vnc-test worldclock-test" }
+          - { shard: qemu-full-8, tests: "arm-boot-test auditreport-test boot-anim-test cliphist-test cvdsim-test disk32-test driver-install-test filecrypt-test gantt-test health-test invoice-test magnify-test net-test pdfeditor-test pointer-test proglearn-test res-test secnotes-test share-test svgedit-test totpapp-test usbkey-test wallpaper-test worldmap-test" }
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+      - name: Run shard tests (honest per-test summary)
+        run: |
+          : > results-${{ matrix.shard }}.tsv
+          fail=0
+          for t in ${{ matrix.tests }}; do
+            echo "=== $t ==="
+            start=$(date +%s)
+            if timeout 1800 make "$t"; then rc=0; else rc=$?; fi
+            dur=$(( $(date +%s) - start ))
+            if [ $rc -eq 0 ]; then st=PASS; else st=FAIL; fail=1; fi
+            printf "%s\t%s\t%s\t%s\n" "$t" "$st" "$rc" "$dur" >> results-${{ matrix.shard }}.tsv
+            echo "--- $t: $st rc=$rc ${dur}s ---"
+          done
+          echo "## ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"
+          column -t results-${{ matrix.shard }}.tsv >> "$GITHUB_STEP_SUMMARY" || cat results-${{ matrix.shard }}.tsv >> "$GITHUB_STEP_SUMMARY"
+          exit $fail
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: "results-${{ matrix.shard }}", path: "results-${{ matrix.shard }}.tsv", if-no-files-found: warn }
+
+  uefi-tpm-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: uefi-tpm-full-1, tests: "boot-test ime-apps-test devmgr-test archive-test bizcard-test jsonxml-test gitclient-test dupfinder-test vault-test seccheck-test speed-test download-test imgconv-test svgedit-test qrcode-test srs-test proglearn-test keyremap-test kakeibo-test pomodoro-test undo-test settings-mouse-test update-test appguard-test serve-test bio-test fde-test a11y-test power-test live-usb-test screenshot-test" }
+          - { shard: uefi-tpm-full-2, tests: "desktop-test mail-setup-test perfmon-test todo-test invoice-test hexeditor-test pcapview-test shredder-test pwgen-test usbkey-test portscan-test connlist-test imgshrink-test pixeledit-test barcode-test funcgraph-test books-test cvdsim-test health-test roulette-test notif-test wallpaper-test kernel-update-test users-rewrap-test serve2-test driver-test crypto-test boot-anim-test browser-test vm-test" }
+          - { shard: uefi-tpm-full-3, tests: "virtio-gpu-test policy-test security-app-test timetracker-test pdfviewer-test diffviewer-test startup-test sysinfo-test filecrypt-test auditreport-test dnslook-test videdit-test photoedit-test palette-test model3d-test unitconv-test reader-test pointer-test recipe-test epub-test widgets-test power-menu-test clock-test dock-drop-test mail-test driver-install-test net-test smp-test tablet-test dualboot-test" }
+          - { shard: uefi-tpm-full-4, tests: "settings-gui-test taskmgr-test calculator-test gantt-test pdfeditor-test encode-test uninstaller-test fontmgr-test totpapp-test secnotes-test wol-test audedit-test tagedit-test watermark-test colorpick-test ptable-test magnify-test braille-test weather-test boardgames-test admin-gui-test music-test ping-test admin-destructive-test security-test install-test nvme-test hda-test res-test hda-cap-test" }
+          - { shard: uefi-tpm-full-5, tests: "wifi-gui-test auditviewer-test backup-test mindmap-test codeeditor-test apiclient-test diskusage-test scheduler-test certmgr-test vnc-test share-test screc-test podcast-test mosaic-test dict-test worldmap-test oskapp-test captions-test offmap-test launcher-scroll-test apps-mgmt-test video-audio-test ping6-test s3-mouse-test compat-test installer-test ehci-test hda-record-test hub-test wifi-test" }
+          - { shard: uefi-tpm-full-6, tests: "files-gui-test diskmgmt-test prismv-test diagram-test regex-test dbbrowser-test filesearch-test cliphist-test firewall-test ftp-test traffic-test shotedit-test medialib-test gifanim-test flash-test typing-test transcribe-test gesture-test worldclock-test clock-gui-test drag-test recovery-test tcp6-test store-test pq-test login-test xhci-test sdhci-test disk-boot-test diskfs-test" }
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+      - name: Run shard tests (honest per-test summary)
+        run: |
+          : > results-${{ matrix.shard }}.tsv
+          fail=0
+          for t in ${{ matrix.tests }}; do
+            echo "=== $t ==="
+            start=$(date +%s)
+            if timeout 1800 python3 scripts/uefi-tpm/run.py "$t"; then rc=0; else rc=$?; fi
+            dur=$(( $(date +%s) - start ))
+            if [ $rc -eq 0 ]; then st=PASS; else st=FAIL; fail=1; fi
+            printf "%s\t%s\t%s\t%s\n" "$t" "$st" "$rc" "$dur" >> results-${{ matrix.shard }}.tsv
+            echo "--- $t: $st rc=$rc ${dur}s ---"
+          done
+          echo "## ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"
+          column -t results-${{ matrix.shard }}.tsv >> "$GITHUB_STEP_SUMMARY" || cat results-${{ matrix.shard }}.tsv >> "$GITHUB_STEP_SUMMARY"
+          exit $fail
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: "results-${{ matrix.shard }}", path: "results-${{ matrix.shard }}.tsv", if-no-files-found: warn }
+
+  appisolation-long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+      - name: App isolation full run (BIOS and UEFI+TPM)
+        run: |
+          set -o pipefail
+          timeout 9000 make appisolation-test 2>&1 | tee appisolation.log
+          timeout 9000 python3 scripts/uefi-tpm/run.py appisolation-test 2>&1 | tee -a appisolation.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: appisolation-log, path: appisolation.log, if-no-files-found: warn }
+
+  mock-hw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+      - name: "MOCK hardware tests (not real-hardware proof)"
+        run: |
+          : > mock-results.tsv; fail=0
+          run_mock() {
+            label="$1"; target="$2"
+            echo "=== MOCK $label via $target ==="
+            if timeout 1800 make "$target"; then st=PASS; else st=FAIL; fail=1; fi
+            printf "MOCK\t%s\t%s\t%s\n" "$label" "$st" "$target" >> mock-results.tsv
+          }
+          run_mock fingerprint-face-simulated-sensor bio-test
+          run_mock screen-capture-path screc-test
+          run_mock wifi-radio-absent-and-ui wifi-test
+          run_mock wifi-gui wifi-gui-test
+          run_mock recording-dma-observed-limit hda-record-test
+          run_mock recording-capture-logic hda-cap-test
+          run_mock audio-codec hda-test
+          run_mock display-virtio-gpu virtio-gpu-test
+          run_mock tablet-input tablet-test
+          run_mock weather-mock-server weather-test
+          run_mock entropy-rdrand-path crypto-test
+          echo "MOCK camera: frame delegation only; real camera transfer UNVERIFIED" >> mock-results.tsv
+          echo "MOCK bluetooth: UNIMPLEMENTED (no driver; reported honestly, not tested)" >> mock-results.tsv
+          echo "MOCK multi-monitor: second-display path only; real multi-monitor UNVERIFIED" >> mock-results.tsv
+          echo "## MOCK hardware (not real-hardware proof)" >> "$GITHUB_STEP_SUMMARY"
+          cat mock-results.tsv >> "$GITHUB_STEP_SUMMARY"
+          exit $fail
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: mock-results, path: mock-results.tsv, if-no-files-found: warn }
+
+  soak-5h:
+    if: ${{ inputs.run_soak }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+      - name: Build ISO
+        run: make iso
+      - name: "5-hour soak (memory recorded every minute)"
+        run: |
+          echo "Soak target: 5 hours. Until this completes, record stays: 138 minutes verified, long soak not yet completed."
+          python3 -u scripts/soak-test.py --minutes 300 --log build/soak-5h.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: soak-5h-log, path: build/soak-5h.log, if-no-files-found: warn }
+
+  summary:
+    needs: [build, host-unit, win64-tpm-uefi, win32-bios, usb-live-tpm-uefi, vm-image-tpm-uefi, arm-uefi, qemu-full, uefi-tpm-full, appisolation-long, mock-hw, soak-5h]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { path: artifacts }
+      - name: Aggregate results
+        run: |
+          echo "## PrismOS Full Test summary" >> "$GITHUB_STEP_SUMMARY"
+          find artifacts -name "*.tsv" -print -exec cat {} \; | tee all-results.tsv
+          echo "PASS: $(grep -c PASS all-results.tsv || true)" >> "$GITHUB_STEP_SUMMARY"
+          echo "FAIL: $(grep -c FAIL all-results.tsv || true)" >> "$GITHUB_STEP_SUMMARY"
+          grep FAIL all-results.tsv >> "$GITHUB_STEP_SUMMARY" || echo "no FAIL lines" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: all-results, path: all-results.tsv, if-no-files-found: warn }
