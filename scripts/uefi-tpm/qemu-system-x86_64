@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""QEMU 起動を UEFI (OVMF) + TPM 2.0 (swtpm) 構成に差し替える shim。
+
+PATH の先頭にこのディレクトリを置くと、既存テストハーネスが
+起動する qemu-system-x86_64 がこのスクリプト経由になり、
+引数の末尾に OVMF (pflash) と TPM デバイス (tpm-tis) が
+追加されて実 QEMU が起動する。ハーネス側の改修は不要。
+
+環境変数:
+  PRISMOS_REAL_QEMU       実 QEMU のパス (既定: ~/workspace/qemu11
+                          があればそれ、無ければ /usr/bin のもの)
+  PRISMOS_OVMF_CODE       OVMF_CODE のパス
+  PRISMOS_OVMF_VARS       OVMF_VARS のパス (コピーして使う)
+  PRISMOS_TPM_TEMPLATE    swtpm_setup 済みの状態ディレクトリ。
+                          起動ごとにコピーして使う。未指定なら
+                          起動のたびに swtpm_setup で初期化する
+  PRISMOS_UEFI_TPM_LOGDIR 指定すると swtpm ログをここに残す
+
+注意: swtpm に --server チャネルを付けると、この環境では
+QEMU の CMD_SET_DATAFD が失敗して起動できない (実測)。
+ctrl チャネルのみで起動すること。
+"""
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+REAL = os.environ.get("PRISMOS_REAL_QEMU") or os.path.expanduser(
+    "~/workspace/qemu11/bin/qemu-system-x86_64")
+if not os.path.exists(REAL):
+    REAL = "/usr/bin/qemu-system-x86_64"
+OVMF_CODE = os.environ.get("PRISMOS_OVMF_CODE",
+                           "/usr/share/OVMF/OVMF_CODE_4M.fd")
+OVMF_VARS = os.environ.get("PRISMOS_OVMF_VARS",
+                           "/usr/share/OVMF/OVMF_VARS_4M.fd")
+TEMPLATE = os.environ.get("PRISMOS_TPM_TEMPLATE")
+LOGDIR = os.environ.get("PRISMOS_UEFI_TPM_LOGDIR")
+
+
+def main():
+    args = sys.argv[1:]
+    # 既にファームウェア指定がある呼び出しは素通しする
+    if any("pflash" in a or a == "-bios" for a in args):
+        os.execv(REAL, [REAL] + args)
+
+    tmp = tempfile.mkdtemp(prefix="prismos-uefi-tpm-")
+    state = os.path.join(tmp, "state")
+    vars_fd = os.path.join(tmp, "vars.fd")
+    ctrl = os.path.join(tmp, "ctrl.sock")
+    swtpm_log = os.path.join(tmp, "swtpm.log")
+    swtpm = None
+    qemu = None
+    try:
+        if TEMPLATE and os.path.isdir(TEMPLATE):
+            shutil.copytree(TEMPLATE, state)
+            lock = os.path.join(state, ".lock")
+            if os.path.exists(lock):
+                os.unlink(lock)
+        else:
+            os.makedirs(state)
+            r = subprocess.run(
+                ["swtpm_setup", "--tpmstate", state, "--tpm2",
+                 "--createek", "--decryption", "--create-ek-cert",
+                 "--create-platform-cert", "--lock-nvram"],
+                capture_output=True)
+            if r.returncode != 0:
+                sys.stderr.write("uefi-tpm shim: swtpm_setup failed\n")
+                return 1
+        shutil.copy(OVMF_VARS, vars_fd)
+
+        swtpm = subprocess.Popen(
+            ["swtpm", "socket", "--tpmstate", "dir=" + state,
+             "--ctrl", "type=unixio,path=" + ctrl,
+             "--tpm2", "--flags", "startup-clear", "--terminate",
+             "--log", "file=%s,level=5" % swtpm_log],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(200):
+            if os.path.exists(ctrl):
+                break
+            if swtpm.poll() is not None:
+                sys.stderr.write("uefi-tpm shim: swtpm died\n")
+                return 1
+            time.sleep(0.05)
+        else:
+            sys.stderr.write("uefi-tpm shim: swtpm socket timeout\n")
+            return 1
+
+        qemu_args = args + [
+            "-drive", "if=pflash,format=raw,readonly=on,file=" + OVMF_CODE,
+            "-drive", "if=pflash,format=raw,file=" + vars_fd,
+        ]
+        if not os.environ.get("PRISMOS_UEFI_TPM_NOTPM"):
+            qemu_args += [
+                "-chardev", "socket,id=chrtpm,path=" + ctrl,
+                "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+                "-device", "tpm-tis,tpmdev=tpm0",
+            ]
+        qemu = subprocess.Popen([REAL] + qemu_args)
+
+        def forward(sig, _frame):
+            if qemu.poll() is None:
+                qemu.send_signal(sig)
+        signal.signal(signal.SIGTERM, forward)
+        signal.signal(signal.SIGINT, forward)
+
+        rc = qemu.wait()
+        if rc < 0:
+            rc = 128 + (-rc)
+        return rc
+    finally:
+        if qemu is not None and qemu.poll() is None:
+            qemu.kill()
+        if swtpm is not None and swtpm.poll() is None:
+            swtpm.terminate()
+            try:
+                swtpm.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                swtpm.kill()
+        if LOGDIR and os.path.exists(swtpm_log):
+            try:
+                os.makedirs(LOGDIR, exist_ok=True)
+                dst = os.path.join(
+                    LOGDIR, "swtpm-%d-%d.log" % (os.getpid(), int(time.time())))
+                shutil.copy(swtpm_log, dst)
+            except OSError:
+                pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
