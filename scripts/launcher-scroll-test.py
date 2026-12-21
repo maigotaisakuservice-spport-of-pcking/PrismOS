@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """PrismOS ランチャーのスクロール テスト。
 
-解像度を 1280x600 に落とすとランチャーの全行 (31 項目 /
-6 行) が画面に収まらなくなるため、パネルが頭打ちになって
-スクロールするはず。その状態で次を確認する:
+ランチャーの全行 (138 項目 / 23 行) は既定の 1280x800
+でも画面に収まらないため、パネルが頭打ちになって
+スクロールするはず。1280x600 ではさらに表示行数が
+減る。その状態で次を確認する:
 
   * スクロールバーが表示され、つまみ位置が現在位置を示す
   * PgDn / PgUp で選択と表示範囲が追随する
@@ -11,7 +12,8 @@
     (ページ送り) でスクロールできる
   * スクロールしないと見えない下の行のアプリを
     クリックで起動できる
-  * 既定の 1280x800 では従来どおり全行表示で、座標も不変
+  * 既定の 1280x800 では 6 行表示で PgDn スクロール後
+    にアプリをクリック起動できる
 
 ホイールは HMP から注入できないため、パケット解析は
 ホストテスト (test_mouse) で、ドライバのホイール検出は
@@ -111,18 +113,22 @@ def main():
         check(b"wheel enabled" in b.buf,
               "PS/2 wheel mouse detected at boot")
 
-        # まず既定の 1280x800: 全行表示で座標も従来どおり。
-        # PgDn を押してもスクロールせず、最下段のアプリ
-        # (Audit Log Viewer、項目 26) がそのまま押せる。
+        # まず既定の 1280x800: 全 8 行のうち 6 行表示。
+        # PgDn で選択が項目 36 へ進み先頭行が 1 へ
+        # スクロールする。その状態で Audit Log Viewer
+        # (項目 26、col 2 row 4) のタイル中心は
+        # (559, 444) になり、クリックで起動できる。
         b.open_launcher()
         b.key("pgdn", 0.8)
-        b.mouse_to(559, 538)
+        b.wait_for("launcher: scroll row 1", 20,
+                   "pgdn scroll at 1280x800")
+        b.mouse_to(559, 444)
         b.mouse_click()
         b.wait_for("launcher: Audit Log Viewer", 20,
-                   "full-height app launch")
-        check(True, "launcher unchanged at 1280x800")
+                   "app launch after scroll at 1280x800")
+        check(True, "launcher scrolls at 1280x800")
 
-        # 縦 600px では 6 行が収まらず 4 行表示になる。
+        # 縦 600px では 16 行が収まらず 4 行表示になる。
         b.key("f1", 1.0)
         b.send("res 1280 600")
         b.wait_for("res: 1280x600", 20, "resolution change")
@@ -141,20 +147,36 @@ def main():
               "scrollbar thumb visible at top: %r vs %r/%r"
               % (thumb, track, panel))
 
-        # PgDn 2 回で最下段 (先頭行 2) までスクロール。
+        # PgDn 6 回で最下段 (先頭行 19) までスクロール。
         b.key("pgdn", 0.8)
         b.wait_for("launcher: scroll row 1", 20, "pgdn scroll 1")
         b.key("pgdn", 0.8)
-        b.wait_for("launcher: scroll row 2", 20, "pgdn scroll 2")
+        b.wait_for("launcher: scroll row 5", 20, "pgdn scroll 5")
+        b.key("pgdn", 0.8)
+        b.wait_for("launcher: scroll row 9", 20, "pgdn scroll 9")
+        b.key("pgdn", 0.8)
+        b.wait_for("launcher: scroll row 13", 20, "pgdn scroll 13")
+        b.key("pgdn", 0.8)
+        b.wait_for("launcher: scroll row 17", 20, "pgdn scroll 17")
+        b.key("pgdn", 0.8)
+        b.wait_for("launcher: scroll row 19", 20, "pgdn scroll 19")
         check(True, "PgDn scrolls the launcher")
         w, h, raw = b.dump()
         check(px(raw, w, 1134, 120) == track and
               px(raw, w, 1134, 460) == thumb,
               "scrollbar thumb moved to the bottom")
 
-        # PgUp 2 回で先頭へ戻る。
+        # PgUp 6 回で先頭へ戻る (途中は先頭行 18, 14, 10, 6, 2)。
         b.key("pgup", 0.8)
-        b.wait_for("launcher: scroll row 1", 20, "pgup scroll 1")
+        b.wait_for("launcher: scroll row 18", 20, "pgup scroll 18")
+        b.key("pgup", 0.8)
+        b.wait_for("launcher: scroll row 14", 20, "pgup scroll 14")
+        b.key("pgup", 0.8)
+        b.wait_for("launcher: scroll row 10", 20, "pgup scroll 10")
+        b.key("pgup", 0.8)
+        b.wait_for("launcher: scroll row 6", 20, "pgup scroll 6")
+        b.key("pgup", 0.8)
+        b.wait_for("launcher: scroll row 2", 20, "pgup scroll 2")
         b.key("pgup", 0.8)
         b.wait_for("launcher: scroll row 0", 20, "pgup scroll 0")
         check(True, "PgUp scrolls back to the top")
@@ -166,25 +188,36 @@ def main():
         b.mouse_move(0, 120)
         b.mouse_move(0, 120)
         b.mouse_move(0, 60)
-        b.wait_for("launcher: scroll row 2", 20, "drag scroll")
+        b.wait_for("launcher: scroll row 19", 20, "drag scroll")
         b.hmp("mouse_button 0")
         time.sleep(0.6)
         check(True, "scrollbar thumb drag scrolls")
 
-        # トラッククリック (つまみより上) でページ送りして戻る。
+        # トラッククリック (つまみより上) でページ送りして
+        # 戻る (表示 4 行ぶんずつ: 17 -> 13 -> 9 -> 5 -> 1 -> 0)。
         b.mouse_to(1134, 120)
         b.mouse_click()
-        b.wait_for("launcher: scroll row 0", 20, "track page up")
+        b.wait_for("launcher: scroll row 15", 20, "track page up")
+        b.mouse_click()
+        b.wait_for("launcher: scroll row 11", 20, "track page up 2")
+        b.mouse_click()
+        b.wait_for("launcher: scroll row 7", 20, "track page up 3")
+        b.mouse_click()
+        b.wait_for("launcher: scroll row 3", 20, "track page up 4")
+        b.mouse_click()
+        b.wait_for("launcher: scroll row 0", 20, "track page up 5")
         check(True, "scrollbar track click pages up")
 
-        # 下の行 (Audit Log Viewer、項目 26) をクリック起動。
+        # 下の行 (Backup、項目 32) をクリック起動。
+        # 先頭行 5 では row 5 が表示先頭行になり、タイル
+        # 中心は (559, 150)。
         b.key("pgdn", 0.8)
         b.wait_for("launcher: scroll row 1", 20, "pgdn again 1")
         b.key("pgdn", 0.8)
-        b.wait_for("launcher: scroll row 2", 20, "pgdn again 2")
-        b.mouse_to(559, 338)
+        b.wait_for("launcher: scroll row 5", 20, "pgdn again 5")
+        b.mouse_to(559, 150)
         b.mouse_click()
-        b.wait_for("launcher: Audit Log Viewer", 20,
+        b.wait_for("launcher: Backup", 20,
                    "below-fold app launch")
         check(True, "below-fold app launched by click")
     finally:

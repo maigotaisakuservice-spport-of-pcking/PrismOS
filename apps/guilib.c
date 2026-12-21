@@ -296,6 +296,247 @@ int gui_auditview(gui_auditview_io *a) {
                : -1;
 }
 
+int gui_diskmgmt(gui_diskmgmt_io *a) {
+    return gui_call(SYS_GUI_DISKMGMT, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_devmgr(gui_devmgr_io *a) {
+    return gui_call(SYS_GUI_DEVMGR, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_perfmon(gui_perfmon_io *a) {
+    return gui_call(SYS_GUI_PERFMON, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_prismsec(gui_prismsec_io *a) {
+    return gui_call(SYS_GUI_PRISMSEC, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_backup(gui_backup_io *a) {
+    return gui_call(SYS_GUI_BACKUP, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_prismv(gui_prismv_io *a) {
+    return gui_call(SYS_GUI_PRISMV, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_archive(gui_archive_io *a) {
+    return gui_call(SYS_GUI_ARCHIVE, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_apiclient(gui_apiclient_io *a) {
+    return gui_call(SYS_GUI_APICLIENT,
+                    (uint64_t)(uintptr_t)a, 0, 0, 0, 0,
+                    0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_startup(gui_startup_io *a) {
+    return gui_call(SYS_GUI_STARTUP, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_uninstaller(gui_uninstaller_io *a) {
+    return gui_call(SYS_GUI_UNINSTALLER, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_diskusage(gui_diskusage_io *a) {
+    return gui_call(SYS_GUI_DISKUSAGE, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_filesearch(gui_filesearch_io *a) {
+    return gui_call(SYS_GUI_FILESEARCH, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_dupfinder(gui_dupfinder_io *a) {
+    return gui_call(SYS_GUI_DUPFINDER, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_shredder(gui_shredder_io *a) {
+    return gui_call(SYS_GUI_SHREDDER, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0
+               ? 0
+               : -1;
+}
+
+int gui_sysinfo(gui_sysinfo_io *a) {
+    return gui_call(SYS_GUI_SYSINFO, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_fontmgr(gui_fontmgr_io *a) {
+    return gui_call(SYS_GUI_FONTMGR, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_scheduler(gui_scheduler_io *a) {
+    return gui_call(SYS_GUI_SCHEDULER, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_cliphist(gui_cliphist_io *a) {
+    return gui_call(SYS_GUI_CLIPHIST, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_vault(gui_vault_io *a) {
+    return gui_call(SYS_GUI_VAULT, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_pwgen(gui_pwgen_io *a) {
+    return gui_call(SYS_GUI_PWGEN, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_filecrypt(gui_filecrypt_io *a) {
+    return gui_call(SYS_GUI_FILECRYPT, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_totpapp(gui_totpapp_io *a) {
+    return gui_call(SYS_GUI_TOTPAPP, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_certmgr(gui_certmgr_io *a) {
+    return gui_call(SYS_GUI_CERTMGR, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_firewall(gui_firewall_io *a) {
+    return gui_call(SYS_GUI_FIREWALL, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_seccheck(gui_seccheck_io *a) {
+    return gui_call(SYS_GUI_SECCHECK, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_usbkey(gui_usbkey_io *a) {
+    return gui_call(SYS_GUI_USBKEY, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_auditreport(gui_auditreport_io *a) {
+    return gui_call(SYS_GUI_AUDITREPORT,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_secnotes(gui_secnotes_io *a) {
+    return gui_call(SYS_GUI_SECNOTES,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_vnc(gui_vnc_io *a) {
+    return gui_call(SYS_GUI_VNC, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_ftp(gui_ftp_io *a) {
+    return gui_call(SYS_GUI_FTP, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_speed(gui_speed_io *a) {
+    return gui_call(SYS_GUI_SPEED, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_portscan(gui_portscan_io *a) {
+    return gui_call(SYS_GUI_PORTSCAN, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_dnslook(gui_dnslook_io *a) {
+    return gui_call(SYS_GUI_DNSLOOK, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_wol(gui_wol_io *a) {
+    return gui_call(SYS_GUI_WOL, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_share(gui_share_io *a) {
+    return gui_call(SYS_GUI_SHARE, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_traffic(gui_traffic_io *a) {
+    return gui_call(SYS_GUI_TRAFFIC, (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_download(gui_download_io *a) {
+    return gui_call(SYS_GUI_DOWNLOAD,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_connlist(gui_connlist_io *a) {
+    return gui_call(SYS_GUI_CONNLIST,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_screc(gui_screc_io *a) {
+    return gui_call(SYS_GUI_SCREC,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_shotedit(gui_shotedit_io *a) {
+    return gui_call(SYS_GUI_SHOTEDIT,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
+int gui_a11y(gui_a11y_io *a) {
+    return gui_call(SYS_GUI_A11Y,
+                    (uint64_t)(uintptr_t)a,
+                    0, 0, 0, 0, 0) == 0 ? 0 : -1;
+}
+
 long gui_textclip_get(char *buf, size_t cap) {
     static gui_textclip_io io;
     g_memset(&io, 0, sizeof(io));

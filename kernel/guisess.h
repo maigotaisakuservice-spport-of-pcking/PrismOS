@@ -18,7 +18,12 @@
  * 動くのは 1 つだけ (ターンは同期的)。ゲストは yield を
  * またいでファイルを開いたままにできない (互換層の fd
  * 状態は実行ごとにリセットされるため)。アプリの状態は
- * セッションが生きている間は保たれる。
+ * セッションが生きている間は保たれる。ただしメモリが
+ * 足りなくなったら、新しいセッションを作るために最も
+ * 長く使われていない休止中セッションを破棄する (その
+ * アプリの状態は失われ、開き直すと最初からになる)。
+ * セッション 1 つが画面全体分のサーフェスを持つため、
+ * アプリが増えるとこの退避が実際に起きる。
  */
 #ifndef PRISM_GUISESS_H
 #define PRISM_GUISESS_H
@@ -110,6 +115,109 @@ typedef int (*guisess_taskmgr_fn)(compat_gui_taskmgr *a);
  * 権限判定はシェル側が保持)。 */
 typedef int (*guisess_auditview_fn)(compat_gui_auditview *a);
 
+/* ディスク管理の委譲操作 (実測・同期の実行・権限判定は
+ * シェル側が保持)。 */
+typedef int (*guisess_diskmgmt_fn)(compat_gui_diskmgmt *a);
+
+/* デバイスマネージャーの委譲操作 (列挙・状態判定は
+ * シェル側が保持)。 */
+typedef int (*guisess_devmgr_fn)(compat_gui_devmgr *a);
+
+/* パフォーマンスモニターの委譲操作 (実測値の取得は
+ * シェル側が保持)。 */
+typedef int (*guisess_perfmon_fn)(compat_gui_perfmon *a);
+
+/* Prism Security の委譲操作 (スキャン・判定は
+ * シェル側が保持)。 */
+typedef int (*guisess_prismsec_fn)(compat_gui_prismsec *a);
+
+/* バックアップの委譲操作 (作成・復元・削除の実行は
+ * シェル側が保持)。 */
+typedef int (*guisess_backup_fn)(compat_gui_backup *a);
+
+/* Prism-V の委譲操作 (VM 本体・実行はシェル側が保持)。 */
+typedef int (*guisess_prismv_fn)(compat_gui_prismv *a);
+
+/* アーカイブマネージャーの委譲操作 (ZIP 操作は
+ * シェル側が保持)。 */
+typedef int (*guisess_archive_fn)(compat_gui_archive *a);
+
+/* APIクライアントの委譲操作 (送信・TLS・証明書
+ * ピンはシェル側が保持)。 */
+typedef int (*guisess_apiclient_fn)(
+    compat_gui_apiclient *a);
+
+/* スタートアップ管理の委譲操作 (状態と副作用はシェル側が保持)。 */
+typedef int (*guisess_startup_fn)(compat_gui_startup *a);
+
+/* アンインストーラーの委譲操作 (状態と副作用はシェル側が保持)。 */
+typedef int (*guisess_uninstaller_fn)(compat_gui_uninstaller *a);
+
+/* ディスク使用量の委譲操作 (状態と副作用はシェル側が保持)。 */
+typedef int (*guisess_diskusage_fn)(compat_gui_diskusage *a);
+
+/* 高速ファイル検索の委譲操作 (状態と副作用はシェル側が保持)。 */
+typedef int (*guisess_filesearch_fn)(compat_gui_filesearch *a);
+
+/* 重複ファイル検索の委譲操作 (状態と副作用はシェル側が保持)。 */
+typedef int (*guisess_dupfinder_fn)(compat_gui_dupfinder *a);
+
+/* ファイル完全消去の委譲操作 (状態と副作用はシェル側が保持)。 */
+typedef int (*guisess_shredder_fn)(compat_gui_shredder *a);
+
+typedef int (*guisess_sysinfo_fn)(compat_gui_sysinfo *a);
+
+typedef int (*guisess_fontmgr_fn)(compat_gui_fontmgr *a);
+
+typedef int (*guisess_scheduler_fn)(compat_gui_scheduler *a);
+
+typedef int (*guisess_cliphist_fn)(compat_gui_cliphist *a);
+
+typedef int (*guisess_vault_fn)(compat_gui_vault *a);
+
+typedef int (*guisess_pwgen_fn)(compat_gui_pwgen *a);
+
+typedef int (*guisess_filecrypt_fn)(compat_gui_filecrypt *a);
+
+typedef int (*guisess_totpapp_fn)(compat_gui_totpapp *a);
+
+typedef int (*guisess_certmgr_fn)(compat_gui_certmgr *a);
+
+typedef int (*guisess_firewall_fn)(compat_gui_firewall *a);
+
+typedef int (*guisess_seccheck_fn)(compat_gui_seccheck *a);
+
+typedef int (*guisess_usbkey_fn)(compat_gui_usbkey *a);
+
+typedef int (*guisess_auditreport_fn)(
+    compat_gui_auditreport *a);
+
+typedef int (*guisess_secnotes_fn)(compat_gui_secnotes *a);
+
+typedef int (*guisess_vnc_fn)(compat_gui_vnc *a);
+
+typedef int (*guisess_ftp_fn)(compat_gui_ftp *a);
+
+typedef int (*guisess_speed_fn)(compat_gui_speed *a);
+
+typedef int (*guisess_portscan_fn)(compat_gui_portscan *a);
+
+typedef int (*guisess_dnslook_fn)(compat_gui_dnslook *a);
+
+typedef int (*guisess_wol_fn)(compat_gui_wol *a);
+
+typedef int (*guisess_share_fn)(compat_gui_share *a);
+
+typedef int (*guisess_traffic_fn)(compat_gui_traffic *a);
+
+typedef int (*guisess_download_fn)(compat_gui_download *a);
+
+typedef int (*guisess_connlist_fn)(compat_gui_connlist *a);
+
+typedef int (*guisess_screc_fn)(compat_gui_screc *a);
+typedef int (*guisess_shotedit_fn)(compat_gui_shotedit *a);
+typedef int (*guisess_a11y_fn)(compat_gui_a11y *a);
+
 typedef struct {
     guisess_theme_fn theme;
     guisess_alarm_fn alarm;
@@ -133,6 +241,47 @@ typedef struct {
     guisess_policy_fn policy;
     guisess_taskmgr_fn taskmgr;
     guisess_auditview_fn auditview;
+    guisess_diskmgmt_fn diskmgmt;
+    guisess_devmgr_fn devmgr;
+    guisess_perfmon_fn perfmon;
+    guisess_prismsec_fn prismsec;
+    guisess_backup_fn backup;
+    guisess_prismv_fn prismv;
+    guisess_archive_fn archive;
+    guisess_apiclient_fn apiclient;
+    guisess_startup_fn startup;
+    guisess_uninstaller_fn uninstaller;
+    guisess_diskusage_fn diskusage;
+    guisess_filesearch_fn filesearch;
+    guisess_dupfinder_fn dupfinder;
+    guisess_shredder_fn shredder;
+    guisess_sysinfo_fn sysinfo;
+    guisess_fontmgr_fn fontmgr;
+    guisess_scheduler_fn scheduler;
+    guisess_cliphist_fn cliphist;
+    guisess_vault_fn vault;
+    guisess_pwgen_fn pwgen;
+    guisess_filecrypt_fn filecrypt;
+    guisess_totpapp_fn totpapp;
+    guisess_certmgr_fn certmgr;
+    guisess_firewall_fn firewall;
+    guisess_seccheck_fn seccheck;
+    guisess_usbkey_fn usbkey;
+    guisess_auditreport_fn auditreport;
+    guisess_secnotes_fn secnotes;
+    guisess_vnc_fn vnc;
+    guisess_ftp_fn ftp;
+    guisess_speed_fn speed;
+    guisess_portscan_fn portscan;
+    guisess_dnslook_fn dnslook;
+    guisess_wol_fn wol;
+    guisess_share_fn share;
+    guisess_traffic_fn traffic;
+    guisess_download_fn download;
+    guisess_connlist_fn connlist;
+    guisess_screc_fn screc;
+    guisess_shotedit_fn shotedit;
+    guisess_a11y_fn a11y;
 } guisess_hooks;
 
 void guisess_register_hooks(const guisess_hooks *hooks);
@@ -148,8 +297,8 @@ int guisess_alive(int app_id);
 
 /* ターン実行中のセッションのアプリ ID。ターン外は -1。
  * 委譲フック側が、呼び出し元が本来のアプリかどうかを
- * 確かめるために使う (他のアプリのゲストが管理系の
- * 委譲操作を横取りできないようにする)。 */
+ * 確かめるために使う (他のアプリのゲストが委譲操作を
+ * 横取りできないようにする)。 */
 int guisess_current_app(void);
 
 /* イベントを 1 つ届けて 1 ターン実行する。戻り値は

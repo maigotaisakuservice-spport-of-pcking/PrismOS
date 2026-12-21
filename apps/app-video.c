@@ -99,6 +99,11 @@ static void draw(void) {
         if (st.is_pv1) {
             append_str(hud, sizeof(hud), &p, " (PV1)");
         }
+        if (st.clip[0] != '\0') {
+            append_str(hud, sizeof(hud), &p, " [");
+            append_str(hud, sizeof(hud), &p, st.clip);
+            append_str(hud, sizeof(hud), &p, "]");
+        }
         hud[p] = '\0';
         gui_text_small((uint32_t)x0, (uint32_t)y0, hud, acc,
                        (int32_t)bg);
@@ -222,9 +227,11 @@ static void draw(void) {
         size_t fp = 0;
         append_str(foot, sizeof(foot), &fp,
                    L("Space = play/pause, Left/Right = seek, "
-                     "n/p = frame, r = restart, +/- = volume",
+                     "n/p = frame, r = restart, +/- = volume, "
+                     "Tab = clip",
                      "Space = 再生/停止、左右 = シーク、"
-                     "n/p = フレーム、r = 最初から、+/- = 音量"));
+                     "n/p = フレーム、r = 最初から、+/- = 音量、"
+                     "Tab = クリップ切替"));
         append_str(foot, sizeof(foot), &fp,
                    L(" (volume ", " (音量 "));
         char *ep = g_append_u32(foot + fp, st.volume);
@@ -251,6 +258,8 @@ static void on_key(int c) {
         a.op = GUI_VIDEO_SEEK_REL;
         a.delta = 1;
         gui_video(&a);
+    } else if (c == '\t') {
+        vid_op(&a, GUI_VIDEO_NEXT_CLIP);
     } else if (c == 'r' || c == 'R') {
         vid_op(&a, GUI_VIDEO_RESTART);
     } else if (c == '+' || c == '-') {

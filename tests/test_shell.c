@@ -33,7 +33,7 @@ static void run(prism_shell_state *st, const char *line, char *out,
 
 int main(void) {
     prism_shell_state st;
-    char out[4096];
+    char out[16384]; /* 組み込みファイル増加で dir 出力が伸びる */
 
     /* VFS のファイル内容はホストの malloc/free で確保する
      * (カーネル側では kmalloc/kfree を渡す)。 */

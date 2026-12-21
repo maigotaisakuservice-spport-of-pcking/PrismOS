@@ -68,6 +68,20 @@ int video_collect(const char **names, int count, int *out, int max);
 /* video_collect と同じだが "vid-*.pv1" を集める。 */
 int video_collect_pv1(const char **names, int count, int *out, int max);
 
+/* クリップ接頭辞の上限数。 */
+#define VIDEO_CLIP_MAX 8
+
+/* "<prefix>-<NN>.pv1" のフレームを名前順に集める
+ * (動画編集の edit-*.pv1、画面録画の rec-*.pv1 等)。 */
+int video_collect_clip(const char **names, int count,
+                       const char *prefix, int *out, int max);
+
+/* .pv1 フレームを持つクリップ接頭辞の一覧を out へ
+ * 入れる。"vid" があれば先頭、その他は名前順。
+ * 戻り値はクリップ数。 */
+int video_list_clips(const char **names, int count,
+                     char out[][16], int max);
+
 /* 再生の状態。 */
 typedef struct {
     int count;   /* フレーム総数 */

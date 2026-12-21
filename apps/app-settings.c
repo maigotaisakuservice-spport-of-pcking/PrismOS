@@ -611,7 +611,7 @@ static void draw_appearance(void) {
         sec[q] = '\0';
         text_small(g_cx, sy + cell_h(), sec, fg, (int32_t)bg);
         int denied = 0;
-        for (int i = 0; i < 27; i++) {
+        for (int i = 0; i < 134; i++) {
             if (!v.desk_allowed[i]) {
                 denied++;
             }
@@ -719,21 +719,205 @@ static void draw_appearance(void) {
 /* ---- ショートカットページ ---- */
 /* アクション名 (内蔵版 bind_action_name の写し)。 */
 static const char *bind_action_name(int i) {
-    static const char *const en[27] = {
+    static const char *const en[134] = {
         "Terminal", "Files", "Settings", "Browser", "Notes",
         "Calendar", "Search", "Photos", "Music", "Cards",
         "Shooter", "Sheet", "Video", "Installer", "Mail",
         "Docs", "Slides", "Contacts", "Editor", "Paint",
         "Store", "Clock", "Recorder", "Camera", "Policy Editor",
-        "Task Manager", "Audit Log Viewer"};
-    static const char *const ja[27] = {
+        "Task Manager", "Audit Log Viewer", "Disk Management",
+        "Device Manager", "Performance Monitor",
+        "Prism Security", "Calculator", "Backup", "Prism-V",
+        "Archive Manager", "ToDo",
+        "Time Tracker", "Gantt Chart", "Mind Map",
+        "Diagram", "Business Cards", "Invoicing",
+        "PDF Viewer", "PDF Editor", "Code Editor",
+        "Regex Tester", "JSON/XML Viewer",
+        "Hex Editor", "Diff Viewer",
+        "Encoding Converter", "API Client",
+        "Database Browser", "Git Client",
+        "Packet Analyzer",
+        "Startup Manager",
+        "Uninstaller",
+        "Disk Usage",
+        "File Search",
+        "Duplicate Finder",
+        "File Shredder",
+        "System Information",
+        "Font Manager",
+        "Task Scheduler",
+        "Clipboard History",
+        "Password Manager",
+        "Password Generator",
+        "File Encryption",
+        "Authenticator",
+        "Certificate Manager",
+        "Firewall Manager",
+        "Security Check",
+        "USB Key Manager",
+        "Audit Report",
+        "Secret Notes",
+        "Remote Desktop",
+        "FTP Client",
+        "Network Speed Test",
+        "Port Scanner",
+        "DNS Lookup",
+        "Wake-on-LAN",
+        "Shared Folder",
+        "Traffic Monitor",
+        "Download Manager",
+        "Connection List",
+        "Video Editor",
+        "Audio Editor",
+        "Screen Recorder",
+        "Screenshot Editor",
+        "Image Batch Convert",
+        "Image Compressor",
+        "Photo Adjust",
+        "Music Tag Editor",
+        "Podcast Player",
+        "Media Library",
+        "SVG Editor",
+        "Icon / Pixel Editor",
+        "Color Palette",
+        "Watermark",
+        "Mosaic / Blur",
+        "GIF Animator",
+        "QR Code",
+        "Barcode",
+        "3D Modeler",
+        "Color Picker",
+        "Dictionary",
+        "Flashcards",
+        "Spaced Repetition",
+        "Function Graph",
+        "Unit Converter",
+        "Periodic Table",
+        "World Map",
+        "Typing Practice",
+        "Programming Lessons",
+        "Reading Log",
+        "Screen Reader",
+        "Magnifier",
+        "On-Screen Keyboard",
+        "Transcription",
+        "Key Remap",
+        "Color Vision Simulator",
+        "Pointer Assist",
+        "Braille Converter",
+        "Caption Maker",
+        "Gesture Settings",
+        "Household Ledger",
+        "Health Log",
+        "Recipe Manager",
+        "Weather",
+        "Offline Map",
+        "World Clock",
+        "Pomodoro Timer",
+        "Roulette",
+        "EPUB Reader",
+        "Board Games"};
+    static const char *const ja[134] = {
         "ターミナル", "ファイル", "設定", "ブラウザ", "メモ",
         "カレンダー", "検索", "写真", "音楽", "カード",
         "シューター", "表計算", "動画", "インストーラ", "メール",
         "文書", "スライド", "連絡先", "エディタ", "ペイント",
         "ストア", "時計", "レコーダー", "カメラ", "ポリシーエディター",
-        "タスクマネージャー", "監査ログビューアー"};
-    if (i < 0 || i >= 27) {
+        "タスクマネージャー", "監査ログビューアー", "ディスク管理",
+        "デバイスマネージャー", "パフォーマンスモニター",
+        "Prism Security", "電卓", "バックアップ", "Prism-V",
+        "アーカイブマネージャー", "タスク管理",
+        "タイムトラッカー", "ガントチャート",
+        "マインドマップ", "ダイアグラム", "名刺管理",
+        "請求書作成", "PDFビューアー", "PDF編集",
+        "コードエディター", "正規表現テスター",
+        "JSON・XMLビューアー", "16進エディター",
+        "差分ビューアー", "エンコード変換",
+        "APIクライアント",
+        "データベースブラウザー",
+        "Gitクライアント",
+        "パケット解析ビューアー",
+        "スタートアップ管理",
+        "アンインストーラー",
+        "ディスク使用量",
+        "高速ファイル検索",
+        "重複ファイル検索",
+        "ファイル完全消去",
+        "システム情報",
+        "フォント管理",
+        "タスクスケジューラ",
+        "クリップボード履歴",
+        "パスワードマネージャー",
+        "パスワード生成器",
+        "ファイル暗号化",
+        "認証アプリ",
+        "証明書マネージャー",
+        "ファイアウォール管理",
+        "セキュリティ診断",
+        "USB認証キー管理",
+        "監査レポート生成",
+        "秘密メモ",
+        "リモートデスクトップ",
+        "FTPクライアント",
+        "ネットワーク速度測定",
+        "ポートスキャナー",
+        "DNSルックアップ",
+        "Wake-on-LAN",
+        "共有フォルダー",
+        "通信量モニター",
+        "ダウンロードマネージャー",
+        "ネットワーク接続一覧",
+        "動画編集",
+        "音声編集",
+        "画面録画",
+        "スクリーンショット編集",
+        "画像一括変換",
+        "画像圧縮",
+        "写真調整",
+        "音楽タグ編集",
+        "ポッドキャスト",
+        "メディアライブラリ",
+        "SVGエディター",
+        "アイコン/ピクセルエディター",
+        "カラーパレット",
+        "透かし入れ",
+        "モザイク/ぼかし",
+        "GIFアニメ作成",
+        "QRコード",
+        "バーコード",
+        "3Dモデリング",
+        "カラーピッカー",
+        "辞書",
+        "フラッシュカード",
+        "間隔反復学習",
+        "関数グラフ",
+        "単位変換",
+        "周期表",
+        "世界地図",
+        "タイピング練習",
+        "プログラミング学習",
+        "読書管理",
+        "スクリーンリーダー",
+        "拡大鏡",
+        "画面キーボード",
+        "音声文字起こし",
+        "キーリマップ",
+        "色覚シミュレーション",
+        "ポインター支援",
+        "点字変換",
+        "字幕生成",
+        "ジェスチャー設定",
+        "家計簿",
+        "健康記録",
+        "レシピ管理",
+        "天気",
+        "オフライン地図",
+        "世界時計",
+        "ポモドーロタイマー",
+        "抽選ルーレット",
+        "EPUBリーダー",
+        "ボードゲーム"};
+    if (i < 0 || i >= 134) {
         return en[0];
     }
     return LANG_JA ? ja[i] : en[i];
@@ -776,20 +960,22 @@ static void key_name(int code, char *buf) {
         buf[3] = '\0';
         return;
     }
-    buf[0] = '\0';
+    /* 未割り当て (ディスク管理の既定)。 */
+    buf[0] = '-';
+    buf[1] = '\0';
 }
 static void draw_binds(void) {
     page_begin();
     int cy = 0;
     cy = set_title(cy, L("Settings - Shortcuts",
                          "設定 - ショートカット"));
-    for (int i = 0; i < 27; i++) {
+    for (int i = 0; i < 134; i++) {
         char kname[8];
         key_name(v.binds[i], kname);
         cy = set_row_card(i, cy, (int)v.bind_selected == i,
                           bind_action_name(i), NULL, kname);
     }
-    cy = set_row_card(27, cy, 0,
+    cy = set_row_card(70, cy, 0,
                       L("Reset all", "すべてリセット"),
                       L("Restore the default keys",
                         "既定のキー割り当てに戻します"),
@@ -858,7 +1044,7 @@ static void draw_pin_dialog(void) {
         gui_stroke_round((uint32_t)fx, (uint32_t)fy, (uint32_t)fw,
                          (uint32_t)(cell_h() + 10), UI_R_CTL,
                          col_border());
-        char line[64];
+        char line[67];
         size_t p = 0;
         cat(line, sizeof(line), &p, L("PIN: ", "PIN: "));
         cat_masked(line, sizeof(line), &p, (int)v.pin_len);
@@ -1048,7 +1234,7 @@ static void draw_accounts(void) {
     int cy = 0;
     cy = set_title(cy, L("Settings - Accounts", "設定 - アカウント"));
     {
-        char line[128];
+        char line[134];
         size_t p = 0;
         cat(line, sizeof(line), &p, L("Signed in as: ", "ログイン中: "));
         cat(line, sizeof(line), &p, v.user_name);
@@ -1063,8 +1249,8 @@ static void draw_accounts(void) {
         cy += cell_h() + 8;
     }
     for (int i = 0; i < total; i++) {
-        char label[64];
-        char desc[64];
+        char label[67];
+        char desc[67];
         char value[32];
         size_t p = 0;
         size_t d = 0;
@@ -1115,15 +1301,38 @@ static void draw_accounts(void) {
 
 /* ---- セキュリティページ ---- */
 static const char *sec_app_name(int i) {
-    static const char *const names[27] = {
+    static const char *const names[134] = {
         "terminal", "files", "settings", "browser",
         "notes", "calendar", "photos", "music",
         "cards", "shooter", "sheet", "video",
         "installer", "mail", "docs", "slides",
         "contacts", "editor", "paint", "store",
         "notifications", "clock", "recorder", "camera",
-        "policy", "taskmgr", "auditviewer"};
-    if (i < 0 || i >= 27) {
+        "policy", "taskmgr", "auditviewer", "diskmgmt", "devmgr",
+        "perfmon", "prismsecurity", "calculator", "backup", "prismv",
+        "archive", "todo", "timetracker", "gantt",
+        "mindmap", "diagram", "bizcard", "invoice",
+        "pdfview", "pdfedit", "codeedit", "regex",
+        "jsonxml", "hexedit", "diffview", "encode",
+        "apiclient", "dbbrowser", "gitclient",
+        "pcapview",
+        "startup",
+        "uninstaller",
+        "diskusage",
+        "filesearch",
+        "dupfinder",
+        "shredder",
+        "sysinfo",
+        "fontmgr",
+        "scheduler",
+        "cliphist",
+        "vault",
+        "pwgen",
+        "filecrypt",
+        "totpapp",
+        "certmgr", "firewall", "seccheck", "usbkey",
+        "auditreport", "secnotes", "vnc", "ftp", "speed", "portscan", "dnslook", "wol", "share", "traffic", "download", "connlist", "videdit", "audedit", "screc", "shotedit", "imgconv", "imgshrink", "photoedit", "tagedit", "podcast", "medialib", "svgedit", "pixeledit", "palette", "watermark", "mosaic", "gifanim", "qrcode", "barcode", "model3d", "colorpick", "dict", "flashcard", "srs", "funcgraph", "unitconv", "ptable", "worldmap", "typing", "proglearn", "books", "reader", "magnify", "oskapp", "transcribe", "keyremap", "cvdsim", "pointer", "braille", "captions", "gesture", "kakeibo", "health", "recipe", "weather", "offmap", "worldclock", "pomodoro", "roulette", "epub", "boardgames"};
+    if (i < 0 || i >= 134) {
         return "";
     }
     return names[i];
@@ -1177,7 +1386,7 @@ static void draw_security(void) {
                       v.sec_dirty ? "*" : NULL);
     cy = set_section(cy, L("App allowlist (Space = allow/deny)",
                            "アプリ許可リスト (スペース = 許可/拒否)"));
-    for (int i = 0; i < 27; i++) {
+    for (int i = 0; i < 134; i++) {
         cy = set_row_card(6 + i, cy, (int)v.sec_selected == 6 + i,
                           sec_app_name(i),
                           (i == 0 || i == 1 || i == 2)
@@ -1266,7 +1475,7 @@ static void draw_updates(void) {
         int sy = Y0 + cy - g_scroll;
         int row = 0;
         if (v.upd_check_rc == SHELL_UPDATE_AVAILABLE) {
-            char line[128];
+            char line[134];
             size_t p = 0;
             cat(line, sizeof(line), &p,
                 L("Update available: ", "更新があります: "));
@@ -1320,7 +1529,7 @@ static void draw_clock_page(void) {
     int cy = 0;
     cy = set_title(cy, L("Settings - Clock", "設定 - 時計"));
     {
-        char line[64];
+        char line[67];
         size_t p = 0;
         cat(line, sizeof(line), &p,
             L("Now (RTC): ", "現在 (RTC): "));
@@ -1344,7 +1553,7 @@ static void draw_clock_page(void) {
                             L("Date/time:", "日時:"), line);
     }
     {
-        char line[64];
+        char line[67];
         size_t p = 0;
         cat(line, sizeof(line), &p, "UTC");
         int tz = v.tz_offset;
@@ -1511,7 +1720,7 @@ static void draw_network(void) {
             L("News feed:", "ニュースフィード:"),
         };
         for (int r = 0; r < 2; r++) {
-            char val[132];
+            char val[134];
             size_t p = 0;
             cat(val, sizeof(val), &p, v.net_feed_fields[r]);
             if ((int)v.net_row == 6 + r) {
@@ -1537,7 +1746,7 @@ static void draw_network(void) {
                           "ネットワークが見つかりません。");
         int sy = Y0 + cy - g_scroll;
         if (sy >= Y0 - cell_h() && sy < surf_h() - cell_h()) {
-            char clip[128];
+            char clip[134];
             clip_text(clip, sizeof(clip), note, g_cw);
             text_small(g_cx, sy, clip, col_dim(),
                        (int32_t)col_bg());
@@ -1728,7 +1937,7 @@ static void draw_admin(void) {
                           "ディスクパスフレーズ:");
         }
         for (int f = 0; f < fields; f++) {
-            char stars[64];
+            char stars[67];
             int n = f == 0 ? (int)v.pass1_len : (int)v.pass2_len;
             int p = 0;
             for (int i = 0; i < n && p < 60; i++) {
@@ -1780,7 +1989,7 @@ static void draw_admin(void) {
                    : L("(locked)", "(ロック中)"));
         adm_card(0, act, NULL, v.adm_selected == 0, 0);
         if (v.adm_recovery[0] != '\0') {
-            char rl[64];
+            char rl[67];
             size_t p = 0;
             cat(rl, sizeof(rl), &p,
                 L("Recovery key: ", "回復キー: "));
@@ -1873,24 +2082,7 @@ static void draw_admin(void) {
     } else {
         uint32_t n = v.fw_count;
         for (uint32_t i = 0; i < n; i++) {
-            char line[48];
-            size_t p = 0;
-            cat(line, sizeof(line), &p, "drop ");
-            for (int part = 0; part < 4; part++) {
-                if (part > 0) {
-                    line[p++] = '.';
-                }
-                int val = v.fw_rules[i][part];
-                if (val >= 100) {
-                    line[p++] = (char)('0' + val / 100);
-                }
-                if (val >= 10) {
-                    line[p++] = (char)('0' + (val / 10) % 10);
-                }
-                line[p++] = (char)('0' + val % 10);
-            }
-            line[p] = '\0';
-            adm_card((int)i, line, NULL,
+            adm_card((int)i, v.fw_lines[i], NULL,
                      (int)v.adm_selected == (int)i, 0);
         }
         if (n == 0) {
@@ -1899,7 +2091,7 @@ static void draw_admin(void) {
                      NULL, 0, 1);
         }
         {
-            char line[64];
+            char line[67];
             size_t p = 0;
             cat(line, sizeof(line), &p,
                 L("Add drop rule: ", "遮断を追加: "));
@@ -1913,8 +2105,10 @@ static void draw_admin(void) {
         }
         adm_card((int)n + 1, L("Clear all rules", "全ルールを消去"),
                  NULL, (int)v.adm_selected == (int)n + 1, 0);
-        adm_note(L("Enter on a rule = remove it",
-                   "ルールで Enter = そのルールを削除"));
+        adm_note(L("Enter on a rule = remove it. Full "
+                   "management: Firewall Manager app",
+                   "ルールで Enter = 削除。詳細な管理は"
+                   "ファイアウォール管理アプリで"));
     }
     if (!v.is_admin) {
         text_small(x0, Y0 + (text_rows() - 3) * cell_h(),

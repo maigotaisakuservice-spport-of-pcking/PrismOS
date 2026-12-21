@@ -281,9 +281,11 @@ int main(void) {
         int allowed[SEC_APP_COUNT];
         CHECK(sec_app_id("music") == 7);
         CHECK(sec_app_id("docs") == 14);
+        CHECK(sec_app_id("prismsecurity") == 30);
+        CHECK(str_eq(sec_app_name(30), "prismsecurity"));
         CHECK(sec_app_id("nope") == -1);
         CHECK(str_eq(sec_app_name(7), "music"));
-        CHECK(str_eq(sec_app_name(99), ""));
+        CHECK(str_eq(sec_app_name(134), ""));
         CHECK(allowlist_parse("all\n", 4, allowed) == 1);
         for (int i = 0; i < SEC_APP_COUNT; i++) {
             CHECK(allowed[i] == 1);
@@ -309,7 +311,7 @@ int main(void) {
         CHECK(sec_app_allowed(NULL, 5) == 1);
         CHECK(sec_app_allowed(allowed, 99) == 0);
         /* 往復。 */
-        char buf[256];
+        char buf[2048] /* 全アプリ名が入る大きさ (103アプリで約900バイト) */;
         size_t m = allowlist_serialize(allowed, buf, sizeof(buf));
         CHECK(m > 0);
         int back[SEC_APP_COUNT];
@@ -448,6 +450,131 @@ int main(void) {
             CHECK(lockout_fail(&lo, now, 99, 300) == 0);
         }
         CHECK(lockout_fail(&lo, now, 99, 300) == 1);
+    }
+
+    /* ---- Prism Security の検出ルール ---- */
+    {
+        /* イベント分類。 */
+        CHECK(sec_event_category("login-fail") ==
+              SEC_EV_LOGIN_FAIL);
+        CHECK(sec_event_category("unlock-fail") ==
+              SEC_EV_LOGIN_FAIL);
+        CHECK(sec_event_category("login-2fa-fail") ==
+              SEC_EV_LOGIN_FAIL);
+        CHECK(sec_event_category("policy-deny") == SEC_EV_DENY);
+        CHECK(sec_event_category("prismsec-deny") ==
+              SEC_EV_DENY);
+        CHECK(sec_event_category("app-deny") == SEC_EV_DENY);
+        CHECK(sec_event_category("lockout") == SEC_EV_LOCKOUT);
+        CHECK(sec_event_category("app-crash") == SEC_EV_CRASH);
+        CHECK(sec_event_category("driver-refused") ==
+              SEC_EV_DRIVER_REFUSED);
+        CHECK(sec_event_category("security-fail") ==
+              SEC_EV_SECURITY_FAIL);
+        CHECK(sec_event_category("remote-fail") ==
+              SEC_EV_REMOTE_FAIL);
+        CHECK(sec_event_category("login-ok") == SEC_EV_OTHER);
+        CHECK(sec_event_category("security") == SEC_EV_OTHER);
+        CHECK(sec_event_category(NULL) == SEC_EV_OTHER);
+
+        /* 通常状態では警告ゼロ。 */
+        sec_event_counts counts = {0, 0, 0, 0, 0, 0, 0};
+        sec_rule_hit hits[8];
+        CHECK(sec_behavior_evaluate(&counts, hits, 8) == 0);
+        /* しきい値未満でも出ない。 */
+        counts.login_fail = 4;
+        counts.deny = 2;
+        counts.crash = 2;
+        counts.remote_fail = 2;
+        CHECK(sec_behavior_evaluate(&counts, hits, 8) == 0);
+        /* ログイン失敗 5 件で警告、10 件で高。 */
+        counts.login_fail = 5;
+        CHECK(sec_behavior_evaluate(&counts, hits, 8) == 1);
+        CHECK(hits[0].rule == SEC_RULE_LOGIN_FAIL);
+        CHECK(hits[0].severity == SEC_SEV_WARN);
+        CHECK(hits[0].count == 5);
+        counts.login_fail = 10;
+        CHECK(sec_behavior_evaluate(&counts, hits, 8) == 1);
+        CHECK(hits[0].severity == SEC_SEV_HIGH);
+        /* 拒否・異常終了・ロックアウト・署名拒否・
+         * PIN 拒否・リモート失敗。 */
+        counts.login_fail = 0;
+        counts.deny = 3;
+        counts.crash = 3;
+        counts.lockout = 1;
+        counts.driver_refused = 1;
+        counts.security_fail = 1;
+        counts.remote_fail = 3;
+        int n = sec_behavior_evaluate(&counts, hits, 8);
+        CHECK(n == 6);
+        int high = 0;
+        for (int i = 0; i < n; i++) {
+            if (hits[i].severity == SEC_SEV_HIGH) {
+                high++;
+                CHECK(hits[i].rule == SEC_RULE_SECURITY_FAIL);
+            } else {
+                CHECK(hits[i].severity == SEC_SEV_WARN);
+            }
+        }
+        CHECK(high == 1);
+        /* cap で切り詰める。 */
+        CHECK(sec_behavior_evaluate(&counts, hits, 2) == 2);
+
+        /* 姿勢: 既定値は情報のみ、締めればゼロ。 */
+        sec_posture posture = {4, 1, 0, 0};
+        n = sec_posture_evaluate(&posture, hits, 8);
+        CHECK(n == 4);
+        for (int i = 0; i < n; i++) {
+            CHECK(hits[i].severity == SEC_SEV_INFO);
+        }
+        sec_posture tight = {8, 0, 1, 1};
+        CHECK(sec_posture_evaluate(&tight, hits, 8) == 0);
+    }
+
+    /* ---- 完全性ベースライン ---- */
+    {
+        sec_baseline_entry entries[SEC_BASELINE_MAX];
+        const char *text =
+            "settings.txt "
+            "0123456789abcdef0123456789abcdef"
+            "0123456789abcdef0123456789abcdef 1234\n"
+            ".account "
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0\n"
+            "bad line here\n"
+            "short abc 12\n";
+        size_t len = 0;
+        while (text[len] != '\0') {
+            len++;
+        }
+        int n = sec_baseline_parse(text, len, entries,
+                                   SEC_BASELINE_MAX);
+        CHECK(n == 2);
+        const sec_baseline_entry *e =
+            sec_baseline_lookup(entries, n, "settings.txt");
+        CHECK(e != NULL);
+        CHECK(e != NULL && e->size == 1234);
+        CHECK(e != NULL &&
+              str_eq(e->hash_hex,
+                     "0123456789abcdef0123456789abcdef"
+                     "0123456789abcdef0123456789abcdef"));
+        CHECK(sec_baseline_lookup(entries, n, "nope") == NULL);
+        /* 往復。 */
+        char buf[512];
+        size_t m = sec_baseline_format(entries, n, buf,
+                                       sizeof(buf));
+        CHECK(m > 0);
+        sec_baseline_entry back[SEC_BASELINE_MAX];
+        CHECK(sec_baseline_parse(buf, m, back,
+                                 SEC_BASELINE_MAX) == 2);
+        CHECK(str_eq(back[0].name, "settings.txt"));
+        CHECK(back[0].size == 1234);
+        CHECK(str_eq(back[1].name, ".account"));
+        /* 入り切らなければ 0。 */
+        CHECK(sec_baseline_format(entries, n, buf, 16) == 0);
+        /* 空テキストは 0 件。 */
+        CHECK(sec_baseline_parse("", 0, entries,
+                                 SEC_BASELINE_MAX) == 0);
     }
 
     printf("security tests: %d checks, %d failures\n", checks,

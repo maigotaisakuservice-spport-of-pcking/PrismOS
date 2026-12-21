@@ -25,8 +25,12 @@
 /* 内蔵版の寸法 (kernel/desktop.c と同じ値)。 */
 #define X0 8 /* text_x() の内容相対 */
 #define Y0 8 /* text_y() の内容相対 */
-#define MAX_ENT 192
-#define MAX_ROWS 168
+#define MAX_ENT 320
+/* 行数の上限。VFS 上限 (320 件) に合わせ、エントリ
+ * 上限 + フォルダ行 + ".." が収まる大きさにする。
+ * 組み込みファイルが 180 件を超え、192 件上限では
+ * 後から作ったファイルが一覧から消えたため広げた。 */
+#define MAX_ROWS 352
 #define VIEW_CAP 32768
 
 /* ファイル種別 (アイコン用、内蔵版と同じ)。 */

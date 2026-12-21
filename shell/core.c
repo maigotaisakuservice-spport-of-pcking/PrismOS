@@ -345,7 +345,7 @@ static void cmd_help_en(out_buf *o) {
     help_line(o, "  tz [+HHMM]       show or set the timezone offset");
     help_line(o, "  ntp [server]     set the clock from an NTP server");
     help_line(o, "  ping <host>      ICMP echo test (3 tries)");
-    help_line(o, "  fw list/add/clear  firewall drop rules (fw.txt)");
+    help_line(o, "  fw list/add/rule/del/on/off/default/clear  firewall rules (fw.txt)");
     help_line(o, "  mkdir/rmdir/cd   directories (ls shows them)");
     help_line(o, "  trash <file>     move to trash (trash list/restore/empty)");
     help_line(o, "  user list/add/del  user accounts (admin)");
@@ -441,7 +441,7 @@ static void cmd_help_ja(out_buf *o) {
     help_line(o, "  tz [+HHMM]       タイムゾーンを表示・設定する");
     help_line(o, "  ntp [サーバ]     NTP サーバで時計を合わせる");
     help_line(o, "  ping <ホスト>    ICMP エコーで到達確認 (3 回)");
-    help_line(o, "  fw list/add/clear  ファイアウォールの遮断ルール");
+    help_line(o, "  fw list/add/rule/del/on/off/default/clear  ファイアウォール ルール");
     help_line(o, "  mkdir/rmdir/cd   ディレクトリ (ls に表示)");
     help_line(o, "  trash <ファイル> ゴミ箱へ (trash list/restore/empty)");
     help_line(o, "  user list/add/del  ユーザーアカウント (管理者)");

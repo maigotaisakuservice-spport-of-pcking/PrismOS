@@ -9,6 +9,12 @@ const char *const PRISM_ACTION_KEYS[PRISM_BIND_COUNT] = {
     "shooter", "sheet", "video", "installer", "mail",
     "docs", "slides", "contacts", "editor", "paint", "store", "clock",
     "recorder", "camera", "policy", "taskmgr", "auditviewer",
+    "diskmgmt", "devmgr", "perfmon", "prismsecurity",
+    "calculator", "backup", "prismv", "archive", "todo",
+    "timetracker", "gantt", "mindmap", "diagram",
+    "bizcard", "invoice", "pdfview", "pdfedit", "codeedit",
+    "regex", "jsonxml", "hexedit", "diffview", "encode",
+    "apiclient", "dbbrowser", "gitclient", "pcapview", "startup", "uninstaller", "diskusage", "filesearch", "dupfinder", "shredder", "sysinfo", "fontmgr", "scheduler", "cliphist", "vault", "pwgen", "filecrypt", "totpapp", "certmgr", "firewall", "seccheck", "usbkey", "auditreport", "secnotes", "vnc", "ftp", "speed", "portscan", "dnslook", "wol", "share", "traffic", "download", "connlist", "videdit", "audedit", "screc", "shotedit", "imgconv", "imgshrink", "photoedit", "tagedit", "podcast", "medialib", "svgedit", "pixeledit", "palette", "watermark", "mosaic", "gifanim", "qrcode", "barcode", "model3d", "colorpick", "dict", "flashcard", "srs", "funcgraph", "unitconv", "ptable", "worldmap", "typing", "proglearn", "books", "reader", "magnify", "oskapp", "transcribe", "keyremap", "cvdsim", "pointer", "braille", "captions", "gesture", "kakeibo", "health", "recipe", "weather", "offmap", "worldclock", "pomodoro", "roulette", "epub", "boardgames",
 };
 
 const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
@@ -17,7 +23,34 @@ const char *const PRISM_ACTION_NAMES[PRISM_BIND_COUNT] = {
     "Shooter", "Sheet", "Video", "Installer", "Mail",
     "Docs", "Slides", "Contacts", "Editor", "Paint", "Store", "Clock",
     "Recorder", "Camera", "Policy Editor", "Task Manager",
-    "Audit Log Viewer",
+    "Audit Log Viewer", "Disk Management", "Device Manager",
+    "Performance Monitor", "Prism Security", "Calculator",
+    "Backup", "Prism-V", "Archive Manager", "ToDo",
+    "Time Tracker", "Gantt Chart", "Mind Map", "Diagram",
+    "Business Cards", "Invoicing", "PDF Viewer",
+    "PDF Editor", "Code Editor", "Regex Tester",
+    "JSON/XML Viewer", "Hex Editor", "Diff Viewer",
+    "Encoding Converter", "API Client",
+    "Database Browser", "Git Client",
+    "Packet Analyzer",
+    "Startup Manager",
+    "Uninstaller",
+    "Disk Usage", "File Search", "Duplicate Finder",
+    "File Shredder", "System Information", "Font Manager", "Task Scheduler", "Clipboard History", "Password Manager", "Password Generator", "File Encryption", "Authenticator", "Certificate Manager", "Firewall Manager", "Security Check", "USB Key Manager", "Audit Report", "Secret Notes", "Remote Desktop", "FTP Client", "Network Speed Test", "Port Scanner", "DNS Lookup", "Wake-on-LAN", "Shared Folder", "Traffic Monitor", "Download Manager", "Connection List", "Video Editor", "Audio Editor", "Screen Recorder", "Screenshot Editor", "Image Batch Convert", "Image Compressor", "Photo Adjust", "Music Tag Editor", "Podcast Player", "Media Library", "SVG Editor", "Icon / Pixel Editor", "Color Palette", "Watermark", "Mosaic / Blur", "GIF Animator", "QR Code", "Barcode", "3D Modeler" "Color Picker", "Dictionary", "Flashcards", "Spaced Repetition", "Function Graph", "Unit Converter", "Periodic Table", "World Map", "Typing Practice", "Programming Lessons", "Reading Log", "Screen Reader", "Magnifier", "On-Screen Keyboard", "Transcription", "Key Remap",
+    "Color Vision Simulator", "Pointer Assist",
+    "Braille Converter",
+    "Caption Maker",
+    "Gesture Settings",
+    "Household Ledger",
+    "Health Log",
+    "Recipe Manager",
+    "Weather",
+    "Offline Map",
+    "World Clock",
+    "Pomodoro Timer",
+    "Roulette",
+    "EPUB Reader",
+    "Board Games",
 };
 
 void settings_binds_defaults(uint8_t *binds) {
@@ -70,6 +103,145 @@ void settings_binds_defaults(uint8_t *binds) {
      * 割り当てる (切り取りは行単位の操作で担う)。 */
     binds[PRISM_ACT_AUDITVIEW] =
         PRISM_KEY_CTRL_LETTER_BASE + ('x' - 'a');
+    /* Ctrl+英字は尽きたため、ディスク管理は既定では
+     * 未割り当て (0)。ランチャーから開く。設定画面で
+     * 割り当てることはできる。 */
+    binds[PRISM_ACT_DISKMGMT] = 0;
+    /* デバイスマネージャーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_DEVMGR] = 0;
+    /* パフォーマンスモニターも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_PERFMON] = 0;
+    /* Prism Security も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_PRISMSEC] = 0;
+    /* 電卓も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_CALCULATOR] = 0;
+    /* バックアップも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_BACKUP] = 0;
+    /* Prism-V も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_PRISMV] = 0;
+    /* アーカイブマネージャーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_ARCHIVE] = 0;
+    /* タスク管理も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_TODO] = 0;
+    /* タイムトラッカーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_TIMETRACKER] = 0;
+    /* ガントチャートも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_GANTT] = 0;
+    /* マインドマップも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_MINDMAP] = 0;
+    /* ダイアグラムも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_DIAGRAM] = 0;
+    /* 名刺管理も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_BIZCARD] = 0;
+    /* 請求書作成も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_INVOICE] = 0;
+    /* PDF ビューアーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_PDFVIEW] = 0;
+    /* PDF 編集も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_PDFEDIT] = 0;
+    /* コードエディターも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_CODEEDIT] = 0;
+    /* 正規表現テスターも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_REGEX] = 0;
+    /* JSON・XMLビューアーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_JSONXML] = 0;
+    /* 16進エディターも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_HEXEDIT] = 0;
+    /* 差分ビューアーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_DIFFVIEW] = 0;
+    /* エンコード変換も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_ENCODE] = 0;
+    /* APIクライアントも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_APICLIENT] = 0;
+    /* データベースブラウザーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_DBBROWSER] = 0;
+    /* Gitクライアントも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_GITCLIENT] = 0;
+    /* パケット解析ビューアーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_PCAPVIEW] = 0;
+    /* スタートアップ管理も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_STARTUP] = 0;
+    /* アンインストーラーも同じく既定では未割り当て。 */
+    binds[PRISM_ACT_UNINSTALLER] = 0;
+    /* ディスク使用量も同じく既定では未割り当て。 */
+    binds[PRISM_ACT_DISKUSAGE] = 0;
+    binds[PRISM_ACT_FILESEARCH] = 0;
+    binds[PRISM_ACT_DUPFINDER] = 0;
+    binds[PRISM_ACT_SHREDDER] = 0;
+    binds[PRISM_ACT_SYSINFO] = 0;
+    binds[PRISM_ACT_FONTMGR] = 0;
+    binds[PRISM_ACT_SCHEDULER] = 0;
+    binds[PRISM_ACT_CLIPHIST] = 0;
+    binds[PRISM_ACT_VAULT] = 0;
+    binds[PRISM_ACT_PWGEN] = 0;
+    binds[PRISM_ACT_FILECRYPT] = 0;
+    binds[PRISM_ACT_TOTPAPP] = 0;
+    binds[PRISM_ACT_CERTMGR] = 0;
+    binds[PRISM_ACT_FIREWALL] = 0;
+    binds[PRISM_ACT_SECCHECK] = 0;
+    binds[PRISM_ACT_USBKEY] = 0;
+    binds[PRISM_ACT_AUDITREPORT] = 0;
+    binds[PRISM_ACT_SECNOTES] = 0;
+    binds[PRISM_ACT_VNC] = 0;
+    binds[PRISM_ACT_FTP] = 0;
+    binds[PRISM_ACT_SPEED] = 0;
+    binds[PRISM_ACT_PORTSCAN] = 0;
+    binds[PRISM_ACT_DNSLOOK] = 0;
+    binds[PRISM_ACT_WOL] = 0;
+    binds[PRISM_ACT_SHARE] = 0;
+    binds[PRISM_ACT_TRAFFIC] = 0;
+    binds[PRISM_ACT_DOWNLOAD] = 0;
+    binds[PRISM_ACT_CONNLIST] = 0;
+    binds[PRISM_ACT_VIDEDIT] = 0;
+    binds[PRISM_ACT_AUDEDIT] = 0;
+    binds[PRISM_ACT_SCREC] = 0;
+    binds[PRISM_ACT_SHOTEDIT] = 0;
+    binds[PRISM_ACT_IMGCONV] = 0;
+    binds[PRISM_ACT_IMGSHRINK] = 0;
+    binds[PRISM_ACT_PHOTOEDIT] = 0;
+    binds[PRISM_ACT_TAGEDIT] = 0;
+    binds[PRISM_ACT_PODCAST] = 0;
+    binds[PRISM_ACT_MEDIALIB] = 0;
+    binds[PRISM_ACT_SVGEDIT] = 0;
+    binds[PRISM_ACT_PIXELEDIT] = 0;
+    binds[PRISM_ACT_PALETTE] = 0;
+    binds[PRISM_ACT_WATERMARK] = 0;
+    binds[PRISM_ACT_MOSAIC] = 0;
+    binds[PRISM_ACT_GIFANIM] = 0;
+    binds[PRISM_ACT_QRCODE] = 0;
+    binds[PRISM_ACT_BARCODE] = 0;
+    binds[PRISM_ACT_MODEL3D] = 0;
+    binds[PRISM_ACT_COLORPICK] = 0;
+    binds[PRISM_ACT_DICT] = 0;
+    binds[PRISM_ACT_FLASHCARD] = 0;
+    binds[PRISM_ACT_SRS] = 0;
+    binds[PRISM_ACT_FUNCGRAPH] = 0;
+    binds[PRISM_ACT_UNITCONV] = 0;
+    binds[PRISM_ACT_PTABLE] = 0;
+    binds[PRISM_ACT_WORLDMAP] = 0;
+    binds[PRISM_ACT_TYPING] = 0;
+    binds[PRISM_ACT_PROGLEARN] = 0;
+    binds[PRISM_ACT_BOOKS] = 0;
+    binds[PRISM_ACT_READER] = 0;
+    binds[PRISM_ACT_MAGNIFY] = 0;
+    binds[PRISM_ACT_OSKAPP] = 0;
+    binds[PRISM_ACT_TRANSCRIBE] = 0;
+    binds[PRISM_ACT_KEYREMAP] = 0;
+    binds[PRISM_ACT_CVDSIM] = 0;
+    binds[PRISM_ACT_POINTER] = 0;
+    binds[PRISM_ACT_BRAILLE] = 0;
+    binds[PRISM_ACT_CAPTIONS] = 0;
+    binds[PRISM_ACT_GESTURE] = 0;
+    binds[PRISM_ACT_KAKEIBO] = 0;
+    binds[PRISM_ACT_HEALTH] = 0;
+    binds[PRISM_ACT_RECIPE] = 0;
+    binds[PRISM_ACT_WEATHER] = 0;
+    binds[PRISM_ACT_OFFMAP] = 0;
+    binds[PRISM_ACT_WORLDCLOCK] = 0;
+    binds[PRISM_ACT_POMODORO] = 0;
+    binds[PRISM_ACT_ROULETTE] = 0;
+    binds[PRISM_ACT_EPUB] = 0;
+    binds[PRISM_ACT_BOARDGAMES] = 0;
 }
 
 /* レガシー Ctrl コードと英字の対応 (keyboard.c と同じ)。 */
@@ -212,6 +384,24 @@ void settings_overlay_desktop(prism_settings *dst,
     dst->text_scale = src->text_scale;
     dst->osk = src->osk;
     dst->narrator = src->narrator;
+    {
+        size_t j = 0;
+        while (src->remap[j] != '\0' &&
+               j + 1 < sizeof(dst->remap)) {
+            dst->remap[j] = src->remap[j];
+            j++;
+        }
+        dst->remap[j] = '\0';
+    }
+    {
+        size_t j = 0;
+        while (src->gesture[j] != '\0' &&
+               j + 1 < sizeof(dst->gesture)) {
+            dst->gesture[j] = src->gesture[j];
+            j++;
+        }
+        dst->gesture[j] = '\0';
+    }
     dst->volume = src->volume;
     dst->res_w = src->res_w;
     dst->res_h = src->res_h;
@@ -236,6 +426,9 @@ void settings_overlay_desktop(prism_settings *dst,
     dst->mouse_speed = src->mouse_speed;
     dst->key_repeat = src->key_repeat;
     dst->dblclick_ms = src->dblclick_ms;
+    dst->pointer_accel = src->pointer_accel;
+    dst->pointer_dwell_ms = src->pointer_dwell_ms;
+    dst->cursor_size = src->cursor_size;
     dst->net_static = src->net_static;
     {
         const char *srcs[4] = {src->net_ip, src->net_mask,
@@ -294,6 +487,8 @@ void settings_defaults(prism_settings *s) {
     s->text_scale = 1;
     s->osk = 0;
     s->narrator = 0;
+    s->remap[0] = '\0';
+    s->gesture[0] = '\0';
     s->volume = 100;
     s->res_w = 0;
     s->res_h = 0;
@@ -310,6 +505,9 @@ void settings_defaults(prism_settings *s) {
     s->mouse_speed = 100;
     s->key_repeat = 1;
     s->dblclick_ms = 500;
+    s->pointer_accel = 0;
+    s->pointer_dwell_ms = 0;
+    s->cursor_size = 1;
     s->net_static = 0;
     s->net_ip[0] = '\0';
     s->net_mask[0] = '\0';
@@ -491,6 +689,24 @@ size_t settings_serialize(const prism_settings *s, char *buf, size_t cap) {
     pos = append_str(buf, cap, pos, "narrator=");
     pos = append_str(buf, cap, pos, s->narrator ? "on" : "off");
     pos = append_str(buf, cap, pos, "\n");
+    if (s->remap[0] != '\0') {
+        /* 不正な文字列は保存しない (読み側でも弾く)。 */
+        remap_pair rp[REMAP_MAX_PAIRS];
+        if (remap_parse(s->remap, rp, REMAP_MAX_PAIRS) > 0) {
+            pos = append_str(buf, cap, pos, "remap=");
+            pos = append_str(buf, cap, pos, s->remap);
+            pos = append_str(buf, cap, pos, "\n");
+        }
+    }
+    if (s->gesture[0] != '\0') {
+        /* 不正な文字列は保存しない (読み側でも弾く)。 */
+        gest_table gt;
+        if (gest_parse(s->gesture, &gt) >= 0) {
+            pos = append_str(buf, cap, pos, "gesture=");
+            pos = append_str(buf, cap, pos, s->gesture);
+            pos = append_str(buf, cap, pos, "\n");
+        }
+    }
     pos = append_str(buf, cap, pos, "wallpaper=");
     pos = append_str(buf, cap, pos,
                      s->wallpaper_image == 2
@@ -616,6 +832,25 @@ size_t settings_serialize(const prism_settings *s, char *buf, size_t cap) {
         pos = append_str(buf, cap, pos, nb);
     }
     pos = append_str(buf, cap, pos, "\n");
+    /* ポインター支援は既定値のとき行を出さない
+     * (remap と同じ。既定のファイル長を変えない)。 */
+    if (s->pointer_accel) {
+        pos = append_str(buf, cap, pos,
+                         "pointer_accel=on\n");
+    }
+    if (s->pointer_dwell_ms > 0) {
+        pos = append_str(buf, cap, pos,
+                         "pointer_dwell_ms=");
+        pos = append_u64(buf, cap, pos,
+                         (uint64_t)s->pointer_dwell_ms);
+        pos = append_str(buf, cap, pos, "\n");
+    }
+    if (s->cursor_size > 1) {
+        pos = append_str(buf, cap, pos, "cursor_size=");
+        pos = append_u64(buf, cap, pos,
+                         (uint64_t)s->cursor_size);
+        pos = append_str(buf, cap, pos, "\n");
+    }
     pos = append_str(buf, cap, pos, "key_repeat=");
     pos = append_str(buf, cap, pos,
                      s->key_repeat == 0
@@ -984,6 +1219,31 @@ int settings_parse(prism_settings *s, const char *text, size_t len) {
                 s->narrator = 0;
                 found = 1;
             }
+        } else if (starts_with(line, "remap=")) {
+            remap_pair rp[REMAP_MAX_PAIRS];
+            if (remap_parse(line + 6, rp,
+                            REMAP_MAX_PAIRS) >= 0) {
+                size_t j = 0;
+                while (line[6 + j] != '\0' &&
+                       j + 1 < sizeof(s->remap)) {
+                    s->remap[j] = line[6 + j];
+                    j++;
+                }
+                s->remap[j] = '\0';
+                found = 1;
+            }
+        } else if (starts_with(line, "gesture=")) {
+            gest_table gt;
+            if (gest_parse(line + 8, &gt) >= 0) {
+                size_t j = 0;
+                while (line[8 + j] != '\0' &&
+                       j + 1 < sizeof(s->gesture)) {
+                    s->gesture[j] = line[8 + j];
+                    j++;
+                }
+                s->gesture[j] = '\0';
+                found = 1;
+            }
         } else if (starts_with(line, "wallpaper=")) {
             if (strcmp(line + 10, "image") == 0) {
                 s->wallpaper_image = 1;
@@ -1088,6 +1348,26 @@ int settings_parse(prism_settings *s, const char *text, size_t len) {
             int v = parse_int_value(line + 12);
             if (v >= 25 && v <= 400) {
                 s->mouse_speed = v;
+                found = 1;
+            }
+        } else if (starts_with(line, "pointer_accel=")) {
+            if (strcmp(line + 14, "on") == 0) {
+                s->pointer_accel = 1;
+                found = 1;
+            } else if (strcmp(line + 14, "off") == 0) {
+                s->pointer_accel = 0;
+                found = 1;
+            }
+        } else if (starts_with(line, "pointer_dwell_ms=")) {
+            int v = parse_int_value(line + 17);
+            if (v == 0 || (v >= 500 && v <= 3000)) {
+                s->pointer_dwell_ms = v;
+                found = 1;
+            }
+        } else if (starts_with(line, "cursor_size=")) {
+            int v = parse_int_value(line + 12);
+            if (v >= 1 && v <= 3) {
+                s->cursor_size = v;
                 found = 1;
             }
         } else if (starts_with(line, "key_repeat=")) {

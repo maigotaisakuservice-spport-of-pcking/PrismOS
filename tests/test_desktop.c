@@ -277,6 +277,53 @@ int main(void) {
     CHECK(s2.text_scale == 2);
     CHECK(s2.osk == 1);
     CHECK(s2.narrator == 1);
+    /* キーリマップの往復。不正な値は受け付けない。 */
+    settings_defaults(&s);
+    settings_defaults(&s2);
+    CHECK(s2.remap[0] == '\0');
+    {
+        const char *rm = "3a:1d,7b:01";
+        size_t j = 0;
+        while (rm[j] != '\0') {
+            s.remap[j] = rm[j];
+            j++;
+        }
+        s.remap[j] = '\0';
+    }
+    n = settings_serialize(&s, buf, sizeof(buf));
+    CHECK(contains(buf, "remap=3a:1d,7b:01"));
+    CHECK(settings_parse(&s2, buf, n) == 1);
+    CHECK(strcmp(s2.remap, "3a:1d,7b:01") == 0);
+    settings_defaults(&s2);
+    CHECK(settings_parse(&s2, "remap=zz:1d\n", 13) == 0);
+    CHECK(s2.remap[0] == '\0');
+    /* ポインター支援の往復。範囲外は受け付けない。 */
+    settings_defaults(&s);
+    settings_defaults(&s2);
+    CHECK(s2.pointer_accel == 0 &&
+          s2.pointer_dwell_ms == 0 &&
+          s2.cursor_size == 1);
+    s.mouse_speed = 125;
+    s.pointer_accel = 1;
+    s.pointer_dwell_ms = 500;
+    s.cursor_size = 3;
+    n = settings_serialize(&s, buf, sizeof(buf));
+    CHECK(contains(buf, "mouse_speed=125"));
+    CHECK(contains(buf, "pointer_accel=on"));
+    CHECK(contains(buf, "pointer_dwell_ms=500"));
+    CHECK(contains(buf, "cursor_size=3"));
+    CHECK(settings_parse(&s2, buf, n) == 1);
+    CHECK(s2.mouse_speed == 125 &&
+          s2.pointer_accel == 1 &&
+          s2.pointer_dwell_ms == 500 &&
+          s2.cursor_size == 3);
+    settings_defaults(&s2);
+    settings_parse(&s2, "pointer_dwell_ms=499\n"
+                         "cursor_size=4\n"
+                         "pointer_accel=maybe\n", 55);
+    CHECK(s2.pointer_dwell_ms == 0 &&
+          s2.cursor_size == 1 &&
+          s2.pointer_accel == 0);
     /* ポリシー2項目の往復 (guest_login / store_admin_only)。
      * 既定値は guest_login=1、store_admin_only=0。 */
     settings_defaults(&s2);
@@ -510,10 +557,23 @@ int main(void) {
     CHECK(s.binds[PRISM_ACT_SEARCH] == 0x88);   /* F8 */
     CHECK(s.binds[PRISM_ACT_SHEET] == 0xA1);    /* C-o */
     CHECK(s.binds[PRISM_ACT_SLIDES] == 0xA6);   /* C-p */
-    /* 既定値に重複がない。 */
+    /* ディスク管理は Ctrl+英字が尽きたため既定では
+     * 未割り当て (0)。保存にも行は出ない。 */
+    CHECK(s.binds[PRISM_ACT_DISKMGMT] == 0);
+    /* デバイスマネージャーも同じく既定では未割り当て。 */
+    CHECK(s.binds[PRISM_ACT_DEVMGR] == 0);
+    /* パフォーマンスモニターも同じく既定では未割り当て。 */
+    CHECK(s.binds[PRISM_ACT_PERFMON] == 0);
+    /* Prism Security も同じく既定では未割り当て。 */
+    CHECK(s.binds[PRISM_ACT_PRISMSEC] == 0);
+    CHECK(s.binds[PRISM_ACT_CALCULATOR] == 0);
+    CHECK(s.binds[PRISM_ACT_BACKUP] == 0);
+    /* 割り当て済みの既定値に重複がない (未割り当て 0 は
+     * 複数あってよい)。 */
     for (int i = 0; i < PRISM_BIND_COUNT; i++) {
         for (int j = i + 1; j < PRISM_BIND_COUNT; j++) {
-            CHECK(s.binds[i] != s.binds[j]);
+            CHECK(s.binds[i] == 0 || s.binds[j] == 0 ||
+                  s.binds[i] != s.binds[j]);
         }
     }
     n = settings_serialize(&s, buf, sizeof(buf));

@@ -53,7 +53,8 @@ int install_include_file(const char *name, int minimal) {
         strcmp(name, "theme.toml") == 0 ||
         strcmp(name, "about.txt") == 0 ||
         strcmp(name, "settings.txt") == 0 ||
-        strcmp(name, ".account") == 0) {
+        strcmp(name, ".account") == 0 ||
+        strcmp(name, ".usbkeys") == 0) {
         return 1;
     }
     return 0;

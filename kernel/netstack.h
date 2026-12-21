@@ -25,6 +25,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "conncore.h"
+#include "fwcore.h"
+#include "trafficcore.h"
+
 /* Remember the bootloader HHDM offset (set at boot, before
  * any network use). */
 void net_set_hhdm(uint64_t hhdm_offset);
@@ -45,6 +49,31 @@ int net_ensure_nic(void);
 int net_init(uint64_t hhdm_offset);
 int net_ready(void);
 
+/* 通信量カウンタの現在値を写す。NIC へ渡した/受け取った
+ * Ethernet フレームを実経路 (nic_send / nic_recv) で
+ * 数えた実測値で、起動以来の累計。受信はスタックが
+ * カードをポーリングしたときに数える (ポーリング型
+ * スタックのため)。 */
+void net_traffic_snapshot(traffic_stats *out);
+
+/* 接続一覧のスナップショット。現在の TCP 接続
+ * (受信振り分け台帳に登録中のもの)、直近の UDP
+ * 送受信先 (NIC 送受信の実経路で観測)、終了済み
+ * TCP の履歴 (直近分) を表示順に out へ写し、
+ * 件数を返す。観測のみで通信は行わない。状態は
+ * スタックが最後に確認したもの (ポーリング型の
+ * ため、この呼び出し自体はカードを読まない)。
+ * *now_sec_out には経過時間計算用の現在秒。 */
+int net_conn_snapshot(conn_entry *out, int cap,
+                      uint32_t *now_sec_out);
+
+/* key と一致する現在の TCP 接続を FIN で閉じる。
+ * 所有側は次回の送受信でエラーを受ける。閉じたら
+ * 履歴に「切断操作」として残る。0 = 閉じた、
+ * -1 = 一致する接続が無い。呼び出し側で管理者
+ * 判定と監査記録を行うこと。 */
+int net_conn_close(const conn_entry *key);
+
 /* Resolve a host name (or dotted IPv4) to an address.
  * Returns 0 on success. */
 int net_resolve(const char *host, uint8_t *ip_out);
@@ -54,15 +83,31 @@ int net_resolve(const char *host, uint8_t *ip_out);
 int net_ping(const uint8_t *dst_ip, uint16_t seq,
              uint32_t timeout_sec);
 
-/* ファイアウォール (遮断 IP の一覧)。 */
+/* ファイアウォール (fwcore.h)。従来 API: clear は
+ * 全許可へ初期化、add_drop は両方向遮断ルールの
+ * 追加、count/get はルール数と相手アドレス。 */
 void net_fw_clear(void);
 int net_fw_add_drop(const uint8_t *ip);
 int net_fw_count(void);
 int net_fw_get(int idx, uint8_t *ip_out);
+/* 新 API。状態そのものは永続化 (fw.txt) の読み書き
+ * 用に公開する。 */
+fw_state *net_fw_state(void);
+int net_fw_rule_get(int idx, fw_rule *out);
+int net_fw_add_rule(const fw_rule *r);
+int net_fw_delete_rule(int idx);
+int net_fw_set_enabled(int idx, int enabled);
+void net_fw_clear_rules(void);
+int net_fw_set_default(int dir, int action);
+int net_fw_default(int dir);
 
 /* One-shot UDP request/response (NTP-style): send one
  * datagram to dst_ip:dst_port from src_port and wait
  * for one reply. Returns the reply length or -1. */
+/* One-way UDP send; dst_ip NULL = limited broadcast. */
+int net_udp_send(const uint8_t *dst_ip, uint16_t dst_port,
+                 uint16_t src_port, const uint8_t *payload,
+                 size_t payload_len);
 int net_udp_exchange(const uint8_t *dst_ip,
                      uint16_t dst_port, uint16_t src_port,
                      const uint8_t *payload, size_t payload_len,
@@ -118,6 +163,11 @@ typedef struct {
     int peer_closed; /* the peer sent FIN */
     int rst_seen; /* an RST arrived (possibly while another
                      connection was being waited on) */
+    /* 接続一覧用カウンタ (ペイロードのみ)。送信は
+     * 相手が ACK した分、受信は受信バッファへ
+     * 受け入れた分を数える。 */
+    uint64_t tx_bytes;
+    uint64_t rx_bytes;
     uint8_t rxbuf[NET_TCP_RXBUF];
     size_t rx_len; /* bytes stored in rxbuf */
     size_t rx_pos; /* bytes already consumed */

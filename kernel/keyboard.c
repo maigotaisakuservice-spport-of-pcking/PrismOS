@@ -13,6 +13,7 @@
 #include "io.h"
 #include "pic.h"
 #include "security.h"
+#include "remapcore.h"
 
 #include <stdint.h>
 
@@ -78,6 +79,43 @@ static volatile int kbd_caps;
 static volatile int kbd_ctrl;
 static volatile int kbd_alt; /* Alt が押されている間 1 */
 static volatile int kbd_e0; /* 0xE0 拡張プレフィクスを受け取った */
+
+/* キーリマップ表: 通常スキャンコード (0..0x7F) から
+ * 置き換え先への単純配列。IRQ 経路では添字参照
+ * だけなので安全。初期値は恒等 (静的初期化で 0 の
+ * ため、keyboard_init と設定時に恒等へ戻す。
+ * 0 は「置き換えなし」として扱うので、未初期化
+ * でも素のコードが通る)。 */
+static volatile uint8_t kbd_remap[128];
+
+int keyboard_set_remap(const void *pairs_v, int count) {
+    const remap_pair *pairs = (const remap_pair *)pairs_v;
+    if (!remap_validate(pairs, count)) {
+        return -1;
+    }
+    uint8_t next[128];
+    for (int i = 0; i < 128; i++) {
+        next[i] = 0;
+    }
+    for (int i = 0; i < count; i++) {
+        next[pairs[i].from] = pairs[i].to;
+    }
+    /* 表の差し替え中に IRQ が半端な表を見ないよう、
+     * コピー中だけ割り込みを止める。 */
+    prism_cli();
+    for (int i = 0; i < 128; i++) {
+        kbd_remap[i] = next[i];
+    }
+    /* 修飾キーの押下状態が古い割り当てで残らない
+     * よう、差し替え時は落とす (押しっぱなしの
+     * キーは解放コードで対が取れる)。 */
+    kbd_ctrl = 0;
+    kbd_alt = 0;
+    kbd_shift = 0;
+    prism_sti();
+    return 0;
+}
+
 
 /* ---- キーイベント列 (押下/解放の順序付き記録) ----
  *
@@ -287,6 +325,16 @@ static int decode_scancode(uint8_t sc) {
             return PRISM_KEY_END;
         }
         return -1;
+    }
+    /* キーリマップ: E0 でない通常コードを入口で
+     * 置き換える (解放の 0x80 ビット保持)。これで
+     * CapsLock -> 左Ctrl は押下で kbd_ctrl=1、解放で
+     * 0 になる実経路になる。 */
+    {
+        uint8_t mapped = kbd_remap[sc & 0x7F];
+        if (mapped != 0) {
+            sc = (uint8_t)(mapped | (sc & 0x80));
+        }
     }
     if ((sc & 0x80) != 0) {
         /* キーを離したとき。Shift と Ctrl と Alt だけ追う */

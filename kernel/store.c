@@ -7,6 +7,7 @@
 #include "../shell/vfs.h"
 #include "persist.h"
 #include "security.h"
+#include "uninstcore.h"
 #include "serial.h"
 #include "shell.h"
 #include "string.h"
@@ -118,6 +119,12 @@ int prism_store_uninstall(const char *name) {
     if (store_installed_remove(text, tlen, name, updated,
                                sizeof(updated), file,
                                sizeof(file)) != 0) {
+        return -1;
+    }
+    /* 記録が保護ファイルや組み込みファイルを指して
+     * いたら削除しない (記録の改竄対策)。 */
+    if (!uninstcore_file_safe(file) ||
+        vfs_is_builtin(file)) {
         return -1;
     }
     size_t ulen = 0;

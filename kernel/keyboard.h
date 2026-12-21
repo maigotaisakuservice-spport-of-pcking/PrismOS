@@ -94,6 +94,15 @@ void keyboard_set_layout(int jis); /* 0=US, 1=JIS */
  * PS/2 キーボードへ 0xF3 コマンドで送る。 */
 void keyboard_set_repeat(int preset);
 
+/* キーリマップ (95/110): スキャンコードセット 1 の
+ * 通常コード (E0 拡張でないもの) の置き換え表を
+ * 設定する。pairs は remapcore.h の remap_pair 互換
+ * (from/to の uint8_t 対)。count=0 で初期化。
+ * 不正な表は受け付けず -1 を返す。適用は
+ * decode_scancode の入口で、解放コードの 0x80
+ * ビットを保つ。 */
+int keyboard_set_remap(const void *pairs, int count);
+
 /* 変換済みのキーコードを入力バッファへ入れる (USB HID
  * ドライバ用)。成功したら 0、満杯なら -1。 */
 int keyboard_inject(int c);

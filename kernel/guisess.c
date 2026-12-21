@@ -21,11 +21,12 @@
 
 extern uint64_t compat_guest_cr3; /* compat_gate.S の .bss */
 
-/* 同時に生きていられるセッション数。分離済みアプリは
- * 15 本 (第 7 バッチまで) + 自己テスト用 1 本が上限で、
- * 余裕を見て 20。セッションはサーフェス (画面全体分)
- * を 1 つずつ持つ。 */
-#define GUISESS_MAX 28
+/* 同時に生きていられるセッション数。110 本プログラムで
+ * 分離アプリが増え続けるため、自己テスト用を含めて
+ * 128 枠。セッションはサーフェス (画面全体分) を開いた
+ * アプリだけが 1 つずつ持つので、枠自体は小さい。
+ * (28 枠では 33 本目の Backup が起動できなかった。) */
+#define GUISESS_MAX 128
 
 typedef struct {
     int used;
@@ -42,6 +43,7 @@ typedef struct {
     uint32_t surf_w;
     uint32_t surf_h;
     int started;
+    uint64_t use_seq; /* 最終使用順 (退避の判定用) */
     int has_frame;
     uint64_t frame[20];
     int ev_pending;
@@ -52,6 +54,7 @@ typedef struct {
 
 static guisess g_sess[GUISESS_MAX];
 static guisess *g_cur; /* ターン実行中のセッション */
+static uint64_t g_use_seq; /* 使用順の通し番号 */
 static uint64_t g_hhdm;
 static guisess_hooks g_hooks;
 
@@ -643,6 +646,55 @@ static int sess_auditview(compat_gui_auditview *a) {
     return g_hooks.auditview(a);
 }
 
+static int sess_diskmgmt(compat_gui_diskmgmt *a) {
+    if (g_hooks.diskmgmt == NULL) {
+        return -1;
+    }
+    return g_hooks.diskmgmt(a);
+}
+
+static int sess_devmgr(compat_gui_devmgr *a) {
+    if (g_hooks.devmgr == NULL) {
+        return -1;
+    }
+    return g_hooks.devmgr(a);
+}
+
+static int sess_perfmon(compat_gui_perfmon *a) {
+    if (g_hooks.perfmon == NULL) {
+        return -1;
+    }
+    return g_hooks.perfmon(a);
+}
+
+static int sess_prismsec(compat_gui_prismsec *a) {
+    if (g_hooks.prismsec == NULL) {
+        return -1;
+    }
+    return g_hooks.prismsec(a);
+}
+
+static int sess_backup(compat_gui_backup *a) {
+    if (g_hooks.backup == NULL) {
+        return -1;
+    }
+    return g_hooks.backup(a);
+}
+
+static int sess_prismv(compat_gui_prismv *a) {
+    if (g_hooks.prismv == NULL) {
+        return -1;
+    }
+    return g_hooks.prismv(a);
+}
+
+static int sess_archive(compat_gui_archive *a) {
+    if (g_hooks.archive == NULL) {
+        return -1;
+    }
+    return g_hooks.archive(a);
+}
+
 static int sess_terminal(compat_gui_terminal *a) {
     if (g_hooks.terminal == NULL) {
         return -1;
@@ -659,6 +711,190 @@ static int sess_terminal(compat_gui_terminal *a) {
         return rc;
     }
     return g_hooks.terminal(a);
+}
+
+static int sess_apiclient(compat_gui_apiclient *a) {
+    if (g_hooks.apiclient == NULL) {
+        return -1;
+    }
+    return g_hooks.apiclient(a);
+}
+
+static int sess_startup(compat_gui_startup *a) {
+    if (g_hooks.startup == NULL) {
+        return -1;
+    }
+    return g_hooks.startup(a);
+}
+
+static int sess_uninstaller(compat_gui_uninstaller *a) {
+    if (g_hooks.uninstaller == NULL) {
+        return -1;
+    }
+    return g_hooks.uninstaller(a);
+}
+
+static int sess_diskusage(compat_gui_diskusage *a) {
+    if (g_hooks.diskusage == NULL) {
+        return -1;
+    }
+    return g_hooks.diskusage(a);
+}
+
+static int sess_filesearch(compat_gui_filesearch *a) {
+    if (g_hooks.filesearch == NULL) {
+        return -1;
+    }
+    return g_hooks.filesearch(a);
+}
+
+static int sess_dupfinder(compat_gui_dupfinder *a) {
+    if (g_hooks.dupfinder == NULL) {
+        return -1;
+    }
+    return g_hooks.dupfinder(a);
+}
+
+static int sess_shredder(compat_gui_shredder *a) {
+    if (g_hooks.shredder == NULL) {
+        return -1;
+    }
+    return g_hooks.shredder(a);
+}
+
+static int sess_sysinfo(compat_gui_sysinfo *a) {
+    if (g_hooks.sysinfo == NULL) return -1;
+    return g_hooks.sysinfo(a);
+}
+
+static int sess_fontmgr(compat_gui_fontmgr *a) {
+    if (g_hooks.fontmgr == NULL) return -1;
+    return g_hooks.fontmgr(a);
+}
+
+static int sess_scheduler(compat_gui_scheduler *a) {
+    if (g_hooks.scheduler == NULL) return -1;
+    return g_hooks.scheduler(a);
+}
+
+static int sess_cliphist(compat_gui_cliphist *a) {
+    if (g_hooks.cliphist == NULL) return -1;
+    return g_hooks.cliphist(a);
+}
+
+static int sess_vault(compat_gui_vault *a) {
+    if (g_hooks.vault == NULL) return -1;
+    return g_hooks.vault(a);
+}
+
+static int sess_pwgen(compat_gui_pwgen *a) {
+    if (g_hooks.pwgen == NULL) return -1;
+    return g_hooks.pwgen(a);
+}
+
+static int sess_filecrypt(compat_gui_filecrypt *a) {
+    if (g_hooks.filecrypt == NULL) return -1;
+    return g_hooks.filecrypt(a);
+}
+
+static int sess_totpapp(compat_gui_totpapp *a) {
+    if (g_hooks.totpapp == NULL) return -1;
+    return g_hooks.totpapp(a);
+}
+
+static int sess_certmgr(compat_gui_certmgr *a) {
+    if (g_hooks.certmgr == NULL) return -1;
+    return g_hooks.certmgr(a);
+}
+
+static int sess_firewall(compat_gui_firewall *a) {
+    if (g_hooks.firewall == NULL) return -1;
+    return g_hooks.firewall(a);
+}
+
+static int sess_seccheck(compat_gui_seccheck *a) {
+    if (g_hooks.seccheck == NULL) return -1;
+    return g_hooks.seccheck(a);
+}
+
+static int sess_usbkey(compat_gui_usbkey *a) {
+    if (g_hooks.usbkey == NULL) return -1;
+    return g_hooks.usbkey(a);
+}
+
+static int sess_auditreport(compat_gui_auditreport *a) {
+    if (g_hooks.auditreport == NULL) return -1;
+    return g_hooks.auditreport(a);
+}
+
+static int sess_secnotes(compat_gui_secnotes *a) {
+    if (g_hooks.secnotes == NULL) return -1;
+    return g_hooks.secnotes(a);
+}
+
+static int sess_vnc(compat_gui_vnc *a) {
+    if (g_hooks.vnc == NULL) return -1;
+    return g_hooks.vnc(a);
+}
+
+static int sess_ftp(compat_gui_ftp *a) {
+    if (g_hooks.ftp == NULL) return -1;
+    return g_hooks.ftp(a);
+}
+
+static int sess_speed(compat_gui_speed *a) {
+    if (g_hooks.speed == NULL) return -1;
+    return g_hooks.speed(a);
+}
+
+static int sess_portscan(compat_gui_portscan *a) {
+    if (g_hooks.portscan == NULL) return -1;
+    return g_hooks.portscan(a);
+}
+
+static int sess_dnslook(compat_gui_dnslook *a) {
+    if (g_hooks.dnslook == NULL) return -1;
+    return g_hooks.dnslook(a);
+}
+
+static int sess_wol(compat_gui_wol *a) {
+    if (g_hooks.wol == NULL) return -1;
+    return g_hooks.wol(a);
+}
+
+static int sess_share(compat_gui_share *a) {
+    if (g_hooks.share == NULL) return -1;
+    return g_hooks.share(a);
+}
+
+static int sess_traffic(compat_gui_traffic *a) {
+    if (g_hooks.traffic == NULL) return -1;
+    return g_hooks.traffic(a);
+}
+
+static int sess_download(compat_gui_download *a) {
+    if (g_hooks.download == NULL) return -1;
+    return g_hooks.download(a);
+}
+
+static int sess_connlist(compat_gui_connlist *a) {
+    if (g_hooks.connlist == NULL) return -1;
+    return g_hooks.connlist(a);
+}
+
+static int sess_screc(compat_gui_screc *a) {
+    if (g_hooks.screc == NULL) return -1;
+    return g_hooks.screc(a);
+}
+
+static int sess_shotedit(compat_gui_shotedit *a) {
+    if (g_hooks.shotedit == NULL) return -1;
+    return g_hooks.shotedit(a);
+}
+
+static int sess_a11y(compat_gui_a11y *a) {
+    if (g_hooks.a11y == NULL) return -1;
+    return g_hooks.a11y(a);
 }
 
 static const compat_gui_io g_sess_gui_io = {
@@ -695,6 +931,47 @@ static const compat_gui_io g_sess_gui_io = {
     .policy = sess_policy,
     .taskmgr = sess_taskmgr,
     .auditview = sess_auditview,
+    .diskmgmt = sess_diskmgmt,
+    .devmgr = sess_devmgr,
+    .perfmon = sess_perfmon,
+    .prismsec = sess_prismsec,
+    .backup = sess_backup,
+    .prismv = sess_prismv,
+    .archive = sess_archive,
+    .apiclient = sess_apiclient,
+    .startup = sess_startup,
+    .uninstaller = sess_uninstaller,
+    .diskusage = sess_diskusage,
+    .filesearch = sess_filesearch,
+    .dupfinder = sess_dupfinder,
+    .shredder = sess_shredder,
+    .sysinfo = sess_sysinfo,
+    .fontmgr = sess_fontmgr,
+    .scheduler = sess_scheduler,
+    .cliphist = sess_cliphist,
+    .vault = sess_vault,
+    .pwgen = sess_pwgen,
+    .filecrypt = sess_filecrypt,
+    .totpapp = sess_totpapp,
+    .certmgr = sess_certmgr,
+    .firewall = sess_firewall,
+    .seccheck = sess_seccheck,
+    .usbkey = sess_usbkey,
+    .auditreport = sess_auditreport,
+    .secnotes = sess_secnotes,
+    .vnc = sess_vnc,
+    .ftp = sess_ftp,
+    .speed = sess_speed,
+    .portscan = sess_portscan,
+    .dnslook = sess_dnslook,
+    .wol = sess_wol,
+    .share = sess_share,
+    .traffic = sess_traffic,
+    .download = sess_download,
+    .connlist = sess_connlist,
+    .screc = sess_screc,
+    .shotedit = sess_shotedit,
+    .a11y = sess_a11y,
 };
 
 /* ---- ターン実行 ---- */
@@ -759,6 +1036,7 @@ int guisess_event(int app_id, const compat_gui_event *ev) {
         destroy_sess(s);
         return GUISESS_KILLED;
     }
+    s->use_seq = ++g_use_seq;
     s->ev_pending = 1;
     int rc = sess_turn(s);
     s->ev_pending = 0;
@@ -770,8 +1048,11 @@ int guisess_event(int app_id, const compat_gui_event *ev) {
 
 /* ---- セッションの作成 ---- */
 
-int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
-                  uint32_t surf_h) {
+/* セッション作成の本体。戻り値: 0 = 成功、-1 = 失敗
+ * (退避しても直らない)、-2 = メモリ不足 (退避すれば
+ * 直るかもしれない)。 */
+static int guisess_start_inner(int app_id, const char *elf_name,
+                               uint32_t surf_w, uint32_t surf_h) {
     guisess *s = find_sess(app_id);
     if (s != NULL) {
         if (surf_w <= s->alloc_w && surf_h <= s->alloc_h) {
@@ -796,7 +1077,7 @@ int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
     }
     if (slot < 0) {
         serial_write_line("guisess: no free session slot");
-        return -1;
+        return -2;
     }
     size_t len = 0;
     const char *data = vfs_read_ptr(elf_name, &len);
@@ -814,7 +1095,7 @@ int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
                                    &stack_phys, &s->img) != 0) {
         serial_write("guisess: could not load ");
         serial_write_line(elf_name);
-        return -1;
+        return -2;
     }
     s->pml4 = pml4;
     s->stack_phys = stack_phys;
@@ -836,7 +1117,7 @@ int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
     s->surf_phys = pmm_alloc_pages((size_t)pages);
     if (s->surf_phys == 0) {
         destroy_sess(s);
-        return -1;
+        return -2;
     }
     for (uint64_t p = 0; p < surf_bytes; p += 4096) {
         if (sandbox_map(pml4, GUI_SURFACE_VA + p, s->surf_phys + p,
@@ -846,14 +1127,14 @@ int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
                            (size_t)((surf_bytes - p) / 4096));
             s->surf_phys = 0;
             destroy_sess(s);
-            return -1;
+            return -2;
         }
     }
     memset(surf_ptr(s), 0, (size_t)surf_bytes);
     /* メールボックス (1 ページ)。 */
     if (sandbox_map_new(pml4, GUI_MAILBOX_VA, 1, 0, NULL) != 0) {
         destroy_sess(s);
-        return -1;
+        return -2;
     }
     /* ポインタ検証の範囲にサーフェスとメールボックスを
      * 加える (イメージのセグメントとして登録)。 */
@@ -884,10 +1165,63 @@ int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
     s->io.ext = &s->ext;
     s->io.gui = &g_sess_gui_io;
     s->used = 1;
+    s->use_seq = ++g_use_seq;
     compat_reset_state();
     serial_write("guisess: session started for ");
     serial_write_line(elf_name);
     return 0;
+}
+
+int guisess_start(int app_id, const char *elf_name, uint32_t surf_w,
+                  uint32_t surf_h) {
+    for (;;) {
+        int rc = guisess_start_inner(app_id, elf_name, surf_w,
+                                     surf_h);
+        if (rc != -2) {
+            return rc;
+        }
+        /* メモリ不足: 最も長く使われていない休止中
+         * セッションを破棄して再試行する。開こうとして
+         * いるアプリ自身は退避しない。退避できるものが
+         * 無ければ失敗として返す。 */
+        guisess *oldest = NULL;
+        for (int i = 0; i < GUISESS_MAX; i++) {
+            if (!g_sess[i].used ||
+                g_sess[i].app_id == app_id) {
+                continue;
+            }
+            if (oldest == NULL ||
+                g_sess[i].use_seq < oldest->use_seq) {
+                oldest = &g_sess[i];
+            }
+        }
+        if (oldest == NULL) {
+            return -1;
+        }
+        serial_write("guisess: evicted oldest session (app ");
+        {
+            char num[16];
+            int v = oldest->app_id;
+            int n = 0;
+            if (v == 0) {
+                num[n++] = '0';
+            } else {
+                char rev[16];
+                int r = 0;
+                while (v > 0) {
+                    rev[r++] = (char)('0' + v % 10);
+                    v /= 10;
+                }
+                while (r > 0) {
+                    num[n++] = rev[--r];
+                }
+            }
+            num[n] = '\0';
+            serial_write(num);
+        }
+        serial_write_line(") under memory pressure");
+        destroy_sess(oldest);
+    }
 }
 
 int guisess_ensure_size(int app_id, uint32_t surf_w, uint32_t surf_h) {

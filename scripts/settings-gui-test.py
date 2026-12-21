@@ -85,7 +85,7 @@ class Boot:
                 "-boot", "order=d", "-m", "256M",
                 "-serial", "stdio",
                 "-monitor", "unix:%s,server,nowait" % MON,
-                "-display", "vnc=:9",
+                "-display", "vnc=:" + os.environ.get("PRISM_TEST_VNC", "9"),
                 "-no-reboot",
                 "-d", "cpu_reset,int", "-D", DEBUG_LOG]
         self.proc = subprocess.Popen(

@@ -1,7 +1,7 @@
 /* PrismOS — 動画プレイヤーの純粋ロジック (video.h を見ること)。 */
 #include "video.h"
 
-#include "inflate.h"
+#include "../shell/inflate.h"
 
 static int video_starts_with(const char *s, const char *prefix) {
     while (*prefix != '\0') {
@@ -78,6 +78,128 @@ int video_collect(const char **names, int count, int *out, int max) {
 int video_collect_pv1(const char **names, int count, int *out, int max) {
     return video_collect_suffix(names, count, out, max,
                                 VIDEO_PV1_SUFFIX);
+}
+
+/* "<prefix>-<NN>.pv1" 形式か調べ、接頭辞を out へ写す。
+ * 成功すれば 0。接頭辞は英数字と '_' のみ、NN は
+ * 1〜2 桁。 */
+static int video_parse_clip_name(const char *name, char *out,
+                                 size_t cap) {
+    size_t len = 0;
+    while (name[len] != '\0') {
+        len++;
+    }
+    if (len < 7 || len > 31 ||
+        !video_ends_with(name, VIDEO_PV1_SUFFIX)) {
+        return -1;
+    }
+    size_t i = len - 4;
+    int digits = 0;
+    while (i > 0 && name[i - 1] >= '0' && name[i - 1] <= '9' &&
+           digits < 2) {
+        digits++;
+        i--;
+    }
+    if (digits == 0 || i == 0 || name[i - 1] != '-') {
+        return -1;
+    }
+    size_t plen = i - 1;
+    if (plen == 0 || plen + 1 > cap) {
+        return -1;
+    }
+    for (size_t k = 0; k < plen; k++) {
+        char c = name[k];
+        int ok = (c >= 'a' && c <= 'z') ||
+                 (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '_';
+        if (!ok) {
+            return -1;
+        }
+        out[k] = c;
+    }
+    out[plen] = '\0';
+    return 0;
+}
+
+static int video_streq(const char *a, const char *b) {
+    while (*a != '\0' && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+int video_collect_clip(const char **names, int count,
+                       const char *prefix, int *out, int max) {
+    int n = 0;
+    for (int i = 0; i < count && n < max; i++) {
+        if (names[i] == NULL) {
+            continue;
+        }
+        char parsed[16];
+        if (video_parse_clip_name(names[i], parsed,
+                                  sizeof(parsed)) != 0 ||
+            !video_streq(parsed, prefix)) {
+            continue;
+        }
+        int j = n;
+        while (j > 0 && video_name_less(names[i], names[out[j - 1]])) {
+            out[j] = out[j - 1];
+            j--;
+        }
+        out[j] = i;
+        n++;
+    }
+    return n;
+}
+
+int video_list_clips(const char **names, int count,
+                     char out[][16], int max) {
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        if (names[i] == NULL) {
+            continue;
+        }
+        char parsed[16];
+        if (video_parse_clip_name(names[i], parsed,
+                                  sizeof(parsed)) != 0) {
+            continue;
+        }
+        int found = 0;
+        for (int k = 0; k < n; k++) {
+            if (video_streq(out[k], parsed)) {
+                found = 1;
+                break;
+            }
+        }
+        if (found || n >= max) {
+            continue;
+        }
+        /* "vid" は先頭、その他は名前順に挿入する。 */
+        int pos = n;
+        if (video_streq(parsed, "vid")) {
+            pos = 0;
+        } else {
+            while (pos > 0 &&
+                   !video_streq(out[pos - 1], "vid") &&
+                   video_name_less(parsed, out[pos - 1])) {
+                pos--;
+            }
+        }
+        for (int k = n; k > pos; k--) {
+            for (int j = 0; j < 16; j++) {
+                out[k][j] = out[k - 1][j];
+            }
+        }
+        for (int j = 0; j < 16; j++) {
+            out[pos][j] = parsed[j];
+            if (parsed[j] == '\0') {
+                break;
+            }
+        }
+        n++;
+    }
+    return n;
 }
 
 /* ---- PV1 形式 ---- */

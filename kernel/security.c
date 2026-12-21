@@ -531,7 +531,13 @@ static const char *SEC_APP_NAMES[SEC_APP_COUNT] = {
     "installer", "mail", "docs", "slides",
     "contacts", "editor", "paint", "store",
     "notifications", "clock", "recorder", "camera",
-    "policy", "taskmgr", "auditviewer",
+    "policy", "taskmgr", "auditviewer", "diskmgmt", "devmgr",
+    "perfmon", "prismsecurity", "calculator", "backup", "prismv",
+    "archive", "todo", "timetracker", "gantt", "mindmap",
+    "diagram", "bizcard", "invoice", "pdfview",
+    "pdfedit", "codeedit", "regex", "jsonxml", "hexedit",
+    "diffview", "encode", "apiclient", "dbbrowser",
+    "gitclient", "pcapview", "startup", "uninstaller", "diskusage", "filesearch", "dupfinder", "shredder", "sysinfo", "fontmgr", "scheduler", "cliphist", "vault", "pwgen", "filecrypt", "totpapp", "certmgr", "firewall", "seccheck", "usbkey", "auditreport", "secnotes", "vnc", "ftp", "speed", "portscan", "dnslook", "wol", "share", "traffic", "download", "connlist", "videdit", "audedit", "screc", "shotedit", "imgconv", "imgshrink", "photoedit", "tagedit", "podcast", "medialib", "svgedit", "pixeledit", "palette", "watermark", "mosaic", "gifanim", "qrcode", "barcode", "model3d", "colorpick", "dict", "flashcard", "srs", "funcgraph", "unitconv", "ptable", "worldmap", "typing", "proglearn", "books", "reader", "magnify", "oskapp", "transcribe", "keyremap", "cvdsim", "pointer", "braille", "captions", "gesture", "kakeibo", "health", "recipe", "weather", "offmap", "worldclock", "pomodoro", "roulette", "epub", "boardgames",
 };
 
 int sec_app_id(const char *name) {
@@ -898,4 +904,250 @@ int remote_config_parse(sec_remote_config *cfg, const char *text,
         }
     }
     return found;
+}
+
+/* ---- Prism Security の検出ルール (第 7 弾) ---- */
+
+int sec_event_category(const char *event) {
+    if (event == NULL) {
+        return SEC_EV_OTHER;
+    }
+    if (strcmp(event, "login-fail") == 0 ||
+        strcmp(event, "unlock-fail") == 0 ||
+        strcmp(event, "login-2fa-fail") == 0) {
+        return SEC_EV_LOGIN_FAIL;
+    }
+    if (strcmp(event, "lockout") == 0) {
+        return SEC_EV_LOCKOUT;
+    }
+    if (strcmp(event, "app-crash") == 0) {
+        return SEC_EV_CRASH;
+    }
+    if (strcmp(event, "driver-refused") == 0) {
+        return SEC_EV_DRIVER_REFUSED;
+    }
+    if (strcmp(event, "security-fail") == 0) {
+        return SEC_EV_SECURITY_FAIL;
+    }
+    if (strcmp(event, "remote-fail") == 0) {
+        return SEC_EV_REMOTE_FAIL;
+    }
+    /* 管理操作の拒否は *-deny で統一されている
+     * (policy-deny / auditview-deny / diskmgmt-deny /
+     * app-deny / prismsec-deny 等)。 */
+    size_t n = sec_len(event);
+    if (n > 5 && strcmp(event + n - 5, "-deny") == 0) {
+        return SEC_EV_DENY;
+    }
+    return SEC_EV_OTHER;
+}
+
+static int rule_add(sec_rule_hit *out, int cap, int n, int rule,
+                    int severity, int count) {
+    if (n < cap) {
+        out[n].rule = rule;
+        out[n].severity = severity;
+        out[n].count = count;
+        return n + 1;
+    }
+    return n;
+}
+
+int sec_behavior_evaluate(const sec_event_counts *counts,
+                          sec_rule_hit *out, int cap) {
+    int n = 0;
+    if (counts == NULL || out == NULL || cap <= 0) {
+        return 0;
+    }
+    if (counts->security_fail >= 1) {
+        n = rule_add(out, cap, n, SEC_RULE_SECURITY_FAIL,
+                     SEC_SEV_HIGH, counts->security_fail);
+    }
+    if (counts->login_fail >= 10) {
+        n = rule_add(out, cap, n, SEC_RULE_LOGIN_FAIL,
+                     SEC_SEV_HIGH, counts->login_fail);
+    } else if (counts->login_fail >= 5) {
+        n = rule_add(out, cap, n, SEC_RULE_LOGIN_FAIL,
+                     SEC_SEV_WARN, counts->login_fail);
+    }
+    if (counts->deny >= 3) {
+        n = rule_add(out, cap, n, SEC_RULE_DENY, SEC_SEV_WARN,
+                     counts->deny);
+    }
+    if (counts->crash >= 3) {
+        n = rule_add(out, cap, n, SEC_RULE_CRASH, SEC_SEV_WARN,
+                     counts->crash);
+    }
+    if (counts->lockout >= 1) {
+        n = rule_add(out, cap, n, SEC_RULE_LOCKOUT,
+                     SEC_SEV_WARN, counts->lockout);
+    }
+    if (counts->driver_refused >= 1) {
+        n = rule_add(out, cap, n, SEC_RULE_DRIVER_REFUSED,
+                     SEC_SEV_WARN, counts->driver_refused);
+    }
+    if (counts->remote_fail >= 3) {
+        n = rule_add(out, cap, n, SEC_RULE_REMOTE_FAIL,
+                     SEC_SEV_WARN, counts->remote_fail);
+    }
+    return n;
+}
+
+int sec_posture_evaluate(const sec_posture *posture,
+                         sec_rule_hit *out, int cap) {
+    int n = 0;
+    if (posture == NULL || out == NULL || cap <= 0) {
+        return 0;
+    }
+    if (posture->pin_min_len < 6) {
+        n = rule_add(out, cap, n, SEC_RULE_PIN_SHORT,
+                     SEC_SEV_INFO, 0);
+    }
+    if (posture->guest_login) {
+        n = rule_add(out, cap, n, SEC_RULE_GUEST_LOGIN,
+                     SEC_SEV_INFO, 0);
+    }
+    if (!posture->usb_block) {
+        n = rule_add(out, cap, n, SEC_RULE_USB_MEDIA,
+                     SEC_SEV_INFO, 0);
+    }
+    if (!posture->auto_security) {
+        n = rule_add(out, cap, n, SEC_RULE_AUTO_SECURITY,
+                     SEC_SEV_INFO, 0);
+    }
+    return n;
+}
+
+/* ---- 完全性ベースライン ---- */
+
+static int baseline_hex_ok(const char *s, size_t n) {
+    if (n != 64) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (hex_val(s[i]) < 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int sec_baseline_parse(const char *text, size_t len,
+                       sec_baseline_entry *out, int cap) {
+    int n = 0;
+    size_t i = 0;
+    if (text == NULL || out == NULL || cap <= 0) {
+        return 0;
+    }
+    while (i < len && n < cap) {
+        size_t eol = i;
+        while (eol < len && text[eol] != '\n') {
+            eol++;
+        }
+        /* 行を空白で 3 つに割る: 名前 ハッシュ サイズ。 */
+        size_t sp1 = i;
+        while (sp1 < eol && text[sp1] != ' ') {
+            sp1++;
+        }
+        size_t sp2 = sp1 + 1;
+        while (sp2 < eol && text[sp2] != ' ') {
+            sp2++;
+        }
+        size_t name_len = sp1 - i;
+        size_t hash_len = sp2 > sp1 + 1 ? sp2 - (sp1 + 1) : 0;
+        if (sp1 < eol && sp2 < eol && name_len > 0 &&
+            name_len < sizeof(out[n].name) &&
+            baseline_hex_ok(text + sp1 + 1, hash_len)) {
+            uint64_t size = 0;
+            int digits = 0;
+            for (size_t k = sp2 + 1; k < eol; k++) {
+                if (text[k] < '0' || text[k] > '9') {
+                    digits = -1;
+                    break;
+                }
+                size = size * 10u + (uint64_t)(text[k] - '0');
+                digits++;
+            }
+            if (digits > 0) {
+                size_t p = 0;
+                while (p < name_len) {
+                    out[n].name[p] = text[i + p];
+                    p++;
+                }
+                out[n].name[p] = '\0';
+                p = 0;
+                while (p < 64) {
+                    out[n].hash_hex[p] = text[sp1 + 1 + p];
+                    p++;
+                }
+                out[n].hash_hex[p] = '\0';
+                out[n].size = size;
+                n++;
+            }
+        }
+        i = eol + 1;
+    }
+    return n;
+}
+
+size_t sec_baseline_format(const sec_baseline_entry *entries,
+                           int count, char *buf, size_t cap) {
+    size_t p = 0;
+    if (entries == NULL || buf == NULL || cap == 0) {
+        return 0;
+    }
+    for (int e = 0; e < count; e++) {
+        const char *name = entries[e].name;
+        const char *hash = entries[e].hash_hex;
+        char num[24];
+        int nn = 0;
+        uint64_t v = entries[e].size;
+        if (v == 0) {
+            num[nn++] = '0';
+        } else {
+            char rev[24];
+            int r = 0;
+            while (v > 0) {
+                rev[r++] = (char)('0' + (int)(v % 10u));
+                v /= 10u;
+            }
+            while (r > 0) {
+                num[nn++] = rev[--r];
+            }
+        }
+        num[nn] = '\0';
+        size_t need = sec_len(name) + 1 + sec_len(hash) + 1 +
+                      (size_t)nn + 1;
+        if (p + need >= cap) {
+            return 0;
+        }
+        for (size_t k = 0; name[k] != '\0'; k++) {
+            buf[p++] = name[k];
+        }
+        buf[p++] = ' ';
+        for (size_t k = 0; hash[k] != '\0'; k++) {
+            buf[p++] = hash[k];
+        }
+        buf[p++] = ' ';
+        for (int k = 0; k < nn; k++) {
+            buf[p++] = num[k];
+        }
+        buf[p++] = '\n';
+    }
+    buf[p] = '\0';
+    return p;
+}
+
+const sec_baseline_entry *sec_baseline_lookup(
+    const sec_baseline_entry *entries, int count,
+    const char *name) {
+    if (entries == NULL || name == NULL) {
+        return NULL;
+    }
+    for (int i = 0; i < count; i++) {
+        if (strcmp(entries[i].name, name) == 0) {
+            return &entries[i];
+        }
+    }
+    return NULL;
 }

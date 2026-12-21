@@ -15,6 +15,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "remapcore.h"
+#include "gestcore.h"
 
 /* ショートカットで起動できるアクション (アプリと検索)。
  * 並びは設定画面のショートカットページの表示順でもある。 */
@@ -46,6 +48,113 @@ enum {
     PRISM_ACT_POLICY,
     PRISM_ACT_TASKMGR,
     PRISM_ACT_AUDITVIEW,
+    PRISM_ACT_DISKMGMT,
+    PRISM_ACT_DEVMGR,
+    PRISM_ACT_PERFMON,
+    PRISM_ACT_PRISMSEC,
+    PRISM_ACT_CALCULATOR,
+    PRISM_ACT_BACKUP,
+    PRISM_ACT_PRISMV,
+    PRISM_ACT_ARCHIVE,
+    PRISM_ACT_TODO,
+    PRISM_ACT_TIMETRACKER,
+    PRISM_ACT_GANTT,
+    PRISM_ACT_MINDMAP,
+    PRISM_ACT_DIAGRAM,
+    PRISM_ACT_BIZCARD,
+    PRISM_ACT_INVOICE,
+    PRISM_ACT_PDFVIEW,
+    PRISM_ACT_PDFEDIT,
+    PRISM_ACT_CODEEDIT,
+    PRISM_ACT_REGEX,
+    PRISM_ACT_JSONXML,
+    PRISM_ACT_HEXEDIT,
+    PRISM_ACT_DIFFVIEW,
+    PRISM_ACT_ENCODE,
+    PRISM_ACT_APICLIENT,
+    PRISM_ACT_DBBROWSER,
+    PRISM_ACT_GITCLIENT,
+    PRISM_ACT_PCAPVIEW,
+    PRISM_ACT_STARTUP,
+    PRISM_ACT_UNINSTALLER,
+    PRISM_ACT_DISKUSAGE,
+    PRISM_ACT_FILESEARCH,
+    PRISM_ACT_DUPFINDER,
+    PRISM_ACT_SHREDDER,
+    PRISM_ACT_SYSINFO,
+    PRISM_ACT_FONTMGR,
+    PRISM_ACT_SCHEDULER,
+    PRISM_ACT_CLIPHIST,
+    PRISM_ACT_VAULT,
+    PRISM_ACT_PWGEN,
+    PRISM_ACT_FILECRYPT,
+    PRISM_ACT_TOTPAPP,
+    PRISM_ACT_CERTMGR,
+    PRISM_ACT_FIREWALL,
+    PRISM_ACT_SECCHECK,
+    PRISM_ACT_USBKEY,
+    PRISM_ACT_AUDITREPORT,
+    PRISM_ACT_SECNOTES,
+    PRISM_ACT_VNC,
+    PRISM_ACT_FTP,
+    PRISM_ACT_SPEED,
+    PRISM_ACT_PORTSCAN,
+    PRISM_ACT_DNSLOOK,
+    PRISM_ACT_WOL,
+    PRISM_ACT_SHARE,
+    PRISM_ACT_TRAFFIC,
+    PRISM_ACT_DOWNLOAD,
+    PRISM_ACT_CONNLIST,
+    PRISM_ACT_VIDEDIT,
+    PRISM_ACT_AUDEDIT,
+    PRISM_ACT_SCREC,
+    PRISM_ACT_SHOTEDIT,
+    PRISM_ACT_IMGCONV,
+    PRISM_ACT_IMGSHRINK,
+    PRISM_ACT_PHOTOEDIT,
+    PRISM_ACT_TAGEDIT,
+    PRISM_ACT_PODCAST,
+    PRISM_ACT_MEDIALIB,
+    PRISM_ACT_SVGEDIT,
+    PRISM_ACT_PIXELEDIT,
+    PRISM_ACT_PALETTE,
+    PRISM_ACT_WATERMARK,
+    PRISM_ACT_MOSAIC,
+    PRISM_ACT_GIFANIM,
+    PRISM_ACT_QRCODE,
+    PRISM_ACT_BARCODE,
+    PRISM_ACT_MODEL3D,
+    PRISM_ACT_COLORPICK,
+    PRISM_ACT_DICT,
+    PRISM_ACT_FLASHCARD,
+    PRISM_ACT_SRS,
+    PRISM_ACT_FUNCGRAPH,
+    PRISM_ACT_UNITCONV,
+    PRISM_ACT_PTABLE,
+    PRISM_ACT_WORLDMAP,
+    PRISM_ACT_TYPING,
+    PRISM_ACT_PROGLEARN,
+    PRISM_ACT_BOOKS,
+    PRISM_ACT_READER,
+    PRISM_ACT_MAGNIFY,
+    PRISM_ACT_OSKAPP,
+    PRISM_ACT_TRANSCRIBE,
+    PRISM_ACT_KEYREMAP,
+    PRISM_ACT_CVDSIM,
+    PRISM_ACT_POINTER,
+    PRISM_ACT_BRAILLE,
+    PRISM_ACT_CAPTIONS,
+    PRISM_ACT_GESTURE,
+    PRISM_ACT_KAKEIBO,
+    PRISM_ACT_HEALTH,
+    PRISM_ACT_RECIPE,
+    PRISM_ACT_WEATHER,
+    PRISM_ACT_OFFMAP,
+    PRISM_ACT_WORLDCLOCK,
+    PRISM_ACT_POMODORO,
+    PRISM_ACT_ROULETTE,
+    PRISM_ACT_EPUB,
+    PRISM_ACT_BOARDGAMES,
     PRISM_BIND_COUNT
 };
 
@@ -153,6 +262,14 @@ typedef struct {
     int mouse_speed;
     int key_repeat;
     int dblclick_ms;
+    /* ポインター支援 (97/110)。pointer_accel: 1 =
+     * 加速度有効。pointer_dwell_ms: 滞留クリックの
+     * 静止時間 (0 = 無効、500-3000)。cursor_size:
+     * カーソル拡大率 (1-3、1 = 従来)。範囲は
+     * ptrassistcore.h の定数と同じ。 */
+    int pointer_accel;
+    int pointer_dwell_ms;
+    int cursor_size;
     /* 画面の解像度 (実行時変更の永続化)。0 = 既定
      * (ブート時のモードのまま)。res コマンドと設定画面の
      * 解像度切替が保存し、desktop_init が適用する。 */
@@ -184,6 +301,16 @@ typedef struct {
      * ショートカットページで変更でき、settings.txt に
      * bind_<アクション>=<キー名> の形で保存する。 */
     uint8_t binds[PRISM_BIND_COUNT];
+    /* キーリマップ (95/110)。remapcore の
+     * "3a:1d,1d:3a" 形式 (空 = 割り当てなし)。
+     * settings.txt には remap=<この文字列> で保存し、
+     * デスクトップ起動時に keyboard へ適用する。 */
+    char remap[REMAP_TEXT_CAP];
+    /* ジェスチャー設定 (100/110)。gestcore の
+     * "U=1,D=2,L=3,R=4,UD=5" 形式 (空 = 既定)。
+     * settings.txt には gesture=<この文字列> で
+     * 保存し、右ボタンドラッグの認識に使う。 */
+    char gesture[GEST_TEXT_CAP];
 } prism_settings;
 
 void settings_defaults(prism_settings *s);

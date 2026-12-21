@@ -80,7 +80,7 @@ void audit_log_event(const char *event, const char *detail);
 /* ---- アプリ許可リスト ---- */
 
 /* デスクトップのアプリ 16 個 (desktop.c の並びと同じ)。 */
-#define SEC_APP_COUNT 27
+#define SEC_APP_COUNT 134
 
 /* アプリ名から番号 (0〜15)、無ければ -1。 */
 int sec_app_id(const char *name);
@@ -171,5 +171,124 @@ size_t remote_config_serialize(const sec_remote_config *cfg, char *buf,
  * 1 つでも知っているキーが読めたら 1、無ければ 0。 */
 int remote_config_parse(sec_remote_config *cfg, const char *text,
                         size_t len);
+
+/* ---- Prism Security の検出ルール (110 本プログラム第 7 弾) ----
+ *
+ * 振る舞い・ルールベースの検出。機械学習は使わない。
+ * ここは純粋ロジックだけを持つ: 監査イベントの分類、
+ * 件数としきい値の判定、ポリシー姿勢の判定、完全性
+ * 基準値 (ベースライン) の読み書き。ファイルの実測と
+ * 表示はデスクトップ側 (desktop.c) が行う。 */
+
+/* 検出の深刻度。警告は WARN 以上を指す。 */
+#define SEC_SEV_INFO 0
+#define SEC_SEV_WARN 1
+#define SEC_SEV_HIGH 2
+
+/* 監査イベントの分類。 */
+enum {
+    SEC_EV_OTHER = 0,
+    SEC_EV_DENY,           /* *-deny (管理操作の拒否) */
+    SEC_EV_LOGIN_FAIL,     /* login-fail / unlock-fail /
+                              login-2fa-fail */
+    SEC_EV_LOCKOUT,        /* lockout */
+    SEC_EV_CRASH,          /* app-crash */
+    SEC_EV_DRIVER_REFUSED, /* driver-refused */
+    SEC_EV_SECURITY_FAIL,  /* security-fail */
+    SEC_EV_REMOTE_FAIL     /* remote-fail */
+};
+
+/* イベント名を分類する。知らない名前は SEC_EV_OTHER。 */
+int sec_event_category(const char *event);
+
+/* 分類ごとの件数 (保持中の監査ログ全体で数える)。 */
+typedef struct {
+    int deny;
+    int login_fail;
+    int lockout;
+    int crash;
+    int driver_refused;
+    int security_fail;
+    int remote_fail;
+} sec_event_counts;
+
+/* 振る舞いルールの番号。表示文は呼び出し側が付ける。 */
+enum {
+    SEC_RULE_LOGIN_FAIL = 1,
+    SEC_RULE_DENY,
+    SEC_RULE_CRASH,
+    SEC_RULE_LOCKOUT,
+    SEC_RULE_DRIVER_REFUSED,
+    SEC_RULE_SECURITY_FAIL,
+    SEC_RULE_REMOTE_FAIL,
+    SEC_RULE_PIN_SHORT,
+    SEC_RULE_GUEST_LOGIN,
+    SEC_RULE_USB_MEDIA,
+    SEC_RULE_AUTO_SECURITY
+};
+
+/* ルール判定の結果 1 件。count は根拠になった実件数
+ * (姿勢ルールでは 0)。 */
+typedef struct {
+    int rule;
+    int severity;
+    int count;
+} sec_rule_hit;
+
+/* 振る舞いルール。しきい値はここが正本:
+ *   ログイン失敗 10 件以上 = 高、5 件以上 = 警告
+ *   管理操作の拒否 3 件以上 = 警告
+ *   ゲスト異常終了 3 件以上 = 警告
+ *   ロックアウト 1 件以上 = 警告
+ *   ドライバ署名拒否 1 件以上 = 警告
+ *   管理者 PIN 拒否 (security-fail) 1 件以上 = 高
+ *   リモート操作の失敗 3 件以上 = 警告
+ * 通常操作ではどれも出ない。out に最大 cap 件書き、
+ * 書いた件数を返す。 */
+int sec_behavior_evaluate(const sec_event_counts *counts,
+                          sec_rule_hit *out, int cap);
+
+/* ポリシー姿勢の入力 (実測値をそのまま渡す)。 */
+typedef struct {
+    int pin_min_len;
+    int guest_login;
+    int usb_block;     /* 1 = 外部メディアを遮断中 */
+    int auto_security; /* 1 = 自動セキュリティ更新オン */
+} sec_posture;
+
+/* 姿勢ルール (すべて情報レベル):
+ *   PIN 最小長 6 未満 / ゲストログイン許可 /
+ *   外部メディア許可 / 自動セキュリティ更新オフ。
+ * 既定値では出るものがあるが、警告ではない。 */
+int sec_posture_evaluate(const sec_posture *posture,
+                         sec_rule_hit *out, int cap);
+
+/* ---- 完全性ベースライン ----
+ * 保護ファイルの基準値。1 行の形:
+ *   <名前> <SHA-256 の 16 進 64 桁> <バイト数>
+ * 名前に空白は無い前提 (保護ファイル名は固定集合)。
+ * 保存先ファイル自体も保護対象にする (desktop.c)。 */
+#define SEC_BASELINE_MAX 16
+
+typedef struct {
+    char name[32];
+    char hash_hex[65];
+    uint64_t size;
+} sec_baseline_entry;
+
+/* テキストを読む。形式の合わない行は無視する。
+ * 読めた件数を返す (最大 cap)。 */
+int sec_baseline_parse(const char *text, size_t len,
+                       sec_baseline_entry *out, int cap);
+
+/* テキストにする。書いたバイト数 (NUL 除く) を返す。
+ * 入り切らなければ 0。 */
+size_t sec_baseline_format(const sec_baseline_entry *entries,
+                           int count, char *buf, size_t cap);
+
+/* 名前で引く。無ければ NULL。 */
+const sec_baseline_entry *sec_baseline_lookup(
+    const sec_baseline_entry *entries, int count,
+    const char *name);
 
 #endif /* PRISM_SECURITY_H */

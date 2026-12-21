@@ -180,7 +180,7 @@ def main():
         QEMU, "-cdrom", ISO, "-m", "256M",
         "-serial", "stdio",
         "-monitor", "unix:%s,server,nowait" % MONITOR_SOCK,
-        "-display", "vnc=:7",
+        "-display", "vnc=:" + os.environ.get("PRISM_TEST_VNC", "7"),
         "-netdev", "user,id=net0",
         "-device", "e1000,netdev=net0",
         # SB16 for the Music app (sound goes to the null backend;
@@ -291,7 +291,7 @@ def main():
 
     def mouse_move(dx, dy):
         hmp("mouse_move %d %d" % (dx, dy))
-        time.sleep(0.5)
+        time.sleep(0.8)
 
     def mouse_click():
         # 短い押しは、負荷時にゲストのポーリング間隔へ
@@ -339,21 +339,20 @@ def main():
         # the relative deltas sent, resyncing whenever the
         # cursor is visible again. Callers verify the effect
         # of the click itself.
-        est = None
+        for _ in range(8):
+            mouse_move(-200, -200)
+        est = (0, 0)
         # 負荷時はダンプで見えるカーソルが指令より 1 手
         # 遅れて追随する (実測) ため、1 回の移動は PS/2 の
         # 1 パケットに収まる ±120px 以下に抑え、到達後は
         # ±1px の往復で残留モーションを流してから実位置を
         # 確認する。到達条件 (±3px) は変えない。
         settled = 0
-        for _ in range(24):
+        for _ in range(40):
             _w, _h, raw = screendump("mouse-find.ppm")
             pos = find_cursor(raw, _w, _h)
             if pos is not None:
                 est = pos
-            if est is None:
-                mouse_move(8, 8)  # nudge so the cursor redraws
-                continue
             dx = x - est[0]
             dy = y - est[1]
             if abs(dx) <= 3 and abs(dy) <= 3:
@@ -721,7 +720,11 @@ def main():
         for _i in range(40):
             sendkey("backspace")
         type_text("10.0.2.2:8380/two.html")
-        time.sleep(0.8)
+        # 負荷時はキー入力の反映が遅れ、Enter が途中の
+        # アドレスで確定してしまうため、入力が落ち着く
+        # まで待つ (実測: 10 秒でも途中までしか入って
+        # いなかった)。
+        time.sleep(6)
         w, h, raw = screendump("09b-browser-typed.ppm")
         raw_b2 = raw
         before2 = count_whiteish(raw, w, h, win_x + 8, win_y + 124,
@@ -867,22 +870,35 @@ def main():
               % dock_lbl)
         # The cursor starts in the middle of the screen
         # (640, 400); with the Dock buttons narrowed to fit
-        # the screen the Files button spans roughly
-        # x=70..118 at y~708..740 (24 apps since the clock,
-        # recorder and camera apps were added), so the click
-        # at (94, 730) lands on it.
-        mouse_move(-546, 330)
+        # the screen the Files button spans x=64..73 at
+        # y~708..740 (130 apps; button width 9px and no
+        # gap so the 1170px strip fits, strip starts at
+        # x=55), so the click at (68, 730) lands on it.
+        # Open-loop relative move loses PS/2 packets under
+        # load; use the closed-loop move.
+        mouse_to(50, 730)
         w, h, raw = screendump("13-mouse-moved.ppm")
-        cursor_n = count_whiteish(raw, w, h, 86, 728, 110, 748)
+        cursor_n = count_whiteish(raw, w, h, 40, 728, 60, 748)
         if cursor_n < 10:
             raise DesktopTestFailure(
                 "mouse cursor not at the Files button (%d white pixels)"
                 % cursor_n)
         print("ok: mouse cursor moves (%d white pixels at target)"
               % cursor_n)
-        mouse_click()
-        wait_for("desktop: mouse click -> Files", 20,
-                 "mouse click on the Files Dock button")
+        # クリックのエッジが負荷時に取りこぼされる
+        # ことがあるため、開くまで数回クリックする
+        # (電源メニューの open_launcher と同じ方式)。
+        for _try in range(3):
+            mouse_click()
+            try:
+                wait_for("desktop: mouse click -> Files", 8,
+                         "mouse click on the Files Dock "
+                         "button")
+                break
+            except DesktopTestFailure:
+                if _try == 2:
+                    raise
+                mouse_to(50, 730)
         print("ok: mouse click switches to Files")
         time.sleep(0.8)
         w, h, raw = screendump("14-mouse-files.ppm")
@@ -894,7 +910,7 @@ def main():
         # click opens it and the file content must appear.
         row_y = win_y + 28 + 8 + 2 * 16 + 8
         row_x = win_x + 100
-        mouse_move(row_x - 94, row_y - 730)
+        mouse_to(row_x, row_y)
         mouse_click()
         time.sleep(0.8)
         w, h, raw = screendump("15-mouse-file-open.ppm")
@@ -1223,7 +1239,7 @@ def main():
         #     Space must start playback (the ball moves), and 'r'
         #     + 'n' must seek deterministically.
         sendkey("ctrl-v")
-        wait_for("video: 24 frames", 20, "video frame list")
+        wait_for("video: clip vid 24 frames", 20, "video frame list")
         print("ok: Video found 24 frames")
         time.sleep(0.8)
         w, h, raw = screendump("30-video.ppm")
@@ -1657,9 +1673,9 @@ def main():
         # list in the guest, and faster sending overflows
         # the guest keyboard buffer and drops keys.
         for _ in range(hello_idx + 40):
-            sendkey("up", 0.12)
+            sendkey("up", 0.3)
         for _ in range(hello_idx):
-            sendkey("down", 0.12)
+            sendkey("down", 0.3)
         sendkey("ret")
         wait_for("Hello from the guest app!", 20,
                  "guest greeting from Files")
@@ -1736,10 +1752,17 @@ def main():
         #       label and the launcher cell all use).
         # スタートボタン: 中央寄せクラスタの左端。ボタン数に
         # よらず x=515..633 に入るので (550, 776) を押す。
-        mouse_to(550, 776)
-        mouse_click()
-        wait_for("launcher: opened", 20, "launcher opens (JA)")
-        # Files はタイル index 1 (col 1, row 0)。スタート
+        for _try in range(3):
+            mouse_to(550, 776)
+            mouse_click()
+            try:
+                wait_for("launcher: opened", 8,
+                         "launcher opens (JA)")
+                break
+            except DesktopTestFailure:
+                if _try == 2:
+                    raise
+        # Files はタイル index 1 (col 3, row 0)。スタート
         # メニューのタイル配置 (6 列) での中心座標
         # (UI 作り直し後: パネル幅 1010・余白 24・セル幅
         # 152 のため中心は (397, 162)。アプリ 27 で
@@ -1794,9 +1817,17 @@ def main():
         # 16c. Launcher: click the Start button on the
         #      taskbar, open the Calculator window, run 7+5=
         #      and close it.
-        mouse_to(550, 776)
-        mouse_click()
-        wait_for("launcher: opened", 20, "launcher opens")
+        for _try in range(3):
+            mouse_to(550, 776)
+            mouse_click()
+            try:
+                wait_for("launcher: opened", 8,
+                         "launcher opens")
+                break
+            except DesktopTestFailure:
+                continue
+        else:
+            raise DesktopTestFailure("launcher did not open")
         # 16c-icons: the launcher cells and the Dock draw
         # per-app pixel icons. The Music note purple and
         # the Files folder yellow are distinctive colours
@@ -1812,13 +1843,108 @@ def main():
                 % (purple, yellow))
         print("ok: per-app icons drawn (music purple %d, "
               "folder yellow %d)" % (purple, yellow))
-        # Calculator は窓項目の index 28 (アプリ27 の次、
-        # kind 1)。タイル配置では col 4, row 4、中心は
-        # (883, 588)。この時点では Dock が下に表示されて
-        # いて全 6 行が収まらないため、パネルは 5 行に
-        # 頭打ちになってスクロール表示になる (py=78)。
-        mouse_move(883 - 550, 588 - 776)
-        mouse_click()
+        # Calculator は窓項目 (アプリ134 の後ろ、kind 1)
+        # で、末尾 (Widgets、index 137) の 2 つ前。
+        # この時点では Dock が下に表示されていて全行が
+        # 収まらないため、パネルは頭打ちになって
+        # スクロール表示になる。PgDn で選択を進め、
+        # Down x4 + Right x72 で末尾 (index 137) へ移る。
+        sendkey("pgdn", 0.8)
+        wait_for("launcher: scroll row 1", 20,
+                 "launcher scrolls to calculator row")
+        sendkey("down", 0.5)
+        sendkey("down", 0.5)
+        sendkey("down", 0.5)
+        sendkey("down", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        sendkey("right", 0.5)
+        # Calculator は末尾 (Widgets) の 2 つ前。タイル
+        # クリックはカーソル検出がアイコンと誤認するため
+        # キーで戻って開く。
+        sendkey("left", 0.5)
+        sendkey("left", 0.5)
+        sendkey("ret", 1.0)
         wait_for("window: opened Calculator", 20,
                  "calculator window opens")
         sendkey("7")

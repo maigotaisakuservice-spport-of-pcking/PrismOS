@@ -121,6 +121,72 @@ int gui_installer(gui_installer_io *a);
 int gui_policy(gui_policy_io *a);
 int gui_taskmgr(gui_taskmgr_io *a);
 int gui_auditview(gui_auditview_io *a);
+int gui_diskmgmt(gui_diskmgmt_io *a);
+int gui_devmgr(gui_devmgr_io *a);
+int gui_perfmon(gui_perfmon_io *a);
+int gui_prismsec(gui_prismsec_io *a);
+int gui_backup(gui_backup_io *a);
+int gui_prismv(gui_prismv_io *a);
+int gui_archive(gui_archive_io *a);
+int gui_apiclient(gui_apiclient_io *a);
+int gui_startup(gui_startup_io *a);
+int gui_uninstaller(gui_uninstaller_io *a);
+int gui_diskusage(gui_diskusage_io *a);
+int gui_filesearch(gui_filesearch_io *a);
+int gui_dupfinder(gui_dupfinder_io *a);
+int gui_shredder(gui_shredder_io *a);
+int gui_sysinfo(gui_sysinfo_io *a);
+
+int gui_fontmgr(gui_fontmgr_io *a);
+
+int gui_scheduler(gui_scheduler_io *a);
+
+int gui_cliphist(gui_cliphist_io *a);
+
+int gui_vault(gui_vault_io *a);
+
+int gui_pwgen(gui_pwgen_io *a);
+
+int gui_filecrypt(gui_filecrypt_io *a);
+
+int gui_totpapp(gui_totpapp_io *a);
+
+int gui_certmgr(gui_certmgr_io *a);
+
+int gui_firewall(gui_firewall_io *a);
+
+int gui_seccheck(gui_seccheck_io *a);
+
+int gui_usbkey(gui_usbkey_io *a);
+
+int gui_auditreport(gui_auditreport_io *a);
+
+int gui_secnotes(gui_secnotes_io *a);
+
+int gui_vnc(gui_vnc_io *a);
+
+int gui_ftp(gui_ftp_io *a);
+
+int gui_speed(gui_speed_io *a);
+
+int gui_portscan(gui_portscan_io *a);
+
+int gui_dnslook(gui_dnslook_io *a);
+
+int gui_wol(gui_wol_io *a);
+
+int gui_share(gui_share_io *a);
+
+int gui_traffic(gui_traffic_io *a);
+
+int gui_download(gui_download_io *a);
+
+int gui_connlist(gui_connlist_io *a);
+
+int gui_screc(gui_screc_io *a);
+int gui_shotedit(gui_shotedit_io *a);
+/* アクセシビリティ委譲。0 = 成功。 */
+int gui_a11y(gui_a11y_io *a);
 
 /* ---- 録音・カメラ・動画 (状態はシェル保持) ---- */
 /* レコーダーの操作と状態取得。0 = 成功。 */

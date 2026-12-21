@@ -87,7 +87,10 @@ class Gui(sg.Boot):
 
     def mouse_move(self, dx, dy):
         self.hmp("mouse_move %d %d" % (dx, dy))
-        time.sleep(0.3)
+        # appisolation テストと同じ待ち時間。短いと
+        # 負荷時に PS/2 パケットが取りこぼされ、
+        # 推定位置と実位置がずれて収束しない。
+        time.sleep(0.5)
 
     def mouse_click(self):
         # 短い押しは CPU スロットリング下でゲストのポーリングに
@@ -105,7 +108,13 @@ class Gui(sg.Boot):
         # から相対移動量で推定 (デッドレコニング) し、見え
         # るたびに推定を実位置で補正する。クリックの成否は
         # 呼び出し側がシリアル/画面で検証する。
-        est = None
+        # まず左上隅へ押し付けて既知の開始点 (0,0) を
+        # 作る (appisolation テストと同じ方式)。カーソル
+        # が明るい壁紙/文字の上にあって初回検出できない
+        # 場合でも、推定位置から寄せ始められる。
+        for _ in range(8):
+            self.mouse_move(-200, -200)
+        est = (0, 0)
         # 負荷が高いとゲスト側の反映が遅れ、ダンプで見える
         # カーソルが指令より 1 手遅れて追随する (実測)。その
         # 状態で大きいステップを送ると推定と実位置がずれて
@@ -122,9 +131,6 @@ class Gui(sg.Boot):
             pos = find_cursor(raw, w, h)
             if pos is not None:
                 est = pos
-            if est is None:
-                self.mouse_move(8, 8)
-                continue
             dx = x - est[0]
             dy = y - est[1]
             if abs(dx) <= 3 and abs(dy) <= 3:
@@ -167,7 +173,7 @@ class Gui(sg.Boot):
         back: 4=ロック 3=切替 2=スリープ 1=再起動 0=終了。
         下キーを押し続けると最下段から電源ボタンへフォーカスが
         移るので、回数は多めでも決定的にボタンへ届く。"""
-        for _ in range(10):
+        for _ in range(24):
             self.key("down", 0.12)
         self.key("ret", 0.5)  # 電源メニューを開く (先頭=ロック)
         for _ in range(4 - back):

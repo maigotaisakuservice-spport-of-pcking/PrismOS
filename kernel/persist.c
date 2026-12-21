@@ -976,6 +976,9 @@ static int sync_filtered(int minimal) {
          * ある。合言葉は PIN そのものではなくそのハッシュ
          * だが、読める場所に置く設計上の取捨である。
          * "remote.lock" も同じ理由で平文 (中身は時刻だけ)。
+         * ".usbkeys" も平文: USB認証キーの必須方式は
+         * ログイン判定の前に要る。中身はソルトと検証子
+         * (ハッシュ) だけで、鍵の秘密は媒体側にしか無い。
          * "users.txt" も平文: 追加ユーザーのログイン判定と
          * TOTP の門は復号の前に要る。中身はソルト付き
          * ハッシュと包んだ主鍵と TOTP 秘密だけで、主鍵は
@@ -987,7 +990,8 @@ static int sync_filtered(int minimal) {
             strcmp(name, "remote.conf") == 0 ||
             strcmp(name, "preaudit.log") == 0 ||
             strcmp(name, "users.txt") == 0 ||
-            strcmp(name, "remote.lock") == 0) {
+            strcmp(name, "remote.lock") == 0 ||
+            strcmp(name, ".usbkeys") == 0) {
             wdev = ata_dev_plain();
         }
         /* 鍵がまだ無い間は、ディスク上で暗号化されて
@@ -1028,6 +1032,17 @@ static int sync_policy_only(void) {
     if (data != NULL) {
         diskfs_dev pdev = ata_dev_plain();
         if (diskfs_write_file(&pdev, PRISM_ACCOUNT_FILE,
+                              (const uint8_t *)data, len) != 0) {
+            return -1;
+        }
+    }
+    /* USB認証キーの登録簿も制限中に読み書きする: 方式と
+     * 回復コードの状態がログイン判定に要るため (中身は
+     * ハッシュだけ。鍵の照合自体は制限中は通さない)。 */
+    data = vfs_read_ptr(".usbkeys", &len);
+    if (data != NULL) {
+        diskfs_dev pdev = ata_dev_plain();
+        if (diskfs_write_file(&pdev, ".usbkeys",
                               (const uint8_t *)data, len) != 0) {
             return -1;
         }
@@ -1115,6 +1130,7 @@ int persist_load(void) {
          * だけを載せる。 */
         if (media_blocked &&
             strcmp(entries[i].name, "settings.txt") != 0 &&
+            strcmp(entries[i].name, ".usbkeys") != 0 &&
             strcmp(entries[i].name, PRISM_ACCOUNT_FILE) != 0) {
             continue;
         }

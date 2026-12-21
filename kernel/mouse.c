@@ -1,5 +1,6 @@
 /* PrismOS — PS/2 マウスドライバ (IRQ12、ホイール対応) */
 #include "mouse.h"
+#include "ptrassistcore.h"
 
 #include "io.h"
 #include "pic.h"
@@ -25,6 +26,14 @@ static volatile int mouse_pos_x;
 static volatile int mouse_pos_y;
 static volatile int mouse_bound_w;
 static volatile int mouse_bound_h;
+/* カーソル速度と加速度。移動量の換算は受け取った
+ * 時点で行い、カーソル位置と mouse_poll の移動量の
+ * 両方へ同じ換算結果を使う (速度 100%・加速度なし
+ * では従来と完全に同じ)。端数は次回へ繰り越す。 */
+static volatile int mouse_speed_pct = 100;
+static volatile int mouse_accel_on;
+static volatile int mouse_rem_x;
+static volatile int mouse_rem_y;
 
 static void ps2_wait_input_empty(void) {
     for (int i = 0; i < 100000; i++) {
@@ -142,6 +151,8 @@ void mouse_init(void) {
     mouse_changed = 0;
     mouse_pos_x = 0;
     mouse_pos_y = 0;
+    mouse_rem_x = 0;
+    mouse_rem_y = 0;
     mouse_bound_w = 1280;
     mouse_bound_h = 800;
 
@@ -297,6 +308,29 @@ void mouse_clamp_move(int *x, int *y, int dx, int dy, int width,
     *y = ny;
 }
 
+/* 生の移動量へ加速度と速度を適用し、カーソル位置を
+ * 動かして mouse_poll 用にためる。PS/2 割り込みと
+ * USB 注入の両方がここを通る。 */
+static void mouse_apply_move(int dx, int dy) {
+    int ax = 0;
+    int ay = 0;
+    ptr_accel_apply(dx, dy, mouse_accel_on, &ax, &ay);
+    int total_x = ax * mouse_speed_pct + mouse_rem_x;
+    int sx = total_x / 100;
+    mouse_rem_x = total_x - sx * 100;
+    int total_y = ay * mouse_speed_pct + mouse_rem_y;
+    int sy = total_y / 100;
+    mouse_rem_y = total_y - sy * 100;
+    mouse_accum_dx += sx;
+    mouse_accum_dy += sy;
+    int nx = mouse_pos_x;
+    int ny = mouse_pos_y;
+    mouse_clamp_move(&nx, &ny, sx, sy, mouse_bound_w,
+                     mouse_bound_h);
+    mouse_pos_x = nx;
+    mouse_pos_y = ny;
+}
+
 void mouse_irq_handler(void) {
     uint8_t status = prism_inb(PS2_STATUS);
     if ((status & 0x01) == 0) {
@@ -337,14 +371,8 @@ void mouse_irq_handler(void) {
                                                 &buttons, &dz)
                      : mouse_parse_packet(pkt, &dx, &dy, &buttons);
     if (parsed == 0) {
-        mouse_accum_dx += dx;
-        mouse_accum_dy += dy;
+        mouse_apply_move(dx, dy);
         mouse_accum_wheel(dz);
-        int nx = mouse_pos_x;
-        int ny = mouse_pos_y;
-        mouse_clamp_move(&nx, &ny, dx, dy, mouse_bound_w, mouse_bound_h);
-        mouse_pos_x = nx;
-        mouse_pos_y = ny;
         if (buttons != mouse_buttons) {
             mouse_buttons = buttons;
         }
@@ -358,8 +386,7 @@ void mouse_irq_handler(void) {
  * accumulation mouse_poll() drains, so the desktop sees
  * one merged pointer. */
 void mouse_inject(int dx, int dy, int buttons) {
-    mouse_accum_dx += dx;
-    mouse_accum_dy += dy;
+    mouse_apply_move(dx, dy);
     mouse_buttons = buttons;
     mouse_changed = 1;
 }
@@ -382,10 +409,6 @@ int mouse_wheel_present(void) {
     return mouse_wheel_mode;
 }
 
-static int mouse_speed_pct = 100;
-static int mouse_rem_x;
-static int mouse_rem_y;
-
 void mouse_set_speed(int percent) {
     if (percent < 25) {
         percent = 25;
@@ -398,20 +421,24 @@ void mouse_set_speed(int percent) {
     mouse_rem_y = 0;
 }
 
+void mouse_set_accel(int on) {
+    mouse_accel_on = on ? 1 : 0;
+    mouse_rem_x = 0;
+    mouse_rem_y = 0;
+}
+
 int mouse_poll(int *dx, int *dy, int *buttons) {
     if (!mouse_changed) {
         return 0;
     }
     mouse_changed = 0;
+    /* 移動量は受け取った時点で加速度・速度換算済み
+     * (mouse_apply_move)。ここではそのまま返す。 */
     if (dx != NULL) {
-        int total = mouse_accum_dx * mouse_speed_pct + mouse_rem_x;
-        *dx = total / 100;
-        mouse_rem_x = total - *dx * 100;
+        *dx = mouse_accum_dx;
     }
     if (dy != NULL) {
-        int total = mouse_accum_dy * mouse_speed_pct + mouse_rem_y;
-        *dy = total / 100;
-        mouse_rem_y = total - *dy * 100;
+        *dy = mouse_accum_dy;
     }
     if (buttons != NULL) {
         *buttons = mouse_buttons;

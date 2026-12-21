@@ -88,7 +88,7 @@ KERNEL_C_SRCS := kernel/main.c kernel/serial.c kernel/string.c \
                  kernel/cards.c kernel/wav.c kernel/speaker.c \
                  kernel/sb16.c kernel/shooter.c kernel/recovery.c \
                  kernel/bootui.c \
-                 kernel/video.c shell/sheet.c shell/install.c \
+                 kernel/video.c kernel/videditcore.c kernel/audeditcore.c kernel/imgcore.c kernel/tageditcore.c kernel/podcastcore.c kernel/medialibcore.c kernel/svgcore.c kernel/pixcore.c kernel/palcore.c kernel/wmcore.c kernel/mosaiccore.c kernel/gifcore.c kernel/qrcore.c kernel/barcore.c kernel/model3dcore.c kernel/pickcore.c kernel/dictcore.c kernel/flashcore.c kernel/srscore.c kernel/graphcore.c kernel/unitcore.c kernel/ptablecore.c kernel/worldcore.c kernel/typingcore.c kernel/progcore.c kernel/bookcore.c kernel/readcore.c kernel/magcore.c kernel/oskcore.c kernel/transcore.c kernel/remapcore.c kernel/cvdcore.c kernel/ptrassistcore.c kernel/braillecore.c kernel/captioncore.c kernel/gestcore.c kernel/kakeibocore.c kernel/healthcore.c kernel/recipecore.c kernel/weathercore.c kernel/offmapcore.c kernel/wclockcore.c kernel/pomodorocore.c kernel/roulettecore.c kernel/epubcore.c kernel/boardcore.c shell/sheet.c shell/install.c \
                  shell/core.c shell/vfs.c shell/diskfs.c shell/update.c \
                  shell/mail.c shell/mime.c kernel/mailproto.c shell/doc.c \
                  shell/charset.c shell/pdf.c shell/png.c shell/js.c \
@@ -98,7 +98,7 @@ KERNEL_C_SRCS := kernel/main.c kernel/serial.c kernel/string.c \
                  kernel/security.c kernel/entropy_hw.c \
                  shell/compat.c shell/pe.c shell/macho.c \
                  kernel/compat_run.c \
-                 kernel/guisess.c \
+                 kernel/guisess.c kernel/prismv.c kernel/apicore.c kernel/startcore.c kernel/uninstcore.c kernel/diskcore.c kernel/searchcore.c kernel/dupcore.c kernel/shredcore.c kernel/syscore.c kernel/fontcore.c kernel/schedcore.c kernel/clipcore.c kernel/seccore.c kernel/totpcore.c kernel/certcore.c kernel/fwcore.c kernel/seccheckcore.c kernel/usbkeycore.c kernel/usbkey.c kernel/auditreportcore.c kernel/secnotescore.c kernel/vnccore.c kernel/ftpcore.c kernel/speedcore.c kernel/portscancore.c kernel/dnslookcore.c kernel/wolcore.c kernel/sharecore.c kernel/trafficcore.c kernel/dlcore.c kernel/conncore.c \
                  kernel/gdt.c kernel/sandbox.c \
                  shell/sha3.c shell/mlkem.c shell/mldsa.c shell/kex.c \
                  kernel/ahci.c kernel/virtio_blk.c kernel/virtio_net.c kernel/nvme.c kernel/block.c kernel/smp.c kernel/acpi.c kernel/hda.c kernel/hda_cap.c kernel/sdhci.c kernel/vinput.c kernel/vbe.c kernel/virtio_gpu.c \
@@ -118,7 +118,7 @@ KERNEL_OBJS   := $(KERNEL_C_SRCS:%.c=$(BUILD)/obj/%.o) \
                  $(BUILD)/obj/kernel/wallpaper-img.o \
                  $(BUILD)/obj/kernel/logo-img.o
 
-.PHONY: all kernel iso test clock-test ping-test run boot-test boot-test-kbd desktop-test virtio-gpu-test settings-gui-test wallpaper-test power-menu-test install-test installer-test login-test fde-test crypto-test net-test nvme-test boot-anim-test smp-test hda-test hda-cap-test sdhci-test tablet-test res-test hub-test music-test video-audio-test recovery-test update-test kernel-update-test mail-test security-test compat-test compat-guests driver-test diskfs-test screenshot-test soak-test disk disk-boot-test live-usb live-usb-test vm-image vm-test kernel32 iso32 boot32-test arm-disk-test arm-users-test arm-net-test dualboot-disk dualboot-test dualboot-iso arm-check arm-kernel arm-boot-test store-test serve-test serve2-test xhci-test tcp6-test arm-totp-test net32-test gui32-test appguard-test users-rewrap-test dock-drop-test admin-destructive-test s3-mouse-test pe-guest check-asm clean distclean limine files-gui-test ime-apps-test undo-test notif-test settings-mouse-test widgets-test admin-gui-test apps-mgmt-test drag-test appisolation-test taskmgr-test auditviewer-test launcher-scroll-test
+.PHONY: all kernel iso test clock-test ping-test run boot-test boot-test-kbd desktop-test virtio-gpu-test settings-gui-test wallpaper-test power-menu-test install-test installer-test login-test fde-test crypto-test net-test nvme-test boot-anim-test smp-test hda-test hda-cap-test sdhci-test tablet-test res-test hub-test music-test video-audio-test recovery-test update-test kernel-update-test mail-test security-test compat-test compat-guests driver-test diskfs-test screenshot-test soak-test disk disk-boot-test live-usb live-usb-test vm-image vm-test kernel32 iso32 boot32-test arm-disk-test arm-users-test arm-net-test dualboot-disk dualboot-test dualboot-iso arm-check arm-kernel arm-boot-test store-test serve-test serve2-test xhci-test tcp6-test arm-totp-test net32-test gui32-test appguard-test users-rewrap-test dock-drop-test admin-destructive-test s3-mouse-test pe-guest check-asm clean distclean limine files-gui-test ime-apps-test undo-test notif-test settings-mouse-test widgets-test admin-gui-test apps-mgmt-test drag-test appisolation-test taskmgr-test auditviewer-test diskmgmt-test devmgr-test perfmon-test security-app-test calculator-test backup-test prismv-test archive-test todo-test timetracker-test gantt-test mindmap-test diagram-test bizcard-test invoice-test pdfviewer-test pdfeditor-test codeeditor-test regex-test jsonxml-test hexeditor-test diffviewer-test encode-test apiclient-test dbbrowser-test gitclient-test pcapview-test startup-test uninstaller-test diskusage-test filesearch-test dupfinder-test shredder-test sysinfo-test fontmgr-test scheduler-test cliphist-test vault-test pwgen-test filecrypt-test totpapp-test certmgr-test firewall-test seccheck-test usbkey-test auditreport-test secnotes-test vnc-test ftp-test speed-test portscan-test dnslook-test wol-test share-test traffic-test download-test connlist-test videdit-test audedit-test screc-test shotedit-test imgconv-test imgshrink-test tagedit-test podcast-test medialib-test svgedit-test pixeledit-test palette-test watermark-test mosaic-test gifanim-test qrcode-test barcode-test model3d-test colorpick-test dict-test flash-test srs-test funcgraph-test unitconv-test ptable-test worldmap-test typing-test proglearn-test books-test reader-test magnify-test oskapp-test transcribe-test keyremap-test cvdsim-test pointer-test braille-test captions-test gesture-test kakeibo-test health-test recipe-test weather-test offmap-test worldclock-test pomodoro-test roulette-test epub-test boardgames-test launcher-scroll-test
 
 all: $(ISO)
 
@@ -253,7 +253,7 @@ $(BUILD)/test_shell: tests/test_shell.c shell/core.c shell/core.h \
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I shell -I kernel -o $@ \
       tests/test_shell.c shell/core.c shell/vfs.c \
       kernel/security.c kernel/crypto.c kernel/settings.c \
-      kernel/entropy_hw.c kernel/string.c
+      kernel/remapcore.c kernel/gestcore.c kernel/entropy_hw.c kernel/string.c
 
 # test_memory: PMM + ヒープ (カーネルと全く同じソースをホストで動かす)
 $(BUILD)/test_memory: tests/test_memory.c kernel/pmm.c kernel/pmm.h \
@@ -273,8 +273,8 @@ $(BUILD)/test_desktop: tests/test_desktop.c kernel/fb.c kernel/fb.h \
 > @mkdir -p $(BUILD)
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -DPRISM_FB_NO_SHADOW -I kernel -o $@ \
       tests/test_desktop.c kernel/fb.c kernel/jfont.c \
-      kernel/jfont_data.c kernel/settings.c kernel/rtc.c \
-      kernel/string.c kernel/search.c kernel/wallpaper.c
+      kernel/jfont_data.c kernel/settings.c kernel/remapcore.c kernel/gestcore.c \
+      kernel/rtc.c kernel/string.c kernel/search.c kernel/wallpaper.c
 
 # test_persist: ディスク形式 + アカウント + 暗号化フック
 # (カーネルと同じソース)。account.c は crypto_kdf を使う。
@@ -344,8 +344,8 @@ $(BUILD)/test_security: tests/test_security.c kernel/security.c \
 > @mkdir -p $(BUILD)
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -I shell -o $@ \
       tests/test_security.c kernel/security.c kernel/crypto.c \
-      kernel/account.c kernel/settings.c kernel/string.c \
-      kernel/entropy_hw.c
+      kernel/account.c kernel/settings.c kernel/remapcore.c kernel/gestcore.c \
+      kernel/string.c kernel/entropy_hw.c
 
 # test_net: パケット処理 (カーネルと同じ kernel/net.c)
 $(BUILD)/test_net: tests/test_net.c kernel/net.c kernel/net.h
@@ -358,11 +358,12 @@ $(BUILD)/test_net: tests/test_net.c kernel/net.c kernel/net.h
 # mouse.c はエントロピー (security.c) を呼ぶため、それもリンクする。
 $(BUILD)/test_mouse: tests/test_mouse.c kernel/mouse.c kernel/mouse.h \
                      tests/stubs/stub_hw.c kernel/security.c \
-                     kernel/crypto.c
+                     kernel/crypto.c kernel/ptrassistcore.c
 > @mkdir -p $(BUILD)
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
       tests/test_mouse.c kernel/mouse.c tests/stubs/stub_hw.c \
-      kernel/security.c kernel/crypto.c kernel/entropy_hw.c
+      kernel/security.c kernel/crypto.c kernel/entropy_hw.c \
+      kernel/ptrassistcore.c
 
 # test_crypto: SHA-256 と AES-256-CTR (カーネルと同じ kernel/crypto.c)
 $(BUILD)/test_crypto: tests/test_crypto.c kernel/crypto.c kernel/crypto.h
@@ -478,6 +479,542 @@ $(BUILD)/test_cards: tests/test_cards.c kernel/cards.c kernel/cards.h
 > @mkdir -p $(BUILD)
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
       tests/test_cards.c kernel/cards.c
+
+# test_calc: 電卓 (ゲストと同じ kernel/calc.c)
+$(BUILD)/test_calc: tests/test_calc.c kernel/calc.c kernel/calc.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_calc.c kernel/calc.c
+
+# test_pdfview: PDF ビューアー中核 (ゲストと同じ
+# kernel/pdfcore.c)。サンプル PDF は生成済みヘッダを使う。
+$(BUILD)/test_pdfview: tests/test_pdfview.c kernel/pdfcore.c kernel/pdfcore.h shell/sample_pdf.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -I shell -o $@ \
+      tests/test_pdfview.c kernel/pdfcore.c shell/inflate.c \
+      shell/mldsa.c shell/sha3.c kernel/string.c
+
+# test_pdfedit: PDF 編集ライタ (ゲストと同じ
+# kernel/pdfcore.c)。結合・分割・回転・スタンプの
+# 出力を再解析して確かめる。
+$(BUILD)/test_pdfedit: tests/test_pdfedit.c kernel/pdfcore.c kernel/pdfcore.h shell/sample_pdf.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -I shell -o $@ \
+      tests/test_pdfedit.c kernel/pdfcore.c shell/inflate.c \
+      shell/mldsa.c shell/sha3.c kernel/string.c
+
+# test_regex: 正規表現エンジン (ゲストと同じ
+# kernel/regex.c)
+$(BUILD)/test_regex: tests/test_regex.c kernel/regex.c kernel/regex.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_regex.c kernel/regex.c
+
+# test_jsonxml: JSON / XML パーサ (ゲストと同じ
+# kernel/jsonxml.c)
+$(BUILD)/test_jsonxml: tests/test_jsonxml.c kernel/jsonxml.c kernel/jsonxml.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_jsonxml.c kernel/jsonxml.c
+
+# test_diffcore: 行単位差分エンジン (ゲストと同じ
+# kernel/diffcore.c)
+$(BUILD)/test_diffcore: tests/test_diffcore.c kernel/diffcore.c kernel/diffcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_diffcore.c kernel/diffcore.c
+
+# test_enccore: エンコード変換エンジン (ゲストと同じ
+# kernel/enccore.c、変換表は shell/charset_tables.h)
+$(BUILD)/test_enccore: tests/test_enccore.c kernel/enccore.c kernel/enccore.h shell/charset_tables.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_enccore.c kernel/enccore.c
+
+# test_apicore: APIクライアント純ロジック (ゲストと
+# シェル委譲フックと同じ kernel/apicore.c)
+$(BUILD)/test_apicore: tests/test_apicore.c kernel/apicore.c kernel/apicore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_apicore.c kernel/apicore.c
+
+# test_dbcore: データベースファイル解析 (ゲストと同じ
+# kernel/dbcore.c、フィクスチャは tests/db_fixture.h と
+# shell/sample_db.h)
+$(BUILD)/test_dbcore: tests/test_dbcore.c kernel/dbcore.c kernel/dbcore.h tests/db_fixture.h shell/sample_db.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_dbcore.c kernel/dbcore.c
+
+# test_gitcore: Git リポジトリ解析・作成 (ゲストと同じ
+# kernel/gitcore.c、フィクスチャは tests/git_fixture.h と
+# shell/sample_repo.h)
+$(BUILD)/test_gitcore: tests/test_gitcore.c kernel/gitcore.c kernel/gitcore.h tests/git_fixture.h shell/sample_repo.h shell/inflate.c shell/deflate.c kernel/totp.c
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -I shell -o $@ \
+      tests/test_gitcore.c kernel/gitcore.c shell/inflate.c \
+      shell/deflate.c kernel/totp.c
+
+# test_pcapcore: パケットキャプチャ解析 (ゲストと同じ
+# kernel/pcapcore.c、フィクスチャは shell/sample_pcap.h)
+$(BUILD)/test_pcapcore: tests/test_pcapcore.c kernel/pcapcore.c kernel/pcapcore.h shell/sample_pcap.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_pcapcore.c kernel/pcapcore.c
+
+# test_startcore: スタートアップ管理の純粋ロジック
+$(BUILD)/test_startcore: tests/test_startcore.c kernel/startcore.c kernel/startcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_startcore.c kernel/startcore.c
+
+# test_uninstcore: アンインストーラーの純粋ロジック
+$(BUILD)/test_uninstcore: tests/test_uninstcore.c kernel/uninstcore.c kernel/uninstcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_uninstcore.c kernel/uninstcore.c
+
+# test_diskcore: ディスク使用量の純粋ロジック
+$(BUILD)/test_diskcore: tests/test_diskcore.c kernel/diskcore.c kernel/diskcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_diskcore.c kernel/diskcore.c
+
+# test_searchcore: 高速ファイル検索の純粋ロジック
+$(BUILD)/test_searchcore: tests/test_searchcore.c kernel/searchcore.c kernel/searchcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_searchcore.c kernel/searchcore.c
+
+# test_dupcore: 重複ファイル検索の純粋ロジック
+$(BUILD)/test_dupcore: tests/test_dupcore.c kernel/dupcore.c kernel/dupcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_dupcore.c kernel/dupcore.c
+
+# test_shredcore: ファイル完全消去の純粋ロジック
+$(BUILD)/test_shredcore: tests/test_shredcore.c kernel/shredcore.c kernel/shredcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_shredcore.c kernel/shredcore.c
+
+# test_syscore: 純粋ロジック
+$(BUILD)/test_syscore: tests/test_syscore.c kernel/syscore.c kernel/syscore.h
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_syscore.c kernel/syscore.c
+
+# test_fontcore: 純粋ロジック
+$(BUILD)/test_fontcore: tests/test_fontcore.c kernel/fontcore.c kernel/fontcore.h
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_fontcore.c kernel/fontcore.c
+
+# test_schedcore: 純粋ロジック
+$(BUILD)/test_schedcore: tests/test_schedcore.c kernel/schedcore.c kernel/schedcore.h
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_schedcore.c kernel/schedcore.c
+
+# test_clipcore: 純粋ロジック
+$(BUILD)/test_clipcore: tests/test_clipcore.c kernel/clipcore.c kernel/clipcore.h
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_clipcore.c kernel/clipcore.c
+
+# test_seccore: 認証付き暗号化コンテナと保管庫の純粋ロジック
+$(BUILD)/test_seccore: tests/test_seccore.c kernel/seccore.c kernel/seccore.h kernel/crypto.c kernel/crypto.h
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_seccore.c kernel/seccore.c kernel/crypto.c
+
+# test_certcore: 証明書マネージャーの純粋ロジック (X.509解析・ピン一覧)
+$(BUILD)/test_certcore: tests/test_certcore.c kernel/certcore.c kernel/certcore.h kernel/crypto.c
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_certcore.c kernel/certcore.c kernel/crypto.c
+
+# test_fwcore: ファイアウォール管理の純粋ロジック (評価順・既定・確立済み・旧形式互換)
+$(BUILD)/test_fwcore: tests/test_fwcore.c kernel/fwcore.c kernel/fwcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_fwcore.c kernel/fwcore.c
+
+# test_seccheckcore: セキュリティ診断の純粋ロジック (判定のしきい値・確認できない扱い)
+$(BUILD)/test_seccheckcore: tests/test_seccheckcore.c kernel/seccheckcore.c kernel/seccheckcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_seccheckcore.c kernel/seccheckcore.c
+
+# test_usbkeycore: USB認証キーの純粋ロジック (登録簿・検証子・解錠判定)
+$(BUILD)/test_usbkeycore: tests/test_usbkeycore.c kernel/usbkeycore.c kernel/usbkeycore.h kernel/crypto.c kernel/string.c
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_usbkeycore.c kernel/usbkeycore.c kernel/crypto.c kernel/string.c
+
+# test_auditreportcore: 監査レポートの純粋ロジック (集計・整形・
+# エスケープ。ログ生成と連鎖検証は security.c の実物を使う)
+$(BUILD)/test_auditreportcore: tests/test_auditreportcore.c kernel/auditreportcore.c kernel/auditreportcore.h kernel/security.c kernel/security.h kernel/crypto.c kernel/string.c kernel/entropy_hw.c
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_auditreportcore.c kernel/auditreportcore.c kernel/security.c kernel/crypto.c kernel/string.c kernel/entropy_hw.c
+
+# test_secnotescore: 秘密メモの純粋ロジック (直列化・
+# 検索・折り返し。封印は seccore の実物を使う)
+$(BUILD)/test_secnotescore: tests/test_secnotescore.c kernel/secnotescore.c kernel/secnotescore.h kernel/seccore.c kernel/seccore.h kernel/crypto.c kernel/string.c
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_secnotescore.c kernel/secnotescore.c kernel/seccore.c kernel/crypto.c kernel/string.c
+
+# test_vnccore: リモートデスクトップの純粋ロジック
+# test_ftpcore: FTPクライアントの純粋ロジック
+# test_speedcore: ネットワーク速度測定の純粋ロジック
+# test_portscancore: ポートスキャナーの純粋ロジック
+# test_dnslookcore: DNSルックアップの純粋ロジック
+# test_wolcore: Wake-on-LANの純粋ロジック
+# test_sharecore: 共有フォルダーの純粋ロジック
+$(BUILD)/test_sharecore: tests/test_sharecore.c kernel/sharecore.c kernel/sharecore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_sharecore.c kernel/sharecore.c
+
+# test_trafficcore: 通信量モニターの純粋ロジック
+$(BUILD)/test_trafficcore: tests/test_trafficcore.c kernel/trafficcore.c kernel/trafficcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_trafficcore.c kernel/trafficcore.c
+
+# test_dlcore: ダウンロードマネージャーの純粋ロジック
+$(BUILD)/test_dlcore: tests/test_dlcore.c kernel/dlcore.c kernel/dlcore.h kernel/apicore.c kernel/apicore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_dlcore.c kernel/dlcore.c kernel/apicore.c
+
+# test_conncore: ネットワーク接続一覧の純粋ロジック
+$(BUILD)/test_conncore: tests/test_conncore.c kernel/conncore.c kernel/conncore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_conncore.c kernel/conncore.c
+
+# test_videditcore: 動画編集の純粋ロジック
+$(BUILD)/test_videditcore: tests/test_videditcore.c kernel/videditcore.c kernel/videditcore.h kernel/video.c kernel/video.h shell/inflate.c shell/deflate.c
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -I shell -o $@ \
+      tests/test_videditcore.c kernel/videditcore.c kernel/video.c shell/inflate.c shell/deflate.c
+
+# test_audeditcore: 音声編集の純粋ロジック
+$(BUILD)/test_audeditcore: tests/test_audeditcore.c kernel/audeditcore.c kernel/audeditcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_audeditcore.c kernel/audeditcore.c
+
+# test_imgcore: 画像 (BMP/PNG/PPM・注釈・調整) の純粋ロジック
+$(BUILD)/test_imgcore: tests/test_imgcore.c kernel/imgcore.c kernel/imgcore.h shell/inflate.c shell/deflate.c
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -I shell -o $@ \
+      tests/test_imgcore.c kernel/imgcore.c shell/inflate.c shell/deflate.c
+
+# test_tageditcore: 純粋ロジック
+$(BUILD)/test_tageditcore: tests/test_tageditcore.c kernel/tageditcore.c kernel/tageditcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_tageditcore.c kernel/tageditcore.c
+
+# test_podcastcore: 純粋ロジック
+$(BUILD)/test_podcastcore: tests/test_podcastcore.c kernel/podcastcore.c kernel/podcastcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_podcastcore.c kernel/podcastcore.c
+
+# test_medialibcore: 純粋ロジック
+$(BUILD)/test_medialibcore: tests/test_medialibcore.c kernel/medialibcore.c kernel/medialibcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_medialibcore.c kernel/medialibcore.c
+
+# test_svgcore: 純粋ロジック
+$(BUILD)/test_svgcore: tests/test_svgcore.c kernel/svgcore.c kernel/svgcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_svgcore.c kernel/svgcore.c
+
+# test_pixcore: 純粋ロジック
+$(BUILD)/test_pixcore: tests/test_pixcore.c kernel/pixcore.c kernel/pixcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_pixcore.c kernel/pixcore.c
+
+# test_palcore: 純粋ロジック
+$(BUILD)/test_palcore: tests/test_palcore.c kernel/palcore.c kernel/palcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_palcore.c kernel/palcore.c
+
+# test_wmcore: 純粋ロジック
+$(BUILD)/test_wmcore: tests/test_wmcore.c kernel/wmcore.c kernel/wmcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_wmcore.c kernel/wmcore.c
+
+# test_mosaiccore: 純粋ロジック
+$(BUILD)/test_mosaiccore: tests/test_mosaiccore.c kernel/mosaiccore.c kernel/mosaiccore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_mosaiccore.c kernel/mosaiccore.c
+
+# test_gifcore: 純粋ロジック
+$(BUILD)/test_gifcore: tests/test_gifcore.c kernel/gifcore.c kernel/gifcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_gifcore.c kernel/gifcore.c
+
+# test_qrcore: 純粋ロジック
+$(BUILD)/test_qrcore: tests/test_qrcore.c kernel/qrcore.c kernel/qrcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_qrcore.c kernel/qrcore.c
+
+# test_barcore: 純粋ロジック
+$(BUILD)/test_barcore: tests/test_barcore.c kernel/barcore.c kernel/barcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_barcore.c kernel/barcore.c
+
+# test_model3dcore: 純粋ロジック
+$(BUILD)/test_model3dcore: tests/test_model3dcore.c kernel/model3dcore.c kernel/model3dcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_model3dcore.c kernel/model3dcore.c
+
+# test_pickcore: 純粋ロジック
+$(BUILD)/test_pickcore: tests/test_pickcore.c kernel/pickcore.c kernel/pickcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_pickcore.c kernel/pickcore.c
+
+# test_dictcore: 純粋ロジック
+$(BUILD)/test_dictcore: tests/test_dictcore.c kernel/dictcore.c kernel/dictcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_dictcore.c kernel/dictcore.c
+
+# test_flashcore: 純粋ロジック
+$(BUILD)/test_flashcore: tests/test_flashcore.c kernel/flashcore.c kernel/flashcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_flashcore.c kernel/flashcore.c
+
+# test_srscore: 純粋ロジック
+$(BUILD)/test_srscore: tests/test_srscore.c kernel/srscore.c kernel/srscore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_srscore.c kernel/srscore.c
+
+# test_graphcore: 純粋ロジック
+$(BUILD)/test_graphcore: tests/test_graphcore.c kernel/graphcore.c kernel/graphcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_graphcore.c kernel/graphcore.c
+
+# test_unitcore: 純粋ロジック
+$(BUILD)/test_unitcore: tests/test_unitcore.c kernel/unitcore.c kernel/unitcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_unitcore.c kernel/unitcore.c
+
+# test_ptablecore: 純粋ロジック
+$(BUILD)/test_ptablecore: tests/test_ptablecore.c kernel/ptablecore.c kernel/ptablecore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_ptablecore.c kernel/ptablecore.c
+
+# test_worldcore: 純粋ロジック
+$(BUILD)/test_worldcore: tests/test_worldcore.c kernel/worldcore.c kernel/worldcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_worldcore.c kernel/worldcore.c
+
+# test_typingcore: 純粋ロジック
+$(BUILD)/test_typingcore: tests/test_typingcore.c kernel/typingcore.c kernel/typingcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_typingcore.c kernel/typingcore.c
+
+# test_progcore: 純粋ロジック
+$(BUILD)/test_progcore: tests/test_progcore.c kernel/progcore.c kernel/progcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_progcore.c kernel/progcore.c
+
+# test_bookcore: 純粋ロジック
+$(BUILD)/test_bookcore: tests/test_bookcore.c kernel/bookcore.c kernel/bookcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_bookcore.c kernel/bookcore.c
+
+# test_readcore: 純粋ロジック
+$(BUILD)/test_readcore: tests/test_readcore.c kernel/readcore.c kernel/readcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_readcore.c kernel/readcore.c
+
+# test_magcore: 純粋ロジック
+$(BUILD)/test_magcore: tests/test_magcore.c kernel/magcore.c kernel/magcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_magcore.c kernel/magcore.c
+
+# test_oskcore: 純粋ロジック
+$(BUILD)/test_oskcore: tests/test_oskcore.c kernel/oskcore.c kernel/oskcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_oskcore.c kernel/oskcore.c
+
+# test_transcore: 純粋ロジック
+$(BUILD)/test_transcore: tests/test_transcore.c kernel/transcore.c kernel/transcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_transcore.c kernel/transcore.c
+
+# test_remapcore: 純粋ロジック
+$(BUILD)/test_remapcore: tests/test_remapcore.c kernel/remapcore.c kernel/remapcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_remapcore.c kernel/remapcore.c
+
+# test_cvdcore: 純粋ロジック
+$(BUILD)/test_cvdcore: tests/test_cvdcore.c kernel/cvdcore.c kernel/cvdcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_cvdcore.c kernel/cvdcore.c
+
+# test_ptrassistcore: 純粋ロジック
+$(BUILD)/test_ptrassistcore: tests/test_ptrassistcore.c kernel/ptrassistcore.c kernel/ptrassistcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_ptrassistcore.c kernel/ptrassistcore.c
+
+# test_braillecore: 純粋ロジック
+$(BUILD)/test_braillecore: tests/test_braillecore.c kernel/braillecore.c kernel/braillecore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_braillecore.c kernel/braillecore.c
+
+# test_captioncore: 純粋ロジック
+$(BUILD)/test_captioncore: tests/test_captioncore.c kernel/captioncore.c kernel/captioncore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_captioncore.c kernel/captioncore.c
+
+# test_gestcore: 純粋ロジック
+$(BUILD)/test_gestcore: tests/test_gestcore.c kernel/gestcore.c kernel/gestcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_gestcore.c kernel/gestcore.c
+
+# test_kakeibocore: 純粋ロジック
+$(BUILD)/test_kakeibocore: tests/test_kakeibocore.c kernel/kakeibocore.c kernel/kakeibocore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_kakeibocore.c kernel/kakeibocore.c
+
+# test_healthcore: 純粋ロジック
+$(BUILD)/test_healthcore: tests/test_healthcore.c kernel/healthcore.c kernel/healthcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_healthcore.c kernel/healthcore.c
+
+# test_recipecore: 純粋ロジック
+$(BUILD)/test_recipecore: tests/test_recipecore.c kernel/recipecore.c kernel/recipecore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_recipecore.c kernel/recipecore.c
+
+# test_weathercore: 純粋ロジック
+$(BUILD)/test_weathercore: tests/test_weathercore.c kernel/weathercore.c kernel/weathercore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_weathercore.c kernel/weathercore.c
+
+# test_offmapcore: 純粋ロジック
+$(BUILD)/test_offmapcore: tests/test_offmapcore.c kernel/offmapcore.c kernel/offmapcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_offmapcore.c kernel/offmapcore.c
+
+# test_wclockcore: 純粋ロジック
+$(BUILD)/test_wclockcore: tests/test_wclockcore.c kernel/wclockcore.c kernel/wclockcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_wclockcore.c kernel/wclockcore.c
+
+# test_pomodorocore: 純粋ロジック
+$(BUILD)/test_pomodorocore: tests/test_pomodorocore.c kernel/pomodorocore.c kernel/pomodorocore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_pomodorocore.c kernel/pomodorocore.c
+
+# test_roulettecore: 純粋ロジック
+$(BUILD)/test_roulettecore: tests/test_roulettecore.c kernel/roulettecore.c kernel/roulettecore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_roulettecore.c kernel/roulettecore.c
+
+# test_epubcore: 純粋ロジック
+$(BUILD)/test_epubcore: tests/test_epubcore.c kernel/epubcore.c kernel/epubcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_epubcore.c kernel/epubcore.c
+
+# test_boardcore: 純粋ロジック
+$(BUILD)/test_boardcore: tests/test_boardcore.c kernel/boardcore.c kernel/boardcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_boardcore.c kernel/boardcore.c
+
+$(BUILD)/test_wolcore: tests/test_wolcore.c kernel/wolcore.c kernel/wolcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_wolcore.c kernel/wolcore.c
+
+$(BUILD)/test_dnslookcore: tests/test_dnslookcore.c kernel/dnslookcore.c kernel/dnslookcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_dnslookcore.c kernel/dnslookcore.c
+
+$(BUILD)/test_portscancore: tests/test_portscancore.c kernel/portscancore.c kernel/portscancore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_portscancore.c kernel/portscancore.c
+
+$(BUILD)/test_speedcore: tests/test_speedcore.c kernel/speedcore.c kernel/speedcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_speedcore.c kernel/speedcore.c
+
+$(BUILD)/test_ftpcore: tests/test_ftpcore.c kernel/ftpcore.c kernel/ftpcore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_ftpcore.c kernel/ftpcore.c
+
+$(BUILD)/test_vnccore: tests/test_vnccore.c kernel/vnccore.c kernel/vnccore.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_vnccore.c kernel/vnccore.c
+
+# test_totpcore: 認証アプリの純粋ロジック (RFC 6238・URI解析)
+$(BUILD)/test_totpcore: tests/test_totpcore.c kernel/totpcore.c kernel/totpcore.h kernel/totp.c kernel/seccore.c kernel/crypto.c
+>	@mkdir -p $(BUILD)
+>	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_totpcore.c kernel/totpcore.c kernel/totp.c \
+      kernel/seccore.c kernel/crypto.c
+
+# test_prismv: Prism-V エミュレータ (カーネルと同じ
+# kernel/prismv.c)
+$(BUILD)/test_prismv: tests/test_prismv.c kernel/prismv.c kernel/prismv.h
+> @mkdir -p $(BUILD)
+> $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
+      tests/test_prismv.c kernel/prismv.c
 
 # test_wav: WAV 解析 (カーネルと同じ kernel/wav.c)
 $(BUILD)/test_wav: tests/test_wav.c kernel/wav.c kernel/wav.h shell/sample_wav.h
@@ -638,7 +1175,7 @@ $(BUILD)/test_fat16: tests/test_fat16.c kernel/fat16.c kernel/fat16.h \
 > $(HOST_CC) -std=c11 -Wall -Wextra -Werror -I kernel -o $@ \
       tests/test_fat16.c kernel/fat16.c kernel/string.c
 
-test: $(BUILD)/test_shell $(BUILD)/test_memory $(BUILD)/test_desktop $(BUILD)/test_persist $(BUILD)/test_diskfs $(BUILD)/test_net $(BUILD)/test_mouse $(BUILD)/test_crypto $(BUILD)/test_cards $(BUILD)/test_wav $(BUILD)/test_shooter $(BUILD)/test_snapshot $(BUILD)/test_update $(BUILD)/test_sheet $(BUILD)/test_video $(BUILD)/test_install $(BUILD)/test_mail $(BUILD)/test_doc $(BUILD)/test_inflate $(BUILD)/test_deflate $(BUILD)/test_zip $(BUILD)/test_docx $(BUILD)/test_slides $(BUILD)/test_pptx $(BUILD)/test_security $(BUILD)/test_compat $(BUILD)/test_pe $(BUILD)/test_macho $(BUILD)/test_uvc $(BUILD)/test_pqc $(BUILD)/test_drivers $(BUILD)/test_fat16 $(BUILD)/test_tls $(BUILD)/test_drvload $(BUILD)/test_ime $(BUILD)/test_mime $(BUILD)/test_totp $(BUILD)/test_users $(BUILD)/test_storepkg $(BUILD)/test_charset $(BUILD)/test_pdf $(BUILD)/test_png $(BUILD)/test_js $(BUILD)/test_fde $(BUILD)/test_hda_cap $(BUILD)/test_wifi
+test: $(BUILD)/test_shell $(BUILD)/test_memory $(BUILD)/test_desktop $(BUILD)/test_persist $(BUILD)/test_diskfs $(BUILD)/test_net $(BUILD)/test_mouse $(BUILD)/test_crypto $(BUILD)/test_cards $(BUILD)/test_wav $(BUILD)/test_shooter $(BUILD)/test_snapshot $(BUILD)/test_update $(BUILD)/test_sheet $(BUILD)/test_video $(BUILD)/test_install $(BUILD)/test_mail $(BUILD)/test_doc $(BUILD)/test_inflate $(BUILD)/test_deflate $(BUILD)/test_zip $(BUILD)/test_docx $(BUILD)/test_slides $(BUILD)/test_pptx $(BUILD)/test_security $(BUILD)/test_compat $(BUILD)/test_pe $(BUILD)/test_macho $(BUILD)/test_uvc $(BUILD)/test_pqc $(BUILD)/test_drivers $(BUILD)/test_fat16 $(BUILD)/test_tls $(BUILD)/test_drvload $(BUILD)/test_ime $(BUILD)/test_mime $(BUILD)/test_totp $(BUILD)/test_users $(BUILD)/test_storepkg $(BUILD)/test_charset $(BUILD)/test_pdf $(BUILD)/test_png $(BUILD)/test_js $(BUILD)/test_fde $(BUILD)/test_hda_cap $(BUILD)/test_wifi $(BUILD)/test_calc $(BUILD)/test_prismv $(BUILD)/test_pdfview $(BUILD)/test_pdfedit $(BUILD)/test_regex $(BUILD)/test_jsonxml $(BUILD)/test_diffcore $(BUILD)/test_enccore $(BUILD)/test_apicore $(BUILD)/test_dbcore $(BUILD)/test_gitcore $(BUILD)/test_pcapcore $(BUILD)/test_startcore $(BUILD)/test_uninstcore $(BUILD)/test_diskcore $(BUILD)/test_searchcore $(BUILD)/test_dupcore $(BUILD)/test_shredcore $(BUILD)/test_syscore $(BUILD)/test_fontcore $(BUILD)/test_schedcore $(BUILD)/test_clipcore $(BUILD)/test_seccore $(BUILD)/test_totpcore $(BUILD)/test_certcore $(BUILD)/test_fwcore $(BUILD)/test_seccheckcore $(BUILD)/test_usbkeycore $(BUILD)/test_auditreportcore $(BUILD)/test_secnotescore $(BUILD)/test_vnccore $(BUILD)/test_ftpcore $(BUILD)/test_speedcore $(BUILD)/test_portscancore $(BUILD)/test_dnslookcore $(BUILD)/test_wolcore $(BUILD)/test_sharecore $(BUILD)/test_trafficcore $(BUILD)/test_dlcore $(BUILD)/test_conncore $(BUILD)/test_videditcore $(BUILD)/test_audeditcore $(BUILD)/test_imgcore $(BUILD)/test_tageditcore $(BUILD)/test_podcastcore $(BUILD)/test_medialibcore $(BUILD)/test_svgcore $(BUILD)/test_pixcore $(BUILD)/test_palcore $(BUILD)/test_wmcore $(BUILD)/test_mosaiccore $(BUILD)/test_gifcore $(BUILD)/test_qrcore $(BUILD)/test_barcore $(BUILD)/test_model3dcore $(BUILD)/test_pickcore $(BUILD)/test_dictcore $(BUILD)/test_flashcore $(BUILD)/test_srscore $(BUILD)/test_graphcore $(BUILD)/test_unitcore $(BUILD)/test_ptablecore $(BUILD)/test_worldcore $(BUILD)/test_typingcore $(BUILD)/test_progcore $(BUILD)/test_bookcore $(BUILD)/test_readcore $(BUILD)/test_magcore $(BUILD)/test_oskcore $(BUILD)/test_transcore $(BUILD)/test_remapcore $(BUILD)/test_cvdcore $(BUILD)/test_ptrassistcore $(BUILD)/test_braillecore $(BUILD)/test_captioncore $(BUILD)/test_gestcore $(BUILD)/test_kakeibocore $(BUILD)/test_healthcore $(BUILD)/test_recipecore $(BUILD)/test_weathercore $(BUILD)/test_offmapcore $(BUILD)/test_wclockcore $(BUILD)/test_pomodorocore $(BUILD)/test_roulettecore $(BUILD)/test_epubcore $(BUILD)/test_boardcore
 > ./$(BUILD)/test_shell
 > ./$(BUILD)/test_memory
 > ./$(BUILD)/test_desktop
@@ -685,6 +1222,92 @@ test: $(BUILD)/test_shell $(BUILD)/test_memory $(BUILD)/test_desktop $(BUILD)/te
 > ./$(BUILD)/test_fde
 > ./$(BUILD)/test_hda_cap
 > ./$(BUILD)/test_wifi
+> ./$(BUILD)/test_calc
+> ./$(BUILD)/test_prismv
+> ./$(BUILD)/test_pdfview
+> ./$(BUILD)/test_pdfedit
+> ./$(BUILD)/test_regex
+> ./$(BUILD)/test_jsonxml
+> ./$(BUILD)/test_diffcore
+> ./$(BUILD)/test_enccore
+> ./$(BUILD)/test_apicore
+> ./$(BUILD)/test_dbcore
+> ./$(BUILD)/test_gitcore
+> ./$(BUILD)/test_pcapcore
+> ./$(BUILD)/test_startcore
+> ./$(BUILD)/test_uninstcore
+> ./$(BUILD)/test_diskcore
+> ./$(BUILD)/test_searchcore
+> ./$(BUILD)/test_dupcore
+> ./$(BUILD)/test_shredcore
+> ./$(BUILD)/test_syscore
+> ./$(BUILD)/test_fontcore
+> ./$(BUILD)/test_schedcore
+> ./$(BUILD)/test_clipcore
+> ./$(BUILD)/test_seccore
+> ./$(BUILD)/test_totpcore
+> ./$(BUILD)/test_certcore
+> ./$(BUILD)/test_fwcore
+> ./$(BUILD)/test_seccheckcore
+> ./$(BUILD)/test_usbkeycore
+> ./$(BUILD)/test_auditreportcore
+> ./$(BUILD)/test_secnotescore
+> ./$(BUILD)/test_vnccore
+> ./$(BUILD)/test_ftpcore
+> ./$(BUILD)/test_speedcore
+> ./$(BUILD)/test_portscancore
+> ./$(BUILD)/test_dnslookcore
+> ./$(BUILD)/test_wolcore
+> ./$(BUILD)/test_sharecore
+> ./$(BUILD)/test_trafficcore
+> ./$(BUILD)/test_dlcore
+> ./$(BUILD)/test_conncore
+> ./$(BUILD)/test_videditcore
+> ./$(BUILD)/test_audeditcore
+> ./$(BUILD)/test_imgcore
+> ./$(BUILD)/test_tageditcore
+> ./$(BUILD)/test_podcastcore
+> ./$(BUILD)/test_medialibcore
+> ./$(BUILD)/test_svgcore
+> ./$(BUILD)/test_pixcore
+> ./$(BUILD)/test_palcore
+> ./$(BUILD)/test_wmcore
+> ./$(BUILD)/test_mosaiccore
+> ./$(BUILD)/test_gifcore
+> ./$(BUILD)/test_qrcore
+> ./$(BUILD)/test_barcore
+> ./$(BUILD)/test_model3dcore
+> ./$(BUILD)/test_pickcore
+> ./$(BUILD)/test_dictcore
+> ./$(BUILD)/test_flashcore
+> ./$(BUILD)/test_srscore
+> ./$(BUILD)/test_graphcore
+> ./$(BUILD)/test_unitcore
+> ./$(BUILD)/test_ptablecore
+> ./$(BUILD)/test_worldcore
+> ./$(BUILD)/test_typingcore
+> ./$(BUILD)/test_progcore
+> ./$(BUILD)/test_bookcore
+> ./$(BUILD)/test_readcore
+> ./$(BUILD)/test_magcore
+> ./$(BUILD)/test_oskcore
+> ./$(BUILD)/test_transcore
+> ./$(BUILD)/test_remapcore
+> ./$(BUILD)/test_cvdcore
+> ./$(BUILD)/test_ptrassistcore
+> ./$(BUILD)/test_braillecore
+> ./$(BUILD)/test_captioncore
+> ./$(BUILD)/test_gestcore
+> ./$(BUILD)/test_kakeibocore
+> ./$(BUILD)/test_healthcore
+> ./$(BUILD)/test_recipecore
+> ./$(BUILD)/test_weathercore
+> ./$(BUILD)/test_offmapcore
+> ./$(BUILD)/test_wclockcore
+> ./$(BUILD)/test_pomodorocore
+> ./$(BUILD)/test_roulettecore
+> ./$(BUILD)/test_epubcore
+> ./$(BUILD)/test_boardcore
 
 # カーネルに SSE/MMX/x87 命令が無いことを確認する。起動時の CPU は
 # SSE を有効化していないため、1 つでもあると #UD で死ぬ。
@@ -734,6 +1357,327 @@ taskmgr-test: $(ISO)
 
 auditviewer-test: $(ISO)
 > python3 scripts/auditviewer-test.py
+
+diskmgmt-test: $(ISO)
+> python3 scripts/diskmgmt-test.py
+
+devmgr-test: $(ISO)
+> python3 scripts/devmgr-test.py
+
+perfmon-test: $(ISO)
+> python3 scripts/perfmon-test.py
+
+security-app-test: $(ISO)
+> python3 scripts/security-app-test.py
+
+calculator-test: $(ISO)
+> python3 scripts/calculator-test.py
+
+backup-test: $(ISO)
+> python3 scripts/backup-test.py
+
+prismv-test: $(ISO)
+> python3 scripts/prismv-test.py
+
+archive-test: $(ISO)
+> python3 scripts/archive-test.py
+
+todo-test: $(ISO)
+> python3 scripts/todo-test.py
+
+timetracker-test: $(ISO)
+> python3 scripts/timetracker-test.py
+
+gantt-test: $(ISO)
+> python3 scripts/gantt-test.py
+
+mindmap-test: $(ISO)
+> python3 scripts/mindmap-test.py
+
+diagram-test: $(ISO)
+> python3 scripts/diagram-test.py
+
+bizcard-test: $(ISO)
+> python3 scripts/bizcard-test.py
+
+invoice-test: $(ISO)
+> python3 scripts/invoice-test.py
+
+pdfviewer-test: $(ISO)
+> python3 scripts/pdfviewer-test.py
+
+pdfeditor-test: $(ISO)
+> python3 scripts/pdfeditor-test.py
+
+codeeditor-test: $(ISO)
+> python3 scripts/codeeditor-test.py
+
+regex-test: $(ISO)
+> python3 scripts/regex-test.py
+
+jsonxml-test: $(ISO)
+> python3 scripts/jsonxml-test.py
+
+hexeditor-test: $(ISO)
+> python3 scripts/hexeditor-test.py
+
+diffviewer-test: $(ISO)
+> python3 scripts/diffviewer-test.py
+
+encode-test: $(ISO)
+> python3 scripts/encode-test.py
+
+apiclient-test: $(ISO)
+> python3 scripts/apiclient-test.py
+
+dbbrowser-test: $(ISO)
+> python3 scripts/dbbrowser-test.py
+
+gitclient-test: $(ISO)
+> python3 scripts/gitclient-test.py
+
+pcapview-test: $(ISO)
+> python3 scripts/pcapview-test.py
+
+startup-test: $(ISO)
+> python3 scripts/startup-test.py
+
+uninstaller-test: $(ISO)
+> python3 scripts/uninstaller-test.py
+
+diskusage-test: $(ISO)
+> python3 scripts/diskusage-test.py
+
+filesearch-test: $(ISO)
+> python3 scripts/filesearch-test.py
+
+dupfinder-test: $(ISO)
+> python3 scripts/dupfinder-test.py
+
+shredder-test: $(ISO)
+> python3 scripts/shredder-test.py
+
+sysinfo-test: $(ISO)
+> python3 scripts/sysinfo-test.py
+
+fontmgr-test: $(ISO)
+> python3 scripts/fontmgr-test.py
+
+scheduler-test: $(ISO)
+> python3 scripts/scheduler-test.py
+
+cliphist-test: $(ISO)
+> python3 scripts/cliphist-test.py
+
+vault-test: $(ISO)
+> python3 scripts/vault-test.py
+
+pwgen-test: $(ISO)
+> python3 scripts/pwgen-test.py
+
+filecrypt-test: $(ISO)
+> python3 scripts/filecrypt-test.py
+
+totpapp-test: $(ISO)
+> python3 scripts/totpapp-test.py
+
+certmgr-test: $(ISO)
+> python3 scripts/certmgr-test.py
+
+firewall-test: $(ISO)
+> python3 scripts/firewall-test.py
+
+seccheck-test: $(ISO)
+> python3 scripts/seccheck-test.py
+
+usbkey-test: $(ISO)
+> python3 scripts/usbkey-test.py
+
+auditreport-test: $(ISO)
+> python3 scripts/auditreport-test.py
+
+secnotes-test: $(ISO)
+> python3 scripts/secnotes-test.py
+
+vnc-test: $(ISO)
+> python3 scripts/vnc-test.py
+
+ftp-test: $(ISO)
+> python3 scripts/ftp-test.py
+
+speed-test: $(ISO)
+> python3 scripts/speed-test.py
+
+portscan-test: $(ISO)
+> python3 scripts/portscan-test.py
+
+dnslook-test: $(ISO)
+> python3 scripts/dnslook-test.py
+
+wol-test: $(ISO)
+> python3 scripts/wol-test.py
+
+share-test: $(ISO)
+> python3 scripts/share-test.py
+
+traffic-test: $(ISO)
+> python3 scripts/traffic-test.py
+
+download-test: $(ISO)
+> python3 scripts/download-test.py
+
+connlist-test: $(ISO)
+> python3 scripts/connlist-test.py
+
+videdit-test: $(ISO)
+> python3 scripts/videdit-test.py
+
+audedit-test: $(ISO)
+> python3 scripts/audedit-test.py
+
+screc-test: $(ISO)
+> python3 scripts/screc-test.py
+
+shotedit-test: $(ISO)
+> python3 scripts/shotedit-test.py
+
+imgconv-test: $(ISO)
+> python3 scripts/imgconv-test.py
+
+imgshrink-test: $(ISO)
+> python3 scripts/imgshrink-test.py
+
+photoedit-test: $(ISO)
+> python3 scripts/photoedit-test.py
+
+tagedit-test: $(ISO)
+> python3 scripts/tagedit-test.py
+
+podcast-test: $(ISO)
+> python3 scripts/podcast-test.py
+
+medialib-test: $(ISO)
+> python3 scripts/medialib-test.py
+
+svgedit-test: $(ISO)
+> python3 scripts/svgedit-test.py
+
+pixeledit-test: $(ISO)
+> python3 scripts/pixeledit-test.py
+
+palette-test: $(ISO)
+> python3 scripts/palette-test.py
+
+watermark-test: $(ISO)
+> python3 scripts/watermark-test.py
+
+mosaic-test: $(ISO)
+> python3 scripts/mosaic-test.py
+
+gifanim-test: $(ISO)
+> python3 scripts/gifanim-test.py
+
+qrcode-test: $(ISO)
+> python3 scripts/qrcode-test.py
+
+barcode-test: $(ISO)
+> python3 scripts/barcode-test.py
+
+model3d-test: $(ISO)
+> python3 scripts/model3d-test.py
+
+colorpick-test: $(ISO)
+> python3 scripts/colorpick-test.py
+
+dict-test: $(ISO)
+> python3 scripts/dict-test.py
+
+flash-test: $(ISO)
+> python3 scripts/flashcard-test.py
+
+srs-test: $(ISO)
+> python3 scripts/srs-test.py
+
+funcgraph-test: $(ISO)
+> python3 scripts/funcgraph-test.py
+
+unitconv-test: $(ISO)
+> python3 scripts/unitconv-test.py
+
+ptable-test: $(ISO)
+> python3 scripts/ptable-test.py
+
+worldmap-test: $(ISO)
+> python3 scripts/worldmap-test.py
+
+typing-test: $(ISO)
+> python3 scripts/typing-test.py
+
+proglearn-test: $(ISO)
+> python3 scripts/proglearn-test.py
+
+books-test: $(ISO)
+> python3 scripts/books-test.py
+
+reader-test: $(ISO)
+> python3 scripts/reader-test.py
+
+magnify-test: $(ISO)
+> python3 scripts/magnify-test.py
+
+oskapp-test: $(ISO)
+> python3 scripts/oskapp-test.py
+
+transcribe-test: $(ISO)
+> python3 scripts/transcribe-test.py
+
+keyremap-test: $(ISO)
+> python3 scripts/keyremap-test.py
+
+cvdsim-test: $(ISO)
+> python3 scripts/cvdsim-test.py
+
+pointer-test: $(ISO)
+> python3 scripts/pointer-test.py
+
+braille-test: $(ISO)
+> python3 scripts/braille-test.py
+
+captions-test: $(ISO)
+> python3 scripts/captions-test.py
+
+gesture-test: $(ISO)
+> python3 scripts/gesture-test.py
+
+kakeibo-test: $(ISO)
+> python3 scripts/kakeibo-test.py
+
+health-test: $(ISO)
+> python3 scripts/health-test.py
+
+recipe-test: $(ISO)
+> python3 scripts/recipe-test.py
+
+weather-test: $(ISO)
+> python3 scripts/weather-test.py
+
+offmap-test: $(ISO)
+> python3 scripts/offmap-test.py
+
+worldclock-test: $(ISO)
+> python3 scripts/worldclock-test.py
+
+pomodoro-test: $(ISO)
+> python3 scripts/pomodoro-test.py
+
+roulette-test: $(ISO)
+> python3 scripts/roulette-test.py
+
+epub-test: $(ISO)
+> python3 scripts/epub-test.py
+
+boardgames-test: $(ISO)
+> python3 scripts/boardgames-test.py
 
 launcher-scroll-test: $(ISO)
 > python3 scripts/launcher-scroll-test.py
@@ -1032,9 +1976,9 @@ K32_SRCS := kernel32/entry32.S kernel32/main32.c kernel32/alloc.c \
             kernel32/platform32.c kernel32/desktop32.c \
             shell/core.c shell/vfs.c shell/diskfs.c \
             kernel/string.c kernel/security.c kernel/crypto.c \
-            kernel/settings.c kernel/rtc.c kernel/fb.c \
+            kernel/settings.c kernel/remapcore.c kernel/gestcore.c kernel/rtc.c kernel/fb.c \
             kernel/jfont.c kernel/jfont_data.c kernel/net.c \
-            kernel/netstack.c kernel/e1000.c kernel/pci.c \
+            kernel/netstack.c kernel/fwcore.c kernel/trafficcore.c kernel/conncore.c kernel/e1000.c kernel/pci.c \
             kernel/tls.c
 K32_OBJS := $(K32_SRCS:%=$(BUILD)/obj32/%.o)
 
@@ -1101,11 +2045,12 @@ ARM_SRCS := kernel/arm/entry.S kernel/arm/vectors.S \
     kernel/arm/fdt.c kernel/arm/virtio.c kernel/arm/virtio_blk.c \
     kernel/arm/virtio_net.c kernel/arm/virtio_input.c \
     kernel/arm/serial_stub.c kernel/arm/entropy_stub.c \
-    kernel/arm/pl031.c kernel/netstack.c kernel/net.c \
+    kernel/arm/pl031.c kernel/netstack.c kernel/fwcore.c kernel/trafficcore.c kernel/conncore.c kernel/net.c \
     kernel/string.c kernel/pmm.c kernel/heap.c kernel/crypto.c \
     kernel/account.c kernel/users.c \
     kernel/security.c kernel/fb.c kernel/jfont.c kernel/totp.c \
-    kernel/jfont_data.c kernel/settings.c kernel/tls.c shell/core.c \
+    kernel/jfont_data.c kernel/settings.c kernel/remapcore.c kernel/gestcore.c \
+    kernel/tls.c shell/core.c \
     shell/vfs.c shell/diskfs.c
 
 arm-kernel: $(ARM_IMAGE)
@@ -1164,9 +2109,10 @@ arm-screen-test: $(ARM_IMAGE)
 ARM_CC ?= $(shell ls /usr/bin/aarch64-*-gcc 2>/dev/null | head -n 1)
 ARM_PORTABLE_SRCS := shell/core.c shell/vfs.c shell/diskfs.c \
     kernel/crypto.c kernel/cards.c kernel/wav.c kernel/search.c \
-    kernel/settings.c kernel/shooter.c kernel/string.c kernel/pmm.c \
+    kernel/settings.c kernel/remapcore.c kernel/gestcore.c kernel/ptrassistcore.c kernel/shooter.c \
+    kernel/string.c kernel/pmm.c \
     kernel/heap.c kernel/net.c kernel/desktop.c kernel/fb.c \
-    kernel/wallpaper.c shell/sheet.c kernel/video.c shell/install.c \
+    kernel/wallpaper.c shell/sheet.c kernel/video.c kernel/videditcore.c kernel/audeditcore.c kernel/imgcore.c shell/install.c \
     shell/mail.c shell/doc.c shell/inflate.c shell/zip.c shell/docx.c \
     shell/slides.c shell/deflate.c shell/pptx.c shell/xml.c \
     kernel/security.c shell/compat.c \

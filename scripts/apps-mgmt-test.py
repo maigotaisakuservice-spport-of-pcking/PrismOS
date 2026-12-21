@@ -88,7 +88,7 @@ def main():
 
         # ランチャーの右クリックから Music を外す。
         b.open_launcher()
-        b.mouse_to(397, 256)  # Music のタイル中心 (index 7、col 1, row 1; アプリ 27 でパネル 6 行)
+        b.mouse_to(397, 256)  # Music のタイル中心 (index 7、col 1, row 1; アプリ 29 でパネル 6 行)
         b.hmp("mouse_button 2")
         time.sleep(1.2)
         b.hmp("mouse_button 0")

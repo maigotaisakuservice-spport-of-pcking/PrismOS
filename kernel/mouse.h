@@ -60,9 +60,15 @@ void mouse_set_position(int x, int y);
 /* 現在のカーソル位置を読む。 */
 void mouse_position(int *x, int *y);
 
-/* カーソル速度 (%、25-400)。mouse_poll が返す移動量に
- * 適用される。既定は 100。 */
+/* カーソル速度 (%、25-400)。カーソル位置の移動と
+ * mouse_poll が返す移動量の両方に適用される。
+ * 既定は 100。 */
 void mouse_set_speed(int percent);
+
+/* ポインター加速度 (97/110)。1 で有効: 大きい動き
+ * ほど倍率が上がる (ptrassistcore の曲線)。0 の
+ * ときは従来と完全に同じ動き。既定は 0。 */
+void mouse_set_accel(int on);
 
 /* 3 バイトのパケットを解析する。成功したら 0 を返し、dx と dy
  * に移動量 (画面向き)、buttons にボタン状態を入れる。

@@ -152,7 +152,7 @@ def main():
         hmp("")
 
         sendkey("ctrl-v")
-        wait_for("video: 24 frames", 20, "video frame list")
+        wait_for("video: clip vid 24 frames", 20, "video frame list")
         print("ok: Video found 24 frames")
         time.sleep(0.8)
         sendkey("spc")
