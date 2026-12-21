@@ -7,6 +7,10 @@ build/
 # 公開鍵は shell/pq_key.h に入っている。
 scripts/pq-private-key.pem
 
+# Secure Boot 署名用の秘密鍵。絶対に上げないこと。
+# 証明書は certs/prismos-secureboot.crt / .cer。
+scripts/secureboot-private-key.pem
+
 # エディタ・OS
 .DS_Store
 *.swp

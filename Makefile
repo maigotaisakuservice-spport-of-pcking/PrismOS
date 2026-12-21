@@ -216,15 +216,25 @@ $(BUILD)/limine/limine:
 limine: $(BUILD)/limine/limine
 
 # --- ISO -----------------------------------------------------------------
-$(ISO): $(KERNEL) $(BUILD)/limine/limine limine.conf
+$(ISO): $(KERNEL) $(BUILD)/limine/limine limine.conf scripts/secureboot.py
 > @rm -rf $(BUILD)/iso_root
 > @mkdir -p $(BUILD)/iso_root/boot $(BUILD)/iso_root/EFI/BOOT
 > @cp $(KERNEL) $(BUILD)/iso_root/boot/prismos.elf
-> @cp limine.conf $(BUILD)/iso_root/limine.conf
+> @python3 scripts/secureboot.py prepare --kernel $(KERNEL) \
+       --conf-in limine.conf --conf-out $(BUILD)/limine-signed.conf \
+       --efi-in $(BUILD)/limine/BOOTX64.EFI \
+       --efi-out $(BUILD)/BOOTX64.EFI \
+       --limine-bin $(BUILD)/limine/limine
+> @cp $(BUILD)/limine-signed.conf $(BUILD)/iso_root/limine.conf
+> @cp $(BUILD)/limine/limine-uefi-cd.bin $(BUILD)/limine-uefi-cd-signed.bin
+> @mcopy -o -i $(BUILD)/limine-uefi-cd-signed.bin \
+       $(BUILD)/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
 > @cp $(BUILD)/limine/limine-bios.sys \
-       $(BUILD)/limine/limine-bios-cd.bin \
-       $(BUILD)/limine/limine-uefi-cd.bin $(BUILD)/iso_root/boot/
-> @cp $(BUILD)/limine/BOOTX64.EFI $(BUILD)/iso_root/EFI/BOOT/
+       $(BUILD)/limine/limine-bios-cd.bin $(BUILD)/iso_root/boot/
+> @cp $(BUILD)/limine-uefi-cd-signed.bin \
+       $(BUILD)/iso_root/boot/limine-uefi-cd.bin
+> @cp $(BUILD)/BOOTX64.EFI $(BUILD)/iso_root/EFI/BOOT/
+> @cp certs/prismos-secureboot.cer $(BUILD)/iso_root/EFI/ 2>/dev/null || true
 > @mkdir -p $(BUILD)/iso_root/licenses
 > @cp assets/NotoSansCJK-LICENSE.txt $(BUILD)/iso_root/licenses/OFL-1.1-Noto.txt
 > @cp $(BUILD)/limine/LICENSE $(BUILD)/iso_root/licenses/BSD-Limine.txt
@@ -1323,6 +1333,9 @@ run: $(ISO)
 
 boot-test: $(ISO)
 > python3 scripts/boot-test.py
+
+secureboot-test: $(ISO)
+> python3 scripts/secureboot-test.py
 
 boot-test-kbd: $(ISO)
 > python3 scripts/boot-test.py --keyboard
