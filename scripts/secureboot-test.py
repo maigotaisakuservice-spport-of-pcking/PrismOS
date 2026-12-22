@@ -49,6 +49,7 @@ def make_vars(dst, enroll):
 
 
 def boot(vars_path, log_path, wait=45):
+    wait = wait * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
     cmd = [QEMU,
            "-machine", "q35,smm=on",
            "-global", "driver=cfi.pflash01,property=secure,value=on",
@@ -57,8 +58,10 @@ def boot(vars_path, log_path, wait=45):
            "-cdrom", ISO, "-m", "512M",
            "-serial", "file:" + log_path,
            "-display", "none", "-no-reboot"]
+    err_path = log_path + ".qemu-err"
+    err = open(err_path, "wb")
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+                            stderr=err)
     deadline = time.time() + wait
     booted = False
     try:
@@ -75,6 +78,12 @@ def boot(vars_path, log_path, wait=45):
     finally:
         proc.kill()
         proc.wait()
+        err.close()
+    if not booted and os.path.exists(err_path):
+        with open(err_path, "rb") as f:
+            tail = f.read()[-500:]
+        if tail.strip():
+            print("qemu stderr tail: %r" % tail)
     return booted
 
 

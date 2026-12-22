@@ -698,9 +698,9 @@ class Boot:
         # button state), losing the click; hold it longer,
         # like the power-menu test does.
         self.hmp("mouse_button 1")
-        time.sleep(1.2)
+        time.sleep(1.2 * self._scale)
         self.hmp("mouse_button 0")
-        time.sleep(0.5)
+        time.sleep(0.5 * self._scale)
 
     def find_cursor(self, raw, w, h):
         # The cursor is a white staircase arrow: row r starts
@@ -748,7 +748,7 @@ class Boot:
         # position on a fresh dump before returning. The
         # arrival condition (+-3 px) is unchanged.
         settled = 0
-        for _ in range(24):
+        for _ in range(48):
             _w, _h, raw = self.screendump("mouse-find.ppm")
             pos = self.find_cursor(raw, _w, _h)
             if pos is not None:
@@ -771,10 +771,28 @@ class Boot:
         raise Failure("mouse did not reach (%d, %d)" % (x, y))
 
     def screendump(self, name):
+        # Borrowers of Boot (backup/devmgr/...) never create
+        # SHOT_DIR; on a fresh checkout QEMU then cannot
+        # write the dump and the test dies in seconds.
+        os.makedirs(SHOT_DIR, exist_ok=True)
         path = os.path.join(SHOT_DIR, name)
+        if os.path.exists(path):
+            os.unlink(path)
         self.hmp("screendump %s" % path)
-        time.sleep(0.3)
-        return read_ppm(path)
+        # QEMU writes the PPM asynchronously; on a slow CI
+        # runner a fixed sleep reads a half-written file
+        # ("truncated"). Poll until the PPM parses whole;
+        # the assertion on its contents is unchanged.
+        deadline = time.time() + 15 * self._scale
+        last = None
+        while time.time() < deadline:
+            try:
+                return read_ppm(path)
+            except (Failure, OSError, ValueError) as e:
+                last = e
+                time.sleep(0.2)
+        raise Failure("screendump %s never completed: %r"
+                      % (name, last))
 
     def stop(self):
         try:

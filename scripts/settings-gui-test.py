@@ -119,9 +119,14 @@ class Boot:
             self.log_file.write(data)
             self.log_file.flush()
 
+    # CI runners are slower (TCG, shared CPU):
+    # PRISM_TEST_DELAY_SCALE stretches waits/delays there.
+    # Assertions unchanged; a real failure still fails.
+    _scale = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+
     def wait_for(self, needle, timeout, what):
         target = needle.encode()
-        deadline = time.time() + timeout
+        deadline = time.time() + timeout * self._scale
         while time.time() < deadline:
             idx = self.buf.find(target, self.pos)
             if idx >= 0:
@@ -134,7 +139,7 @@ class Boot:
 
     def send(self, text):
         os.write(self.master_fd, (text + "\n").encode())
-        time.sleep(0.3)
+        time.sleep(0.3 * self._scale)
 
     def cmd_output(self, cmd, timeout=20):
         """シェルコマンドを送り、その出力を返す。
@@ -161,7 +166,7 @@ class Boot:
 
     def key(self, name, delay=0.35):
         self.hmp("sendkey %s" % name)
-        time.sleep(delay)
+        time.sleep(delay * self._scale)
 
     def type_gui(self, text):
         for ch in text:
