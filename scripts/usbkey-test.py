@@ -328,7 +328,10 @@ def open_app(b):
 
 def lock_screen(b):
     open_launcher(b)
-    for _ in range(13):
+    # Grid rows grow with the app count (138 items /
+    # 6 cols = 23 rows); sweep past the last row to
+    # focus the footer power button.
+    for _ in range(24):
         b.key("down", 0.12)
     b.key("ret", 0.5)   # power menu (first item = lock)
     b.key("ret", 0.8)

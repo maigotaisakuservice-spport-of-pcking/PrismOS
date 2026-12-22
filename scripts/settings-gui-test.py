@@ -207,7 +207,7 @@ def totp_now(secret_b32, skew=0):
 
 def pin_dialog(b, pin="1234"):
     """管理者 PIN ダイアログに PIN を入れて確定する。"""
-    time.sleep(0.6)
+    time.sleep(0.6 * b._scale)
     b.type_gui(pin)
     b.key("ret", 0.6)
 

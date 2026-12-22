@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Color Palette test (batch 47, 73/110).
 
-Enters #FF8000 by hex, checks the complement is
-#007FFF, adds colors, saves palette.txt, changes
+Enters #FF8000 by hex, checks the complement (hue rotated 180) is
+#0080FF, adds colors, saves palette.txt, changes
 the color, reloads and picks the saved color back,
 and copies the color code.
 """
@@ -138,16 +138,16 @@ def main():
                    "guest running")
         b.wait_for("palette: ready color #0090FF", 30,
                    "default color")
-        # Hex entry: FF8000 (orange), complement 007FFF.
+        # Hex entry: FF8000 (orange), complement 0080FF (hue rotated 180).
         b.key("h", 0.6)
         for ch in "FF8000":
             b.key(ch.lower(), 0.4)
         b.key("ret", 0.8)
         b.wait_for("palette: hex color #FF8000", 30,
                    "hex color set")
-        b.wait_for("complement #007FFF", 30,
+        b.wait_for("complement #0080FF", 30,
                    "complement computed")
-        print("ok: complement of #FF8000 is #007FFF")
+        print("ok: complement of #FF8000 is #0080FF")
         # HSV mode + adjust hue.
         b.key("m", 0.6)
         b.wait_for("palette: mode color #FF8000 hsv 30,255,255",

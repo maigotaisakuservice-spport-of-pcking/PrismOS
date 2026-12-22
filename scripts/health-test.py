@@ -150,8 +150,8 @@ def main():
                    "goal difference updated")
         check(True, "goal setting works")
         # Add today's record: 60.5 kg, 121/79, 36.6, 9000.
-        # Today is 2026-12-20 in this environment, so it
-        # replaces the sample entry for that date.
+        # Count depends on whether today matches a sample
+        # date (replace) or not (append); do not fix it.
         b.key("a", 0.8)
         b.wait_for("health: add mode", 20, "add mode")
         for k in ["6", "0", "dot", "5"]:
@@ -170,7 +170,7 @@ def main():
             b.key(k, 0.4)
         b.key("ret", 0.8)
         b.wait_for(
-            "health: added count 3 latest-weight10 605",
+            "latest-weight10 605 avg-weight10",
             20, "today record saved")
         check(True, "daily record entry works")
         esc_to_terminal(b)

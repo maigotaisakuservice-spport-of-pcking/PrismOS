@@ -48,13 +48,25 @@ def to_last_row(b):
         b.key("down", 0.15)
 
 
-def select_row(b, idx):
+# Files の表示行数 (1280x800・text_scale=1):
+# win_h=(800-48-44)*72/100=509、surf_h=477、
+# rows_text=(477-16)/20=23、vis=(23-3)*20/28=14。
+# PgUp/PgDn は vis 行ずつ選択を進める。
+FILES_VIS = 14
+
+
+def select_row(b, rows, idx):
     # The selection persists across app switches and can
-    # sit anywhere in a ~130-row list, so sweep well past
-    # the top (extra Ups clamp at row 0).
-    for _ in range(140):
-        b.key("up", 0.08)
-    for _ in range(idx):
+    # sit anywhere in the list (the root now holds ~250
+    # rows with every built-in app guest). Page up past
+    # the top (extra PgUps clamp at row 0), then page
+    # down to the target row. One key per row took
+    # minutes; paging keeps this deterministic and fast.
+    for _ in range(len(rows) // FILES_VIS + 2):
+        b.key("pgup", 0.15)
+    for _ in range(idx // FILES_VIS):
+        b.key("pgdn", 0.15)
+    for _ in range(idx % FILES_VIS):
         b.key("down", 0.15)
 
 
@@ -88,7 +100,7 @@ def settle(b):
     # finish (keys sent mid-turn can overflow the PS/2
     # queue and be lost).
     b.hmp("screendump /tmp/files-gui-settle.ppm")
-    time.sleep(1.5)
+    time.sleep(1.5 * b._scale)
 
 
 def clear_and_type(b, old_len, name):
@@ -127,8 +139,7 @@ def main():
         check("target1.txt" in rows, "target file listed by ls")
         idx = rows.index("target1.txt")
         b.key("f2", 1.2)  # Files
-        for _ in range(idx):
-            b.key("down", 0.15)
+        select_row(b, rows, idx)
         # 名前変更 (プリフィルを消してから入力)。
         b.key("r", 0.5)
         clear_and_type(b, len("target1.txt"), "renamed1.txt")
@@ -139,7 +150,7 @@ def main():
         b.key("f1", 1.0)
         rows = root_rows(b)
         b.key("f2", 1.0)
-        select_row(b, rows.index("renamed1.txt"))
+        select_row(b, rows, rows.index("renamed1.txt"))
         b.key("c", 0.5)
         clear_and_type(b, len("renamed1.txt"), "copy1.txt")
         b.wait_for("files: copied renamed1.txt -> copy1.txt", 20,
@@ -162,7 +173,7 @@ def main():
         rows = root_rows(b)
         check("copy1.txt" in rows, "copy listed by ls")
         b.key("f2", 1.0)
-        select_row(b, rows.index("copy1.txt"))
+        select_row(b, rows, rows.index("copy1.txt"))
         b.key("d", 0.5)
         b.wait_for("files: trashed copy1.txt", 20, "trash")
         check(True, "trashed from the Files app")
@@ -171,7 +182,7 @@ def main():
         rows = root_rows(b)
         check("trash/" in rows, "trash dir listed by ls")
         b.key("f2", 1.0)
-        select_row(b, rows.index("trash/"))
+        select_row(b, rows, rows.index("trash/"))
         b.key("ret", 1.0)
         settle(b)
         # 復元。

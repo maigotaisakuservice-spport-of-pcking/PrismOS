@@ -81,24 +81,39 @@ def find_cursor(raw, w, h):
 
 class Gui(sg.Boot):
     def dump(self):
+        # QEMU writes the PPM asynchronously; on a slow
+        # CI runner a fixed sleep can read a half-written
+        # file. Poll until the pixel data is whole (the
+        # assertions on its contents are unchanged).
+        if os.path.exists(SHOT):
+            os.unlink(SHOT)
         self.hmp("screendump %s" % SHOT)
-        time.sleep(0.5)
-        return wp.read_ppm(SHOT)
+        deadline = time.time() + 15 * self._scale
+        while time.time() < deadline:
+            try:
+                w, h, raw = wp.read_ppm(SHOT)
+                if len(raw) >= w * h * 3:
+                    return w, h, raw
+            except (OSError, ValueError, IndexError):
+                pass
+            time.sleep(0.2)
+        raise PowerMenuTestFailure(
+            "screendump never completed")
 
     def mouse_move(self, dx, dy):
         self.hmp("mouse_move %d %d" % (dx, dy))
         # appisolation テストと同じ待ち時間。短いと
         # 負荷時に PS/2 パケットが取りこぼされ、
         # 推定位置と実位置がずれて収束しない。
-        time.sleep(0.5)
+        time.sleep(0.5 * self._scale)
 
     def mouse_click(self):
         # 短い押しは CPU スロットリング下でゲストのポーリングに
         # 取りこぼされることがあるので、長めに押す。
         self.hmp("mouse_button 1")
-        time.sleep(1.2)
+        time.sleep(1.2 * self._scale)
         self.hmp("mouse_button 0")
-        time.sleep(0.6)
+        time.sleep(0.6 * self._scale)
 
     def mouse_to(self, x, y):
         # 閉ループで寄せる。ただし UI の文字が大きくなり、
@@ -162,7 +177,7 @@ class Gui(sg.Boot):
             self.mouse_click()
             try:
                 self.wait_for("launcher: opened", 8, "launcher opens")
-                time.sleep(0.8)
+                time.sleep(0.8 * self._scale)
                 return
             except sg.SettingsGuiTestFailure:
                 continue
@@ -178,7 +193,7 @@ class Gui(sg.Boot):
         self.key("ret", 0.5)  # 電源メニューを開く (先頭=ロック)
         for _ in range(4 - back):
             self.key("down", 0.12)
-        time.sleep(0.5)
+        time.sleep(0.5 * self._scale)
         self.key("ret", 0.8)
 
 
@@ -194,7 +209,7 @@ def login_admin(b):
     b.send("1234")
     b.wait_for("Welcome to PrismOS.", 30, "admin login")
     b.wait_for("desktop: ready", 20, "desktop ready")
-    time.sleep(1.5)
+    time.sleep(1.5 * b._scale)
 
 
 def main():
@@ -300,7 +315,7 @@ def main():
         b.open_launcher()
         b.launcher_pick_from_end(2)  # スリープ
         b.wait_for("desktop: entering S3 sleep", 30, "S3 entry")
-        time.sleep(2)
+        time.sleep(2 * b._scale)
         b.hmp("system_wakeup")
         b.wait_for("desktop: resumed from S3", 30, "S3 resume")
         print("ok: slept and resumed from the launcher")
@@ -318,7 +333,7 @@ def main():
         b.open_launcher()
         b.launcher_pick_from_end(1)  # 再起動
         b.wait_for("Rebooting PrismOS...", 20, "reboot started")
-        deadline = time.time() + 20
+        deadline = time.time() + 20 * b._scale
         while time.time() < deadline and b.proc.poll() is None:
             time.sleep(0.5)
         if b.proc.poll() is None:
@@ -334,7 +349,7 @@ def main():
         b.open_launcher()
         b.launcher_pick_from_end(0)  # シャットダウン
         b.wait_for("desktop: shutdown", 20, "shutdown started")
-        deadline = time.time() + 20
+        deadline = time.time() + 20 * b._scale
         while time.time() < deadline and b.proc.poll() is None:
             time.sleep(0.5)
         if b.proc.poll() is None:

@@ -63,7 +63,7 @@ class Session:
 
     def read_until(self, needle, timeout=30.0):
         needle_b = needle.encode()
-        deadline = time.time() + timeout
+        deadline = time.time() + timeout * float(os.environ.get('PRISM_TEST_DELAY_SCALE','1'))
         while needle_b not in self.buf:
             if self.proc.poll() is not None:
                 return False
@@ -87,7 +87,7 @@ class Session:
 
     def read_segment(self, needle, timeout=30.0):
         needle_b = needle.encode()
-        deadline = time.time() + timeout
+        deadline = time.time() + timeout * float(os.environ.get('PRISM_TEST_DELAY_SCALE','1'))
         while needle_b not in self.buf:
             if self.proc.poll() is not None:
                 return None

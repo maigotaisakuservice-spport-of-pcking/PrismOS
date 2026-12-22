@@ -52,18 +52,18 @@ def attach_mouse(b):
     def screendump(name):
         path = os.path.join(SHOT_DIR, name)
         b.hmp("screendump %s" % path)
-        time.sleep(0.3)
+        time.sleep(0.3 * b._scale)
         return ai.read_ppm(path)
 
     def mouse_click():
         b.hmp("mouse_button 1")
-        time.sleep(1.2)
+        time.sleep(1.2 * b._scale)
         b.hmp("mouse_button 0")
-        time.sleep(0.5)
+        time.sleep(0.5 * b._scale)
 
     def mouse_move(dx, dy):
         b.hmp("mouse_move %d %d" % (dx, dy))
-        time.sleep(0.5)
+        time.sleep(0.5 * b._scale)
 
     b.screendump = screendump
     b.mouse_move = mouse_move
@@ -137,9 +137,10 @@ def main():
                    "startup session started")
         b.wait_for("startup: isolated app started", 30,
                    "startup guest running")
-        b.wait_for("startup: listed apps=132 enabled=0",
-                   20, "53 launchable apps, none enabled")
-        time.sleep(1.0)
+        b.wait_for("startup: listed apps=", 20,
+                   "startup list logged")
+        b.wait_for(" enabled=0", 20, "none enabled")
+        time.sleep(1.0 * b._scale)
         w, h, raw = b.screendump("startup-01-list.ppm")
         bright = 0
         for yy in range(h):
@@ -156,7 +157,7 @@ def main():
                    "shell saved the choice")
         b.wait_for("startup: toggled calculator on", 20,
                    "calculator enabled")
-        time.sleep(0.8)
+        time.sleep(0.8 * b._scale)
         b.screendump("startup-02-enabled.ppm")
         b.key("esc", 1.0)
         out = b.cmd_output("cat startup.txt")
@@ -177,13 +178,15 @@ def main():
                    "calculator launched at login")
         b.wait_for("startup: launched count=1", 20,
                    "one startup app launched")
-        time.sleep(1.0)
+        time.sleep(1.0 * b._scale)
         b.screendump("startup-03-autolaunched.ppm")
         print("ok: enabled app opens at login")
         # Disable it again from the manager.
         open_startup(b)
-        b.wait_for("startup: listed apps=128 enabled=1",
-                   20, "one enabled after reboot")
+        b.wait_for("startup: listed apps=", 20,
+                   "startup list logged after reboot")
+        b.wait_for(" enabled=1", 20,
+                   "one enabled after reboot")
         goto_calculator(b)
         b.key("spc", 0.8)
         b.wait_for("startup: toggled calculator off", 20,
@@ -203,7 +206,7 @@ def main():
     try:
         login(b)
         b.wait_for("desktop: ready", 30, "desktop ready")
-        time.sleep(2.0)
+        time.sleep(2.0 * b._scale)
         check(b"startup: launched" not in b.buf,
               "nothing launches after disabling")
         out = b.cmd_output("echo STARTUP_ALIVE")

@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 """PrismOS Dock ドロップ テスト (項目7g)。
 
-Files で prism.bmp をドラッグし、Dock の Photos アイコン
-へ落とすと、そのファイルが Photos で開くこと
-(シリアルに "drag: opened prism.bmp") を確認する。
+Files で BMP をドラッグし、Dock の Photos アイコンへ
+落とすと、そのファイルが Photos で開くこと (シリアルに
+"drag: opened aaa.bmp") を確認する。BMP は名前順の
+先頭付近に来る aaa.bmp へ改名してから掴む (ルートは
+内蔵アプリのゲストで約250行あり、prism.bmp の行は
+画面外にあってマウスでは掴めない)。
 Dock は既定で非表示なので、テスト冒頭で設定 (外観ページ
 の 'k') から表示し、settings.txt の dock=show で確認して
 から進める。Dock のボタン位置は、設定 (settings.txt の
 hidden_apps / dock_size など) と実画面サイズから
-desktop.c の dock_layout と同じ式で計算する (横置き
-タスクバー + 下 Dock 以外は失敗として報告する)。
+desktop.c の dock_layout / dock_gap / dock_btn_w と
+同じ式で計算する (横置きタスクバー + 下 Dock 以外は
+失敗として報告する)。
+
+ディスクは自前で作ってインストールする (他テストの
+残したディスク前提だと、単独実行・CI の分離実行で
+ログインできない)。
 
 使い方: python3 scripts/dock-drop-test.py
   (終了コード 0 = 合格。標準ライブラリのみ)
@@ -36,11 +44,10 @@ sg = _load("settings_gui_test", "settings-gui-test.py")
 pm = _load("power_menu_test", "power-menu-test.py")
 dt = _load("drag_test", "drag-test.py")
 
-APPS = ["Terminal", "Files", "Settings", "Browser", "Notes",
-        "Calendar", "Photos", "Music", "Cards", "Shooter",
-        "Sheet", "Video", "Installer", "Mail", "Docs",
-        "Slides", "Contacts", "Editor", "Paint", "Store",
-        "Notifications"]
+# desktop.c の DESK_APP_COUNT と、標準アプリ並びでの
+# Photos の位置。Dock には表示中の全アプリが並ぶ
+# (ボタン幅は画面に収まるよう縮む)。
+APP_COUNT = 134
 PHOTOS = 6
 
 
@@ -54,8 +61,28 @@ def check(cond, what):
     print("ok:", what)
 
 
+def install():
+    pm.make_disk()
+    b = pm.Gui()
+    try:
+        b.wait_for("prismos> ", 60, "shell prompt")
+        b.send("install yes")
+        b.wait_for("Installed to disk", 60, "install done")
+        b.send("passwd")
+        b.wait_for("New PIN (4-16 chars): ", 20, "new PIN")
+        b.send("1234")
+        b.wait_for("Confirm PIN: ", 20, "confirm PIN")
+        b.send("1234")
+        b.wait_for("Account set.", 20, "account set")
+        b.cmd_output("sync")
+        print("ok: installed with admin PIN")
+    finally:
+        b.stop()
+
+
 def main():
     os.chdir(os.path.join(HERE, ".."))
+    install()
     b = pm.Gui()
     try:
         b.wait_for("PrismOS login", 60, "login screen")
@@ -66,15 +93,9 @@ def main():
             b.wait_for("PIN: ", 30, "PIN prompt")
         b.send("1234")
         b.wait_for("Welcome to PrismOS.", 60, "admin login")
-        for i in range(1, 25):
-            b.cmd_output("rm vid-%02d.pv1" % i)
-        for name in ("loop.elf", "maindyn.elf", "unsup.elf",
-                     "wc.elf", "evil.elf", "evil2.elf",
-                     "evil3.elf", "libguest.so", "melody.wav",
-                     "sample.drv"):
-            b.cmd_output("rm " + name)
-        b.cmd_output("mv docs/prism.bmp prism.bmp")
-        b.cmd_output("mv trash/prism.bmp prism.bmp")
+        # 名前順で先頭付近に来る名前へ改名して掴める
+        # 行にする (中身は同じ BMP)。
+        b.cmd_output("mv prism.bmp aaa.bmp")
 
         # Dock は既定で非表示。設定の外観ページ (初回は
         # ページ0) で 'k' を押して表示する。
@@ -100,9 +121,22 @@ def main():
         check(st.get("dock") == "show",
               "dock enabled in Settings (dock=show): %r"
               % st.get("dock"))
-        hidden = iget("hidden_apps")
-        visible = [i for i in range(len(APPS))
-                   if i < 3 or not (hidden >> i) & 1]
+        # hidden_apps は 64bit 語 x2 ("下位,上位" 形式も
+        # あり)。先頭3つは隠せない。
+        words = [0, 0]
+        for i, part in enumerate(
+                st.get("hidden_apps", "0").split(",")[:2]):
+            try:
+                words[i] = int(part)
+            except ValueError:
+                words[i] = 0
+        def is_hidden(i):
+            # 128 件目以降は hidden_apps の範囲外で
+            # 隠せない (settings.c の上限)。
+            return (3 <= i < 128
+                    and (words[i // 64] >> (i % 64)) & 1)
+        visible = [i for i in range(APP_COUNT)
+                   if not is_hidden(i)]
         count = len(visible)
         vi = visible.index(PHOTOS)
         dock_size = iget("dock_size")
@@ -111,29 +145,62 @@ def main():
         strip_h = 56 if dock_size else 44
 
         w, h, _raw = b.dump()
-        fit = (w - 16 - (count - 1) * 4) // count
-        bw = bw_want if fit >= bw_want else max(fit, 40)
-        total = count * bw + (count - 1) * 4
+        # desktop.c dock_gap / dock_btn_w と同じ式。
+        if count > 98:
+            gap = 0
+        elif count > 63:
+            gap = 1
+        elif count * 24 + (count - 1) * 4 > w - 16:
+            gap = 2
+        else:
+            gap = 4
+        fit = (w - 16 - (count - 1) * gap) // count
+        bw = bw_want if fit >= bw_want else max(fit, 8)
+        total = count * bw + (count - 1) * gap
         start_x = (w - total) // 2
         dock_y = h - 48 - 44
-        cx = start_x + vi * (bw + 4) + bw // 2
+        cx = start_x + vi * (bw + gap) + bw // 2
         cy = dock_y + (strip_h - bh) // 2 + bh // 2
         print("dock: screen %dx%d count=%d photos idx=%d "
-              "center=(%d,%d)" % (w, h, count, vi, cx, cy))
+              "btn=%dx%d gap=%d center=(%d,%d)"
+              % (w, h, count, vi, bw, bh, gap, cx, cy))
 
         rows = dt.root_rows(b)
-        bmp = rows.index("prism.bmp")
+        bmp = rows.index("aaa.bmp")
+        check(bmp < 14,
+              "aaa.bmp row is on screen (row %d)" % bmp)
+        # Files の行位置 (desktop.c: ウィンドウは作業領域
+        # の 72% 高で中央、text_y = win_y + 32 + 8、行は
+        # text_y + 2*CELL_H から FILES_ROW_H=CELL_H+8
+        # 間隔。text_scale=1 で CELL_H=20)。x は
+        # サイドバー右の files_x (= text_x + 15*CELL_W)
+        # より右で掴む。
+        check(iget("text_scale", 1) == 1,
+              "text_scale is the default 1")
+        avail = h - 48 - 44
+        win_h = avail * 72 // 100
+        win_y = (avail - win_h) // 2
+        row_top = win_y + 32 + 8 + 2 * 20
+        row_cy = row_top + bmp * 28 + 14
+        win_w = w * 78 // 100
+        win_x = (w - win_w) // 2
+        grab_x = win_x + 8 + 15 * 12 + 60
+        print("files: aaa.bmp row %d grab=(%d,%d)"
+              % (bmp, grab_x, row_cy))
         b.key("f2", 1.2)  # Files
-        b.mouse_to(300, dt.row_y(bmp))
+        b.mouse_to(grab_x, row_cy)
         b.hmp("mouse_button 1")
-        time.sleep(0.6)
+        time.sleep(0.6 * b._scale)
         b.mouse_to(cx, cy)
-        time.sleep(0.4)
+        b.wait_for("drag: started aaa.bmp", 20,
+                   "drag started on aaa.bmp")
+        time.sleep(0.4 * b._scale)
         b.hmp("mouse_button 0")
-        time.sleep(0.6)
-        b.wait_for("drag: opened prism.bmp", 30, "dock drop opens")
-        check(True, "dropped prism.bmp on the Dock Photos icon "
-                    "and it opened in Photos")
+        time.sleep(0.6 * b._scale)
+        b.wait_for("drag: opened aaa.bmp", 30,
+                   "dock drop opens")
+        check(True, "dropped aaa.bmp on the Dock Photos "
+                    "icon and it opened in Photos")
     finally:
         b.stop()
     print("DOCK DROP TEST PASSED")
@@ -144,6 +211,6 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (sg.SettingsGuiTestFailure, DockFailure,
-            dt.DragFailure) as e:
+            dt.DragFailure, pm.PowerMenuTestFailure) as e:
         print("DOCK DROP TEST FAILED:", e)
         sys.exit(1)

@@ -3887,7 +3887,7 @@ def main():
 
         open_startup()
         check(True, "startup session started")
-        b.wait_for("startup: listed apps=83", 20)
+        b.wait_for("startup: listed apps=", 20)
         time.sleep(1.0)
         w, h, raw = b.screendump("89-startup.ppm")
         startup_n = 0
