@@ -958,7 +958,7 @@ static int sync_filtered(int minimal) {
          * 組み込みコピーが常に VFS にある。ディスクの
          * ファイル表 (128 件) をゲストで埋めないよう、
          * 中身が組み込みのままのゲストは書き戻さない。 */
-        if (vfs_is_unmodified_app_guest(name)) {
+        if (vfs_is_unmodified_builtin(name)) {
             continue;
         }
         size_t len = 0;

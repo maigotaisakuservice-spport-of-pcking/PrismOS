@@ -120,7 +120,46 @@ uint64_t pmm_alloc_pages(size_t count) {
         return 0;
     }
     uint64_t need = (uint64_t)count * PMM_PAGE_SIZE;
+    /* ISA DMA が届く 16MB 未満は低位専用割り当て
+     * (pmm_alloc_pages_below) のために温存する。一般
+     * 割り当てが低位から取ると、ヒープ (32MB) が
+     * 16MB 未満を食い尽くし、SB16 の DMA バッファが
+     * 取れずにデバイスなし扱いになる。まず 16MB 以上
+     * の範囲から取り、無ければ低位も使う。 */
+    for (int pass = 0; pass < 2; pass++) {
     for (size_t i = 0; i < range_count; i++) {
+        if (pass == 0 &&
+            ranges[i].base + ranges[i].length <=
+                (16ULL << 20)) {
+            continue;
+        }
+        if (pass == 0 && ranges[i].base < (16ULL << 20)) {
+            /* 範囲が 16MB をまたぐ場合は 16MB 以降の
+             * 部分から取る (前半は温存)。 */
+            uint64_t skip = (16ULL << 20) - ranges[i].base;
+            if (ranges[i].length - skip < need) {
+                continue;
+            }
+            uint64_t addr = ranges[i].base + skip;
+            if (ranges[i].length - skip == need) {
+                ranges[i].length = skip;
+            } else {
+                /* 後ろに残りが出るので範囲を分割する。
+                 * 枠が無ければこの範囲は諦める。 */
+                if (range_count >= PMM_MAX_RANGES) {
+                    continue;
+                }
+                for (size_t j = range_count; j > i + 1; j--) {
+                    ranges[j] = ranges[j - 1];
+                }
+                ranges[i + 1].base = addr + need;
+                ranges[i + 1].length =
+                    ranges[i].length - skip - need;
+                ranges[i].length = skip;
+                range_count++;
+            }
+            return addr;
+        }
         if (ranges[i].length >= need) {
             uint64_t addr = ranges[i].base;
             ranges[i].base += need;
@@ -133,6 +172,7 @@ uint64_t pmm_alloc_pages(size_t count) {
             }
             return addr;
         }
+    }
     }
     return 0;
 }
