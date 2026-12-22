@@ -666,6 +666,7 @@ static void on_key(int c) {
     if (c == CTRL('z')) { /* Ctrl+Z */
         commit_edit();
         undo_apply();
+        gui_log("sheet: undo");
         return;
     }
     if (c == CTRL('y')) { /* Ctrl+Y */
