@@ -96,7 +96,7 @@ def main() -> int:
     )
     try:
         # シリアルログに fb の行が出るまで待つ (描画はその前に済む)。
-        deadline = time.monotonic() + 30.0
+        deadline = time.monotonic() + 30.0 * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         fb_ok = False
         while time.monotonic() < deadline:
             if proc.poll() is not None:

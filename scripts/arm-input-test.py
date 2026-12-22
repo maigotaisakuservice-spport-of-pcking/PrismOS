@@ -62,7 +62,7 @@ def main():
     pos = 0
 
     def pump(timeout):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while time.monotonic() < deadline:
             r, _, _ = select.select([master_fd], [], [],
                                     deadline - time.monotonic())
@@ -82,7 +82,7 @@ def main():
     def wait_for(needle, timeout, what):
         nonlocal pos
         target = needle.encode()
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             idx = buf.find(target, pos)
             if idx >= 0:

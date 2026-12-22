@@ -91,7 +91,7 @@ class Boot:
         os.close(slave_fd)
 
     def pump(self, timeout):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -112,7 +112,7 @@ class Boot:
 
     def wait_for(self, needle, timeout, what):
         needle_b = needle.encode("utf-8", "replace")
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             idx = self.buf.find(needle_b, self.pos)
             if idx >= 0:
@@ -127,7 +127,7 @@ class Boot:
             self.pump(min(0.5, deadline - time.monotonic()))
 
     def wait_for_re(self, pattern, timeout, what):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             m = re.search(pattern, bytes(self.buf[self.pos:]))
             if m is not None:
@@ -142,7 +142,7 @@ class Boot:
             self.pump(min(0.5, deadline - time.monotonic()))
 
     def wait_for_exit(self, timeout, what):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while self.proc.poll() is None:
             if time.monotonic() > deadline:
                 raise FdeTestFailure("%s: QEMU did not exit" % what)

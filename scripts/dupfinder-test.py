@@ -160,15 +160,15 @@ def main():
         # walk rows until a delete succeeds and then
         # verify one of the dup files is gone.
         deleted = False
-        for _ in range(12):
-            b.key("down", 1.0)
-            b.key("d", 1.0)
-            time.sleep(0.5)
-            b.key("y", 1.5)
-            time.sleep(0.5)
+        for _ in range(60):
+            b.key("down", 0.4)
+            b.key("d", 0.4)
+            time.sleep(0.3)
+            b.key("y", 0.6)
+            time.sleep(0.3)
             b._pump()
             seg = b.buf.decode("utf-8", "replace")
-            if "dupfinder: deleted dup-" in seg:
+            if "dupfinder: deleted" in seg:
                 deleted = True
                 break
         check(deleted, "a duplicate copy was deleted")

@@ -92,7 +92,7 @@ class Boot:
         os.close(slave_fd)
 
     def pump(self, timeout):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -113,7 +113,7 @@ class Boot:
 
     def wait_for(self, needle, timeout, what):
         needle_b = needle.encode("utf-8", "replace")
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             idx = self.buf.find(needle_b, self.pos)
             if idx >= 0:

@@ -99,6 +99,8 @@ def main():
 
         # --- Sheet: セル入力 -> Undo ---
         b.key("ctrl-o", 1.2)
+        b.wait_for("sheet: isolated app started", 30,
+                   "sheet guest started")
         type_text(b, "5")
         b.key("ret", 0.6)   # A1 = 5 を確定
         b.key("ctrl-z", 0.6)
@@ -112,7 +114,9 @@ def main():
               "sheet.csv has no A1=5 after undo: %r" % out[:60])
 
         # --- Sheet: 並べ替えとグラフ (バッチ4 項目24) ---
-        b.key("ctrl-o", 1.2)
+        # The sheet session is still alive; Ctrl+O just
+        # brings it back to the front (no restart log).
+        b.key("ctrl-o", 1.5)
         type_text(b, "9")
         b.key("ret", 0.6)   # A1 = 9
         b.key("down", 0.4)

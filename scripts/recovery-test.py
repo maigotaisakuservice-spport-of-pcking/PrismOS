@@ -163,7 +163,7 @@ class Boot:
 
     def wait_for(self, needle, timeout, what):
         needle_b = needle.encode("utf-8", "replace")
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             idx = self.buf.find(needle_b, self.pos)
             if idx >= 0:
@@ -182,7 +182,7 @@ class Boot:
         # デコードした文字列の文字位置と混ぜると、日本語など
         # マルチバイト文字が出た途端にずれてしまう。
         rx = re.compile(pattern.encode("ascii"))
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
         while True:
             m = rx.search(bytes(self.buf), self.pos)
             if m:
