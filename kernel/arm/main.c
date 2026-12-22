@@ -1021,6 +1021,12 @@ static int arm_disk_sync(void) {
     }
     for (i = 0; i < n; i++) {
         const char *name = vfs_file_name(i);
+        /* 組み込みのままのアプリゲストは書き戻さない
+         * (x86 版 persist と同じ)。全件書くと表の上限
+         * 128 件を超え、利用者ファイルが入らなくなる。 */
+        if (vfs_is_unmodified_builtin(name)) {
+            continue;
+        }
         size_t len = 0;
         const char *data = vfs_read_ptr(name, &len);
         if (data == NULL) {
