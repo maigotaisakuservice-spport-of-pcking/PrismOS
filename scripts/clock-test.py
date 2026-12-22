@@ -71,7 +71,18 @@ def main():
     b = rt.Boot(rt.LOG)
     try:
         b.wait_for("prismos> ", 60, "shell prompt")
+        # Clock changes are admin-gated: set a PIN first and
+        # answer the Admin PIN prompt on each gated command.
+        b.send("passwd")
+        b.wait_for("New PIN (4-16 chars): ", 20, "new PIN prompt")
+        b.send("1234")
+        b.wait_for("Confirm PIN: ", 20, "confirm prompt")
+        b.send("1234")
+        b.wait_for("Account set.", 20, "PIN set")
+        b.wait_for("prismos> ", 20, "shell prompt")
         b.send("date set 2030-01-15 12:34:56")
+        b.wait_for("Admin PIN: ", 20, "admin PIN prompt")
+        b.send("1234")
         b.wait_for("clock: set.", 20, "date set")
         b.wait_for("2030-01-15 12:34", 20, "date readback")
         print("ok: date set + readback (CMOS RTC write)")
@@ -85,6 +96,8 @@ def main():
         b.send("tz +0900")
         b.wait_for("timezone set: UTC+09:00", 20, "tz reset")
         b.send("ntp 10.0.2.2")
+        b.wait_for("Admin PIN: ", 20, "admin PIN prompt")
+        b.send("1234")
         try:
             b.wait_for("ntp: clock set from 10.0.2.2", 20,
                        "ntp sync")

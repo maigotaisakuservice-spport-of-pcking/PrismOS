@@ -643,8 +643,14 @@ class Boot:
                     return True
         return False
 
+    # CI runners are slower than a local host (TCG, shared
+    # CPU): PRISM_TEST_DELAY_SCALE stretches fixed input
+    # delays and condition-wait timeouts there. Assertions
+    # are unchanged; a real failure still fails, just later.
+    _scale = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+
     def wait_for(self, needle, timeout=60):
-        end = time.time() + timeout
+        end = time.time() + timeout * self._scale
         while time.time() < end:
             idx = self.buf.find(needle.encode(), self.pos)
             if idx >= 0:
@@ -656,7 +662,7 @@ class Boot:
 
     def send(self, text):
         os.write(self.master, (text + "\n").encode())
-        time.sleep(0.3)
+        time.sleep(0.3 * self._scale)
 
     def cmd_output(self, cmd, timeout=20):
         """Run a shell command and return its output
@@ -680,11 +686,11 @@ class Boot:
 
     def key(self, name, delay=0.5):
         self.hmp("sendkey %s" % name)
-        time.sleep(delay)
+        time.sleep(delay * self._scale)
 
     def mouse_move(self, dx, dy):
         self.hmp("mouse_move %d %d" % (dx, dy))
-        time.sleep(0.5)
+        time.sleep(0.5 * self._scale)
 
     def mouse_click(self):
         # A short press can fall entirely between two guest

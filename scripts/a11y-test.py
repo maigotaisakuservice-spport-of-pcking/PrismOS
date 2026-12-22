@@ -270,11 +270,21 @@ def main():
         print("ok: settings open (ink %d)" % ink_std)
 
         # 1. Large text size: serial + more ink on screen.
+        # Text scale cycles 1 -> 2 -> 3 -> 1 and the serial
+        # line carries the numeric scale. Poll the screenshot
+        # until the redraw lands instead of a fixed sleep, so
+        # a slow runner cannot fail a working feature.
         sendkey("b")
-        wait_for("settings: text size large", 20, "text size large")
-        time.sleep(0.8)
-        w, h, raw = screendump("a11y-02-large.ppm")
-        ink_large = count_whiteish(raw, w, h, 24, 60, w - 24, h - 110)
+        wait_for("settings: text size 2", 20, "text size large")
+        ink_large = ink_std
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            w, h, raw = screendump("a11y-02-large.ppm")
+            ink_large = count_whiteish(raw, w, h, 24, 60,
+                                       w - 24, h - 110)
+            if ink_large > ink_std + 100:
+                break
+            time.sleep(0.5)
         if ink_large <= ink_std + 100:
             raise A11yTestFailure(
                 "large text did not add ink (%d -> %d)"
@@ -282,7 +292,10 @@ def main():
         print("ok: large text size renders bigger (%d -> %d)"
               % (ink_std, ink_large))
         sendkey("b")
-        wait_for("settings: text size standard", 20,
+        wait_for("settings: text size 3", 20,
+                 "text size extra large")
+        sendkey("b")
+        wait_for("settings: text size 1", 20,
                  "text size standard")
         print("ok: text size back to standard")
 
