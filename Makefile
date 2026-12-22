@@ -310,7 +310,7 @@ $(BUILD)/test_hda_cap: tests/test_hda_cap.c kernel/hda_cap.c kernel/hda_cap.h
       tests/test_hda_cap.c kernel/hda_cap.c
 
 # hda-cap-test: 上のホストテストを実行する。
-hda-cap-test: $(BUILD)/test_hda_cap
+hda-cap-test: $(BUILD)/test_hda_cap $(BUILD)/test_wifi
 > ./$(BUILD)/test_hda_cap
 > ./$(BUILD)/test_wifi
 
@@ -1755,7 +1755,7 @@ tcp6-test: $(ISO)
 appguard-test: $(ISO)
 > python3 scripts/appguard-test.py
 
-appisolation-test: $(ISO)
+appisolation-test: $(ISO) $(BUILD)/compat/hello.elf
 > python3 scripts/appisolation-test.py
 
 users-rewrap-test: $(ISO)
@@ -1770,7 +1770,7 @@ admin-destructive-test: $(ISO)
 s3-mouse-test: $(ISO)
 > python3 scripts/s3-mouse-test.py
 
-store-test: $(ISO)
+store-test: $(ISO) $(BUILD)/compat/hello.elf
 > python3 scripts/store-test.py
 
 serve-test: $(ISO)
@@ -1785,7 +1785,7 @@ mail-test: $(ISO)
 security-test: $(ISO)
 > python3 scripts/security-test.py
 
-compat-test: $(ISO)
+compat-test: $(ISO) $(BUILD)/compat/hello.elf
 > python3 scripts/compat-test.py
 
 pq-test: $(ISO)
@@ -1809,6 +1809,11 @@ soak-test: $(ISO)
 # 互換レイヤーの実証ゲストを組み立て直す (shell/sample_compat.h
 # を作り直す)。カーネルのビルドはこのヘッダを使う。
 compat-guests:
+> python3 scripts/build-compat-guests.py
+
+# build/compat/hello.elf: appisolation/store/compat tests read it
+# directly; build it on demand instead of assuming a prior run.
+$(BUILD)/compat/hello.elf: compat/hello.s scripts/build-compat-guests.py
 > python3 scripts/build-compat-guests.py
 
 pe-guest:
