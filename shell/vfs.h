@@ -95,6 +95,11 @@ int vfs_is_builtin(const char *name);
  * ディスクへの書き戻しを省く判定に使う。 */
 int vfs_is_unmodified_app_guest(const char *name);
 
+/* 組み込みファイル全般で中身が組み込みのままのもの。
+ * 起動時に常に組み込みコピーから戻るので、ディスクへの
+ * 書き戻しを省く判定に使う (表の上限と同期時間の節約)。 */
+int vfs_is_unmodified_builtin(const char *name);
+
 /* ファイルが変わった回数。書き込み・削除・初期化のたびに
  * 増える。ディスクへの書き戻しが、変わったときだけ動く
  * ための目安。 */

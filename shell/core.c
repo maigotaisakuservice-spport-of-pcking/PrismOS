@@ -706,16 +706,18 @@ static void cmd_rm(out_buf *o, prism_shell_state *state, int argc, char **argv) 
         out_line(o, "usage: rm <file>   (del <file> also works)");
         return;
     }
-    char path[40];
-    resolve_path(state, argv[1], path, sizeof(path));
-    if (vfs_delete(path) == 0) {
-        audit_log_event("rm", argv[1]);
-        out_append(o, "removed ");
-        out_line(o, argv[1]);
-    } else {
-        out_append(o, "rm: ");
-        out_append(o, argv[1]);
-        out_line(o, ": No such file");
+    for (int i = 1; i < argc; i++) {
+        char path[40];
+        resolve_path(state, argv[i], path, sizeof(path));
+        if (vfs_delete(path) == 0) {
+            audit_log_event("rm", argv[i]);
+            out_append(o, "removed ");
+            out_line(o, argv[i]);
+        } else {
+            out_append(o, "rm: ");
+            out_append(o, argv[i]);
+            out_line(o, ": No such file");
+        }
     }
 }
 

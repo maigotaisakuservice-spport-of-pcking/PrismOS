@@ -794,6 +794,53 @@ int vfs_is_unmodified_app_guest(const char *name) {
     return 0;
 }
 
+int vfs_is_unmodified_builtin(const char *name) {
+    if (name == NULL) {
+        return 0;
+    }
+    size_t len = 0;
+    const char *data = vfs_read_ptr(name, &len);
+    if (data == NULL) {
+        return 0;
+    }
+    for (size_t i = 0;
+         i < sizeof(builtin_texts) / sizeof(builtin_texts[0]);
+         i++) {
+        if (!vfs_eq(name, builtin_texts[i].name)) {
+            continue;
+        }
+        const char *want = builtin_texts[i].text;
+        if (len != vfs_len(want)) {
+            return 0;
+        }
+        for (size_t j = 0; j < len; j++) {
+            if (data[j] != want[j]) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    for (size_t i = 0;
+         i < sizeof(builtin_bins) / sizeof(builtin_bins[0]);
+         i++) {
+        if (!vfs_eq(name, builtin_bins[i].name)) {
+            continue;
+        }
+        if (len != builtin_bins[i].len) {
+            return 0;
+        }
+        const uint8_t *a = (const uint8_t *)data;
+        const uint8_t *b = (const uint8_t *)builtin_bins[i].data;
+        for (size_t j = 0; j < len; j++) {
+            if (a[j] != b[j]) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
 /* 組み込みファイルだけを正しい中身に戻す (回復モードの修復用)。
  * 無いものは作り、中身が違うものは書き直す。ユーザーのファイルは
  * 一切触らない。直したファイルの数を返す。アロケータ未設定の
