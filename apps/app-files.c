@@ -12,9 +12,12 @@
  * ファイルはターンごとに読み直し、開いたまま保持
  * しない。
  *
- * 内蔵版との差: ドラッグ&ドロップと右クリックの
- * ファイル用メニューはシェル側の内蔵状態に結び付く
- * ため分離版では使えない。保護ファイルは一覧に名前・
+ * ドラッグ&ドロップは行判定をゲスト、チップ描画と
+ * 落下の実行 (フォルダ移動・ゴミ箱・Dock のアプリで
+ * 開く) をシェル側に分けて委譲する (DRAG_BEGIN /
+ * DRAG_DROP)。右クリックのファイル用メニューは
+ * シェル側の内蔵状態に結び付くため分離版では
+ * 使えない。保護ファイルは一覧に名前・
  * 大きさ・日付まで表示される (内蔵版と同じ) が、表示
  * も操作もできない。表示用読み取りは 32KB まで。
  */
@@ -95,6 +98,14 @@ static int confirm; /* 0=なし, 1=ゴミ箱を空に, 2=完全削除 */
 static char confirm_name[64];
 static int last_click_row = -1;
 static uint64_t last_click_tick;
+/* ドラッグ&ドロップ: 押下行を覚え、8px 超の移動で
+ * シェルへ開始を委譲し、離した位置の行判定から
+ * 落下を委譲する。 */
+static int drag_pending;
+static int drag_active;
+static int drag_start_x;
+static int drag_start_y;
+static char drag_name[64];
 static int32_t tz_off; /* 分 (GET_STATE で取得) */
 
 /* 一覧 (VFS の並び順のメタデータ)。 */
@@ -873,6 +884,21 @@ static void on_key(int c) {
         }
         return;
     }
+    if (!grid && (c == KEY_PGUP || c == KEY_PGDN)) {
+        /* 表示行数ぶん選択を進める (端で止まる)。 */
+        int vis = (rows_text() - 3) * cell_h() / row_h();
+        if (vis < 1) {
+            vis = 1;
+        }
+        selected += c == KEY_PGDN ? vis : -vis;
+        if (selected < 0) {
+            selected = 0;
+        }
+        if (selected >= row_count) {
+            selected = row_count > 0 ? row_count - 1 : 0;
+        }
+        return;
+    }
     if (grid && c == KEY_LEFT) {
         if (selected > 0) {
             selected--;
@@ -1091,6 +1117,86 @@ static void on_click(int x, int y) {
             }
         }
     }
+}
+
+/* ドラッグ&ドロップのマウス追跡。押下は MOVE
+ * (buttons) で届き、クリック選択は別途 CLICK で
+ * 行われる。落下先がフォルダ行ならそのフォルダ、
+ * ゴミ箱行ならゴミ箱、それ以外は内容相対座標を
+ * 渡してシェルが Dock の当たり判定をする。 */
+static void on_move(int x, int y, uint32_t buttons) {
+    if (viewing || grid || prompt || confirm) {
+        drag_pending = 0;
+        return;
+    }
+    int row_y = Y0 + 2 * cell_h();
+    if (buttons & 1) {
+        if (!drag_pending && !drag_active) {
+            build_rows();
+            int row = top_row + (y - row_y) / row_h();
+            if (y >= row_y && row >= 0 && row < row_count &&
+                rows_[row] >= 0 && x >= files_x() &&
+                x < (int)g_theme.surf_w - 12) {
+                s_cpy(drag_name, ent_name[rows_[row]],
+                      sizeof(drag_name));
+                drag_pending = 1;
+                drag_start_x = x;
+                drag_start_y = y;
+            }
+        } else if (drag_pending) {
+            int dx = x - drag_start_x;
+            int dy = y - drag_start_y;
+            if (dx > 8 || dx < -8 || dy > 8 || dy < -8) {
+                drag_pending = 0;
+                if (do_op(GUI_FILES_DRAG_BEGIN, drag_name,
+                          NULL) == 0) {
+                    drag_active = 1;
+                }
+            }
+        }
+        return;
+    }
+    if (drag_pending) {
+        drag_pending = 0;
+        return;
+    }
+    if (!drag_active) {
+        return;
+    }
+    drag_active = 0;
+    gui_files_io io;
+    g_memset(&io, 0, sizeof(io));
+    io.op = GUI_FILES_DRAG_DROP;
+    s_cpy(io.name, drag_name, sizeof(io.name));
+    io.index = 0; /* Dock 座標 */
+    io.cap = (uint32_t)x;
+    io.len = (uint32_t)y;
+    build_rows();
+    int row = top_row + (y - row_y) / row_h();
+    if (y >= row_y && row >= 0 && row < row_count &&
+        x >= files_x() && x < (int)g_theme.surf_w - 12) {
+        int v = rows_[row];
+        if (v == -1) {
+            /* 親フォルダ。 */
+            s_cpy(io.name2, cur_dir, sizeof(io.name2));
+            size_t n = g_strlen(io.name2);
+            while (n > 0 && io.name2[n - 1] != '/') {
+                n--;
+            }
+            if (n > 0) {
+                n--;
+            }
+            io.name2[n] = '\0';
+            io.index = 1;
+        } else if (v <= -2) {
+            join_path(io.name2, sizeof(io.name2),
+                      dirnames[-2 - v]);
+            io.index = s_eq(io.name2, "trash") ? 2 : 1;
+        }
+    }
+    (void)gui_files(&io);
+    refresh_entries();
+    build_rows();
 }
 
 /* ---- 描画 (内蔵版 draw_files と同じ配置) ---- */
@@ -1554,6 +1660,9 @@ void app_main(void) {
             break;
         case GUI_EV_CLICK:
             on_click((int)ev.x, (int)ev.y);
+            break;
+        case GUI_EV_MOVE:
+            on_move((int)ev.x, (int)ev.y, ev.code);
             break;
         case GUI_EV_RESIZE:
             gui_theme_refresh();

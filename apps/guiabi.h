@@ -1302,6 +1302,8 @@ typedef struct {
 #define GUI_FILES_DELETE_DIR 11
 #define GUI_FILES_RUN_APP 12
 #define GUI_FILES_READ_RAW 13 /* 無変換の読み取り */
+#define GUI_FILES_DRAG_BEGIN 14 /* ドラッグ開始 (name) */
+#define GUI_FILES_DRAG_DROP 15  /* 落下 (name/index/cap/len/name2) */
 
 /* FILES: 一覧・並べ替え・選択・描画はゲスト側、副作用の
  * ある操作の実行と表示用の中身の変換はシェル側。名前を
@@ -1323,7 +1325,11 @@ typedef struct {
     uint32_t len;    /* out: READ で写した長さ */
     uint64_t total;  /* out: READ の変換後の全長 */
     char name[64];   /* in/out */
-    char name2[64];  /* in: RENAME/COPY の行き先 */
+    char name2[64];  /* in: RENAME/COPY の行き先 /
+                      * DRAG_DROP の宛先フォルダ */
+    /* DRAG_DROP: index = 落下種別 (0 = Dock 座標、
+     * 1 = フォルダ name2、2 = ゴミ箱)、cap/len =
+     * 内容相対の落下座標 (int32 として読む)。 */
 } gui_files_io;
 
 /* IME の操作番号。 */
