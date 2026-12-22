@@ -30,7 +30,10 @@ def _load(name, fname):
 sg = _load("settings_gui_test", "settings-gui-test.py")
 pm = _load("power_menu_test", "power-menu-test.py")
 
-TEXT_Y = 143  # settings-mouse-test と同じ実測値
+# Guest Files geometry at 1280x800: window content origin
+# (140,137), rows start at content y=8+2*20, row height 28.
+ROW_Y0 = 137 + 8 + 2 * 20
+ROW_H = 28
 
 
 class DragFailure(Exception):
@@ -58,14 +61,14 @@ def root_rows(b):
 def row_y(idx):
     # カーソルのホットスポットが数 px 下に出るため、
     # 行の上寄りを狙う。
-    return TEXT_Y + 2 * 16 + idx * 16 + 2
+    return ROW_Y0 + idx * ROW_H + 4
 
 
 def drag(b, src_idx, dst_idx):
-    b.mouse_to(300, row_y(src_idx))
+    b.mouse_to(500, row_y(src_idx))
     b.hmp("mouse_button 1")
     time.sleep(0.6)
-    b.mouse_to(300, row_y(dst_idx))
+    b.mouse_to(500, row_y(dst_idx))
     time.sleep(0.4)
     b.hmp("mouse_button 0")
     time.sleep(0.6)
@@ -73,9 +76,24 @@ def drag(b, src_idx, dst_idx):
 
 def main():
     os.chdir(os.path.join(HERE, ".."))
-    # 電源テスト用ディスク (管理者 PIN 1234) でログインし、
-    # 一覧が画面に収まるよう大きなサンプル群を消してから
-    # 行の位置を測る (Files は先頭 ~28 行を表示する)。
+    # Self-contained: fresh disk, install, admin PIN
+    # 1234, reboot, log in. (Previously this relied on
+    # the power-menu test disk left by an earlier run.)
+    pm.make_disk()
+    b = pm.Gui()
+    try:
+        b.wait_for("prismos> ", 40, "shell prompt")
+        b.send("install yes")
+        b.wait_for("Installed to disk", 40, "install done")
+        b.send("passwd")
+        b.wait_for("New PIN (4-16 chars): ", 20, "new PIN")
+        b.send("1234")
+        b.wait_for("Confirm PIN: ", 20, "confirm PIN")
+        b.send("1234")
+        b.wait_for("Account set.", 20, "PIN set")
+        b.cmd_output("sync")
+    finally:
+        b.stop()
     b = pm.Gui()
     try:
         b.wait_for("PrismOS login", 40, "login screen")
@@ -86,48 +104,57 @@ def main():
             b.wait_for("PIN: ", 20, "PIN prompt")
         b.send("1234")
         b.wait_for("Welcome to PrismOS.", 30, "admin login")
-        for i in range(1, 25):
-            b.cmd_output("rm vid-%02d.pv1" % i)
-        for name in ("loop.elf", "maindyn.elf", "unsup.elf",
-                     "wc.elf", "evil.elf", "evil2.elf",
-                     "evil3.elf", "libguest.so", "melody.wav",
-                     "sample.drv"):
-            b.cmd_output("rm " + name)
-        b.cmd_output("mkdir docs")
-        b.cmd_output("mkdir trash")
-        # 前回分の後始末 (あれば戻す。無ければ失敗してよい)。
-        b.cmd_output("mv docs/prism.bmp prism.bmp")
-        b.cmd_output("mv trash/doc.txt doc.txt")
+        # Work inside a fresh subfolder: the root list
+        # has grown past one screen and protected guests
+        # cannot be removed to make room.
+        for cmd in ("mkdir dragbox", "mkdir dragbox/docs",
+                    "mkdir dragbox/trash",
+                    "echo pic > dragbox/prism.bmp",
+                    "echo hello > dragbox/doc.txt"):
+            b.cmd_output(cmd)
         rows = root_rows(b)
-        bmp = rows.index("prism.bmp")
-        docs = rows.index("docs/")
-        doc = rows.index("doc.txt")
-        trash = rows.index("trash/")
-
+        box = rows.index("dragbox/")
         b.key("f2", 1.2)  # Files
-        drag(b, bmp, docs)
-        b.wait_for("drag: moved prism.bmp -> docs/prism.bmp", 20,
-                   "drag move")
-        check(True, "dragged prism.bmp into docs/")
+        b.wait_for("guisess: session started for "
+                   "app-files.elf", 20, "files session")
+        for _ in range(box):
+            b.key("down", 0.15)
+        b.key("ret", 1.0)
+        b.wait_for("files: cd dragbox", 20, "enter dragbox")
+        # Inside dragbox: parent row, then docs/, trash/
+        # and the two files in VFS order. Read the order
+        # back from the shell instead of assuming it.
         b.key("f1", 1.0)
-        b.cmd_output("cd docs")
+        b.cmd_output("cd dragbox")
+        inner = root_rows(b)
+        b.cmd_output("cd ..")
+        # +1 for the parent ("..") row in the guest.
+        bmp = inner.index("prism.bmp") + 1
+        docs = inner.index("docs/") + 1
+        doc = inner.index("doc.txt") + 1
+        trash = inner.index("trash/") + 1
+        check(max(bmp, docs, doc, trash) < 16,
+              "drag targets on screen (rows %d %d %d %d)"
+              % (bmp, docs, doc, trash))
+        b.key("f2", 1.2)
+        drag(b, bmp, docs)
+        b.wait_for("drag: moved dragbox/prism.bmp -> "
+                   "dragbox/docs/prism.bmp", 20, "drag move")
+        check(True, "dragged prism.bmp into docs/")
+        drag(b, doc, trash)
+        b.wait_for("drag: moved dragbox/doc.txt -> "
+                   "dragbox/trash/doc.txt", 20, "drag trash")
+        check(True, "dragged doc.txt onto trash/")
+        b.key("f1", 1.0)
+        b.cmd_output("cd dragbox/docs")
         out = b.cmd_output("ls")
         check("prism.bmp" in out, "docs/ contains prism.bmp")
         b.cmd_output("cd ..")
-
-        rows = root_rows(b)
-        doc = rows.index("doc.txt")
-        trash = rows.index("trash/")
-        b.key("f2", 1.2)
-        drag(b, doc, trash)
-        b.wait_for("drag: trashed doc.txt", 20, "drag trash")
-        check(True, "dragged doc.txt onto trash/")
-        b.key("f1", 1.0)
         b.cmd_output("cd trash")
         out = b.cmd_output("ls")
         check("doc.txt" in out, "trash/ contains doc.txt")
         b.cmd_output("cd ..")
-        b.cmd_output("sync")
+        b.cmd_output("cd ..")
     finally:
         b.stop()
     print("DRAG TEST PASSED")

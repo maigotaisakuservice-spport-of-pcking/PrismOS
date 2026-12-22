@@ -164,8 +164,15 @@ def main():
         print("ok: video paused after %.1f s of playback"
               % PLAY_SECONDS)
         time.sleep(1.0)
+        # Quit through the monitor so QEMU finalizes the
+        # WAV header; SIGTERM leaves zero chunk sizes.
+        hmp("quit")
         monitor_sock.close()
         monitor_sock = None
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
     except VideoAudioTestFailure as e:
         print("MISSING: %s" % e)
         failures.append(str(e))
@@ -213,10 +220,33 @@ def main():
         print("MISSING: no audio captured")
         print("VIDEO AUDIO TEST FAILED")
         return 1
-    w = wave.open(CAP, "rb")
-    ch, fr, n = w.getnchannels(), w.getframerate(), w.getnframes()
-    raw = w.readframes(n)
-    w.close()
+    try:
+        w = wave.open(CAP, "rb")
+        ch, fr, n = (w.getnchannels(), w.getframerate(),
+                     w.getnframes())
+        raw = w.readframes(n)
+        w.close()
+    except wave.Error:
+        # Some QEMU versions leave the RIFF/data chunk
+        # sizes at zero even on a clean monitor quit.
+        # The fmt chunk is still valid; derive the frame
+        # count from the file size and analyse the PCM
+        # payload directly (same checks below).
+        with open(CAP, "rb") as f:
+            blob = f.read()
+        if blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
+            print("MISSING: capture is not a WAVE file")
+            return 1
+        ch = struct.unpack_from("<H", blob, 22)[0]
+        fr = struct.unpack_from("<I", blob, 24)[0]
+        bits = struct.unpack_from("<H", blob, 34)[0]
+        data_at = blob.find(b"data", 36)
+        if ch == 0 or fr == 0 or bits != 16 or data_at < 0:
+            print("MISSING: capture fmt chunk unreadable")
+            return 1
+        raw = blob[data_at + 8:]
+        raw = raw[:len(raw) - (len(raw) % (2 * ch))]
+        n = len(raw) // (2 * ch)
     vals = struct.unpack("<%dh" % (n * ch), raw)
     mono = [(vals[i] + vals[i + 1]) // 2 if ch == 2 else vals[i]
             for i in range(0, len(vals), ch)]

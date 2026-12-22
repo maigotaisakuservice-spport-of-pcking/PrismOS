@@ -135,17 +135,20 @@ def main() -> int:
         print("ok: screendump 1024x768")
 
         # 壁紙: 上は濃い青、下は紫。黒一色でないこと。
-        top = pixel(px, 512, 20)
-        mid = pixel(px, 512, 360)
-        bot = pixel(px, 512, 700)
+        # The terminal window covers the centre; sample
+        # the wallpaper gradient at the left margin.
+        top = pixel(px, 8, 8)
+        mid = pixel(px, 8, 360)
+        bot = pixel(px, 8, 712)
         print("ok: wallpaper top=%s mid=%s bottom=%s" % (top, mid, bot))
         if top[2] < 30 or bot[0] < 60 or bot[2] < 150:
             raise ScreenTestFailure(
                 "壁紙のグラデーションが想定と違います "
                 "(top=%s bottom=%s)" % (top, bot)
             )
-        # ひし形: プリズム色 (76,194,255) の画素が中央にある。
-        n_prism = count_color(px, 300, 190, 730, 530, (76, 194, 255))
+        # Terminal window border in prism colour
+        # (76,194,255) along the top edge.
+        n_prism = count_color(px, 16, 16, 1008, 18, (76, 194, 255))
         print("ok: prism pixels=%d" % n_prism)
         if n_prism < 500:
             raise ScreenTestFailure(
