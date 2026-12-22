@@ -1636,7 +1636,7 @@ static int64_t sys_gui_files(uint64_t ptr) {
     compat_gui_files a = *(const compat_gui_files *)(uintptr_t)ptr;
     a.name[sizeof(a.name) - 1] = '\0';
     a.name2[sizeof(a.name2) - 1] = '\0';
-    if (a.op > COMPAT_GUI_FILES_READ_RAW) {
+    if (a.op > COMPAT_GUI_FILES_DRAG_DROP) {
         return -COMPAT_EINVAL;
     }
     /* 保護ファイルはゲスト経由で読み書き・削除できない。
@@ -1653,6 +1653,8 @@ static int64_t sys_gui_files(uint64_t ptr) {
     case COMPAT_GUI_FILES_DELETE:
     case COMPAT_GUI_FILES_DELETE_DIR:
     case COMPAT_GUI_FILES_RUN_APP:
+    case COMPAT_GUI_FILES_DRAG_BEGIN:
+    case COMPAT_GUI_FILES_DRAG_DROP:
         if (compat_path_protected(a.name)) {
             return -COMPAT_EACCES;
         }

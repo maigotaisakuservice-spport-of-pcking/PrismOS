@@ -610,6 +610,8 @@ typedef struct {
 #define COMPAT_GUI_FILES_DELETE_DIR 11  /* 空フォルダの削除 */
 #define COMPAT_GUI_FILES_RUN_APP 12     /* 互換アプリ実行予約 */
 #define COMPAT_GUI_FILES_READ_RAW 13    /* 無変換の読み取り */
+#define COMPAT_GUI_FILES_DRAG_BEGIN 14 /* ドラッグ開始 (name) */
+#define COMPAT_GUI_FILES_DRAG_DROP 15  /* 落下 (name/index/cap/len/name2) */
 
 /* GUI_FILES の受け渡し用。一覧・選択・描画はゲスト側、
  * 副作用のある操作の実行はシェル側 (フック) が内蔵版と
@@ -634,7 +636,11 @@ typedef struct {
     uint32_t len;    /* out: READ で写した長さ */
     uint64_t total;  /* out: READ の変換後の全長 */
     char name[64];   /* in/out: 対象の名前 (フルパス) */
-    char name2[64];  /* in: RENAME/COPY の行き先 */
+    char name2[64];  /* in: RENAME/COPY の行き先 /
+                      * DRAG_DROP の宛先フォルダ */
+    /* DRAG_DROP: index = 落下種別 (0 = Dock 座標、
+     * 1 = フォルダ name2、2 = ゴミ箱)、cap/len =
+     * 内容相対の落下座標 (int32 として読む)。 */
 } compat_gui_files;
 
 /* GUI_IME の操作番号。 */
