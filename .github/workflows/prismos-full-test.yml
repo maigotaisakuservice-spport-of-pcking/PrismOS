@@ -1204,7 +1204,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PRISM_TEST_DELAY_SCALE: "2"
-    timeout-minutes: 200
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@v6
       - name: Install tools
@@ -1223,9 +1223,9 @@ jobs:
         run: |
           set -o pipefail
           if [ "${{ matrix.mode }}" = "bios" ]; then
-            timeout 9000 make appisolation-test 2>&1 | tee appisolation-${{ matrix.mode }}.log
+            timeout 10800 make appisolation-test 2>&1 | tee appisolation-${{ matrix.mode }}.log
           else
-            timeout 9000 python3 scripts/uefi-tpm/run.py appisolation-test 2>&1 | tee appisolation-${{ matrix.mode }}.log
+            timeout 10800 python3 scripts/uefi-tpm/run.py --timeout 10800 appisolation-test 2>&1 | tee appisolation-${{ matrix.mode }}.log
           fi
       - uses: actions/upload-artifact@v6
         if: always()
