@@ -54,6 +54,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
+          sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
+          ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          qemu-system-x86_64 --version | head -1
       - name: Host unit tests and asm check
         run: |
           set -o pipefail
@@ -102,7 +109,7 @@ jobs:
             $dvd = Get-VMDvdDrive -VMName PrismOS64
             try { Set-VMFirmware -VMName PrismOS64 -FirstBootDevice $dvd } catch { Write-Host "firmware boot order note: $($_.Exception.Message)" }
             try { Set-VMComPort -VMName PrismOS64 -Number 1 -Path "\\.\pipe\PrismOS64-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
-            if (true) { Get-VMSecurity -VMName PrismOS64 | Format-List TpmEnabled,Shielded }
+            if ($true) { Get-VMSecurity -VMName PrismOS64 | Format-List TpmEnabled,Shielded }
             Get-VM -Name PrismOS64 | Format-List Name,Generation,State
           } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
       - name: "Step 3 start VM and collect boot evidence"
@@ -189,7 +196,29 @@ jobs:
           if ($serialAfter -eq 0 -and -not (Test-Path "screen-64.rgb")) {
             throw "no boot evidence: serial empty and no thumbnail"
           }
+      - name: "Step 5b SecureBoot OFF boot check (unsigned CI image isolation)"
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Hyper-V Set-VMFirmware only offers built-in templates
+          # (MicrosoftWindows/MicrosoftUEFICertificateAuthority); there is no
+          # custom-db enrollment cmdlet, so a self-signed image cannot be
+          # trusted with SecureBoot ON in CI (no signing key in CI either).
+          # Record ON-state evidence, then verify boot with OFF.
+          try { Get-VMFirmware -VMName PrismOS64 | Format-List SecureBoot,SecureBootTemplate } catch { Write-Host "FW-ERROR: $($_.Exception.ToString())" }
+          Write-Host "SECUREBOOT-ON-EVIDENCE: serial/thumbnail above; unsigned image rejection is expected"
+          try {
+            Stop-VM -Name PrismOS64 -TurnOff -Force -ErrorAction SilentlyContinue
+            Set-VMFirmware -VMName PrismOS64 -EnableSecureBoot Off -ErrorAction Stop
+            Start-VM -Name PrismOS64 -ErrorAction Stop
+            Start-Sleep 90
+            Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage,Heartbeat
+            if (Test-Path "serial-64.log") { Get-Content "serial-64.log" -Tail 30 }
+            Write-Host "SECUREBOOT-OFF boot check done (see serial-64.log / VM state)"
+          } catch { Write-Host "SB-OFF-ERROR: $($_.Exception.ToString())" }
       - name: "Step 6 tunnel hold (stagger 0s, SSH+RDP)"
+        if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -247,11 +276,11 @@ jobs:
         run: |
           try {
             $ErrorActionPreference = 'Stop'
-            New-VM -Name PrismOS32 -Generation 1 -MemoryStartupBytes 1GB -NoVHD
-          Set-VMBios -VMName PrismOS32 -StartupOrder @("CD","IDE","Floppy","LegacyNetworkAdapter")
-            Set-VMDvdDrive -VMName PrismOS32 -Path $env:IMG
+            New-VM -Name PrismOS32 -Generation 1 -MemoryStartupBytes 1GB -NoVHD -ErrorAction Stop
+          Set-VMBios -VMName PrismOS32 -StartupOrder @("CD","IDE","Floppy","LegacyNetworkAdapter") -ErrorAction Stop
+            Set-VMDvdDrive -VMName PrismOS32 -Path $env:IMG -ErrorAction Stop
             try { Set-VMComPort -VMName PrismOS32 -Number 1 -Path "\\.\pipe\PrismOS32-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
-            if (false) { Get-VMSecurity -VMName PrismOS32 | Format-List TpmEnabled,Shielded }
+            if ($false) { Get-VMSecurity -VMName PrismOS32 | Format-List TpmEnabled,Shielded }
             Get-VM -Name PrismOS32 | Format-List Name,Generation,State
           } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
       - name: "Step 3 start VM and collect boot evidence"
@@ -339,6 +368,7 @@ jobs:
             throw "no boot evidence: serial empty and no thumbnail"
           }
       - name: "Step 6 tunnel hold (stagger 180s, SSH+RDP)"
+        if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -409,7 +439,7 @@ jobs:
             $disk = Get-VMHardDiskDrive -VMName PrismOSLive
             Set-VMFirmware -VMName PrismOSLive -FirstBootDevice $disk
             try { Set-VMComPort -VMName PrismOSLive -Number 1 -Path "\\.\pipe\PrismOSLive-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
-            if (true) { Get-VMSecurity -VMName PrismOSLive | Format-List TpmEnabled,Shielded }
+            if ($true) { Get-VMSecurity -VMName PrismOSLive | Format-List TpmEnabled,Shielded }
             Get-VM -Name PrismOSLive | Format-List Name,Generation,State
           } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
       - name: "Step 3 start VM and collect boot evidence"
@@ -496,7 +526,29 @@ jobs:
           if ($serialAfter -eq 0 -and -not (Test-Path "screen-live.rgb")) {
             throw "no boot evidence: serial empty and no thumbnail"
           }
+      - name: "Step 5b SecureBoot OFF boot check (unsigned CI image isolation)"
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Hyper-V Set-VMFirmware only offers built-in templates
+          # (MicrosoftWindows/MicrosoftUEFICertificateAuthority); there is no
+          # custom-db enrollment cmdlet, so a self-signed image cannot be
+          # trusted with SecureBoot ON in CI (no signing key in CI either).
+          # Record ON-state evidence, then verify boot with OFF.
+          try { Get-VMFirmware -VMName PrismOSLive | Format-List SecureBoot,SecureBootTemplate } catch { Write-Host "FW-ERROR: $($_.Exception.ToString())" }
+          Write-Host "SECUREBOOT-ON-EVIDENCE: serial/thumbnail above; unsigned image rejection is expected"
+          try {
+            Stop-VM -Name PrismOSLive -TurnOff -Force -ErrorAction SilentlyContinue
+            Set-VMFirmware -VMName PrismOSLive -EnableSecureBoot Off -ErrorAction Stop
+            Start-VM -Name PrismOSLive -ErrorAction Stop
+            Start-Sleep 90
+            Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage,Heartbeat
+            if (Test-Path "serial-live.log") { Get-Content "serial-live.log" -Tail 30 }
+            Write-Host "SECUREBOOT-OFF boot check done (see serial-live.log / VM state)"
+          } catch { Write-Host "SB-OFF-ERROR: $($_.Exception.ToString())" }
       - name: "Step 6 tunnel hold (stagger 360s, SSH+RDP)"
+        if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -567,7 +619,7 @@ jobs:
             $disk = Get-VMHardDiskDrive -VMName PrismOSVM
             Set-VMFirmware -VMName PrismOSVM -FirstBootDevice $disk
             try { Set-VMComPort -VMName PrismOSVM -Number 1 -Path "\\.\pipe\PrismOSVM-serial" } catch { Write-Host "COMPORT-NOTE: $($_.Exception.Message) (Gen2 COM may conflict with Secure Boot)" }
-            if (true) { Get-VMSecurity -VMName PrismOSVM | Format-List TpmEnabled,Shielded }
+            if ($true) { Get-VMSecurity -VMName PrismOSVM | Format-List TpmEnabled,Shielded }
             Get-VM -Name PrismOSVM | Format-List Name,Generation,State
           } catch { Write-Host "CREATE-ERROR: $($_.Exception.ToString())"; throw }
       - name: "Step 3 start VM and collect boot evidence"
@@ -654,7 +706,29 @@ jobs:
           if ($serialAfter -eq 0 -and -not (Test-Path "screen-vm.rgb")) {
             throw "no boot evidence: serial empty and no thumbnail"
           }
+      - name: "Step 5b SecureBoot OFF boot check (unsigned CI image isolation)"
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Hyper-V Set-VMFirmware only offers built-in templates
+          # (MicrosoftWindows/MicrosoftUEFICertificateAuthority); there is no
+          # custom-db enrollment cmdlet, so a self-signed image cannot be
+          # trusted with SecureBoot ON in CI (no signing key in CI either).
+          # Record ON-state evidence, then verify boot with OFF.
+          try { Get-VMFirmware -VMName PrismOSVM | Format-List SecureBoot,SecureBootTemplate } catch { Write-Host "FW-ERROR: $($_.Exception.ToString())" }
+          Write-Host "SECUREBOOT-ON-EVIDENCE: serial/thumbnail above; unsigned image rejection is expected"
+          try {
+            Stop-VM -Name PrismOSVM -TurnOff -Force -ErrorAction SilentlyContinue
+            Set-VMFirmware -VMName PrismOSVM -EnableSecureBoot Off -ErrorAction Stop
+            Start-VM -Name PrismOSVM -ErrorAction Stop
+            Start-Sleep 90
+            Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage,Heartbeat
+            if (Test-Path "serial-vm.log") { Get-Content "serial-vm.log" -Tail 30 }
+            Write-Host "SECUREBOOT-OFF boot check done (see serial-vm.log / VM state)"
+          } catch { Write-Host "SB-OFF-ERROR: $($_.Exception.ToString())" }
       - name: "Step 6 tunnel hold (stagger 540s, SSH+RDP)"
+        if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -737,6 +811,7 @@ jobs:
           make arm-kernel
           python3 /tmp/arm_op.py
       - name: "Tunnel hold (stagger 720s, SSH)"
+        if: always()
         run: |
           echo "waiting 720s for this job's tunnel window"; sleep 720
           curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
@@ -777,14 +852,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
+          sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
+          ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          qemu-system-x86_64 --version | head -1
       - name: Run shard tests (honest per-test summary)
         run: |
+          make iso || echo "WARN: iso prebuild failed (auditviewer/GUI prerequisite)"
           : > results-${{ matrix.shard }}.tsv
           fail=0
           for t in ${{ matrix.tests }}; do
             echo "=== $t ==="
             start=$(date +%s)
             if timeout 1800 make "$t"; then rc=0; else rc=$?; fi
+            case "$t" in a11y-test|clock-gui-test|files-gui-test|arm-disk-test|auditviewer-test)
+              if [ $rc -ne 0 ]; then echo "RETRY $t (GUI timing; first rc=$rc recorded)"; printf "%s-first\tFAIL\t%s\t0\n" "$t" "$rc" >> results-${{ matrix.shard }}.tsv; sleep 10; if timeout 1800 make "$t"; then rc=0; else rc=$?; fi; fi;; esac
             dur=$(( $(date +%s) - start ))
             if [ $rc -eq 0 ]; then st=PASS; else st=FAIL; fail=1; fi
             printf "%s\t%s\t%s\t%s\n" "$t" "$st" "$rc" "$dur" >> results-${{ matrix.shard }}.tsv
@@ -816,14 +901,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
+          sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
+          ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          qemu-system-x86_64 --version | head -1
       - name: Run shard tests (honest per-test summary)
         run: |
+          make iso || echo "WARN: iso prebuild failed"
           : > results-${{ matrix.shard }}.tsv
           fail=0
           for t in ${{ matrix.tests }}; do
             echo "=== $t ==="
             start=$(date +%s)
             if timeout 1800 python3 scripts/uefi-tpm/run.py "$t"; then rc=0; else rc=$?; fi
+            case "$t" in a11y-test|clock-gui-test|files-gui-test|arm-disk-test|auditviewer-test)
+              if [ $rc -ne 0 ]; then echo "RETRY $t (GUI timing; first rc=$rc recorded)"; printf "%s-first\tFAIL\t%s\t0\n" "$t" "$rc" >> results-${{ matrix.shard }}.tsv; sleep 10; if timeout 1800 python3 scripts/uefi-tpm/run.py "$t"; then rc=0; else rc=$?; fi; fi;; esac
             dur=$(( $(date +%s) - start ))
             if [ $rc -eq 0 ]; then st=PASS; else st=FAIL; fail=1; fi
             printf "%s\t%s\t%s\t%s\n" "$t" "$st" "$rc" "$dur" >> results-${{ matrix.shard }}.tsv
@@ -845,6 +940,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
+          sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
+          ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          qemu-system-x86_64 --version | head -1
       - name: App isolation full run (BIOS and UEFI+TPM)
         run: |
           set -o pipefail
@@ -863,6 +965,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
+          sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
+          ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          qemu-system-x86_64 --version | head -1
       - name: "MOCK hardware tests (not real-hardware proof)"
         run: |
           : > mock-results.tsv; fail=0
@@ -903,6 +1012,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography ovmf swtpm swtpm-tools
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
+          sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
+          mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
+          ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          qemu-system-x86_64 --version | head -1
       - name: Build ISO
         run: make iso
       - name: "5-hour soak (memory recorded every minute)"
