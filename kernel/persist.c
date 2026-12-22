@@ -923,10 +923,81 @@ int persist_installed(void) {
     return disk_installed;
 }
 
+/* 組み込みファイルの削除記録。未改変の組み込みはディスクに
+ * 書かないため、ディスクに無いだけでは「利用者が消した」
+ * のか「書いていないだけ」か区別できない。消した名前を
+ * この平文ファイルに残し、読み込み時の復元から外す。 */
+#define BUILTIN_DELETED_FILE ".builtin-deleted"
+
+static int vfs_profile_minimal(void) {
+    size_t len = 0;
+    const char *data = vfs_read_ptr("settings.txt", &len);
+    if (data == NULL || len >= 8192) {
+        return 0;
+    }
+    static char buf[8192];
+    for (size_t i = 0; i < len; i++) {
+        buf[i] = data[i];
+    }
+    buf[len] = '\0';
+    prism_settings s;
+    settings_defaults(&s);
+    if (!settings_parse(&s, buf, len)) {
+        return 0;
+    }
+    return s.install_profile;
+}
+
+static void update_builtin_deleted(int minimal) {
+    int eff_minimal = minimal || vfs_profile_minimal();
+    static char list[8192];
+    size_t pos = 0;
+    int total = vfs_builtin_count();
+    for (int i = 0; i < total; i++) {
+        const char *name = vfs_builtin_name(i);
+        if (name == NULL || vfs_exists(name) ||
+            !install_include_file(name, eff_minimal)) {
+            continue;
+        }
+        /* 分離アプリのゲストは削除対象ではないので
+         * 記録しない (消えていても次回起動で戻る)。 */
+        size_t nl0 = strlen(name);
+        if (nl0 >= 9 && name[0] == 'a' && name[1] == 'p' &&
+            name[2] == 'p' && name[3] == '-' &&
+            name[nl0 - 4] == '.' && name[nl0 - 3] == 'e' &&
+            name[nl0 - 2] == 'l' && name[nl0 - 1] == 'f') {
+            continue;
+        }
+        size_t nl = strlen(name);
+        if (pos + nl + 1 >= sizeof(list)) {
+            break;
+        }
+        for (size_t j = 0; j < nl; j++) {
+            list[pos++] = name[j];
+        }
+        list[pos++] = '\n';
+    }
+    size_t have_len = 0;
+    const char *have =
+        vfs_read_ptr(BUILTIN_DELETED_FILE, &have_len);
+    if (pos == 0) {
+        if (have != NULL) {
+            vfs_delete(BUILTIN_DELETED_FILE);
+        }
+        return;
+    }
+    if (have != NULL && have_len == pos &&
+        memcmp(have, list, pos) == 0) {
+        return;
+    }
+    vfs_write(BUILTIN_DELETED_FILE, list, pos);
+}
+
 /* VFS の全ファイルをディスクに書き、ディスクにあって VFS に
  * 無いファイルをディスクから消す。minimal = 1 のときは構成
  * に入るファイルだけを書き、それ以外はディスクから消す。 */
 static int sync_filtered(int minimal) {
+    update_builtin_deleted(minimal);
     diskfs_dev dev = ata_dev();
     static diskfs_entry entries[DISKFS_MAX_FILES];
     int count = 0;
@@ -936,7 +1007,7 @@ static int sync_filtered(int minimal) {
     for (int i = 0; i < count; i++) {
         if (!vfs_exists(entries[i].name) ||
             !install_include_file(entries[i].name, minimal) ||
-            vfs_is_unmodified_app_guest(entries[i].name)) {
+            vfs_is_unmodified_builtin(entries[i].name)) {
             if (!key_active && entries[i].encrypted) {
                 continue; /* 暗号文は鍵が無い間は消さない */
             }
@@ -991,6 +1062,7 @@ static int sync_filtered(int minimal) {
             strcmp(name, "preaudit.log") == 0 ||
             strcmp(name, "users.txt") == 0 ||
             strcmp(name, "remote.lock") == 0 ||
+            strcmp(name, BUILTIN_DELETED_FILE) == 0 ||
             strcmp(name, ".usbkeys") == 0) {
             wdev = ata_dev_plain();
         }
@@ -1161,21 +1233,72 @@ int persist_load(void) {
             loaded++;
         }
     }
-    /* 分離アプリのゲストはディスクに書き戻さない設計
-     * (第 12 バッチ: カーネルイメージの一部で、ディスクの
-     * ファイル表をゲストで埋めないため) だが、この読み込み
-     * が VFS の組み込みを全部消すため、そのままでは分離版
-     * が一切動かなくなる (内蔵版への退避だけが残る)。
-     * ポリシーエディターのように内蔵版が無いアプリは
-     * 開けなくなる。ゲストは利用者が編集・削除する対象
-     * ではないので、ここで組み込みコピーから戻す。
-     * 利用者ファイルとテキストの組み込みは触らない。 */
-    {
+    /* 未改変の組み込みファイル (分離アプリのゲストも
+     * サンプルも) はディスクに書き戻さない設計だが、この
+     * 読み込みが VFS の組み込みを全部消すため、そのまま
+     * ではゲストもサンプルも消えてしまう。無い組み込みは
+     * ここで組み込みコピーから戻す。ただし利用者が消した
+     * もの (削除記録にある名前) と、最小構成では構成外の
+     * ものは戻さない。既にあるものは編集済みでも触らない。
+     * 外部メディア制限のときは組み込みを消していないので
+     * ゲスト修復だけに留める。 */
+    if (media_blocked) {
         int restored = vfs_repair_app_guests();
         if (restored > 0) {
             serial_write("[boot] disk: restored ");
             print_u64_serial((uint64_t)restored);
             serial_write_line(" app guest(s)");
+        }
+    } else {
+        static char deleted[8192];
+        size_t dpos = 0;
+        size_t tlen = 0;
+        const char *tomb =
+            vfs_read_ptr(BUILTIN_DELETED_FILE, &tlen);
+        if (tomb != NULL) {
+            if (tlen >= sizeof(deleted)) {
+                tlen = sizeof(deleted) - 1;
+            }
+            for (size_t i = 0; i < tlen; i++) {
+                deleted[dpos++] = tomb[i];
+            }
+        }
+        if (vfs_profile_minimal()) {
+            int total = vfs_builtin_count();
+            for (int i = 0; i < total; i++) {
+                const char *name = vfs_builtin_name(i);
+                if (name == NULL ||
+                    install_include_file(name, 1)) {
+                    continue;
+                }
+                /* 分離アプリのゲストは最小構成でも戻す
+                 * (表示する 4 アプリの分離版に要る)。 */
+                size_t nl0 = strlen(name);
+                if (nl0 >= 9 && name[0] == 'a' &&
+                    name[1] == 'p' && name[2] == 'p' &&
+                    name[3] == '-' &&
+                    name[nl0 - 4] == '.' &&
+                    name[nl0 - 3] == 'e' &&
+                    name[nl0 - 2] == 'l' &&
+                    name[nl0 - 1] == 'f') {
+                    continue;
+                }
+                size_t nl = strlen(name);
+                if (dpos + nl + 1 >= sizeof(deleted)) {
+                    break;
+                }
+                for (size_t j = 0; j < nl; j++) {
+                    deleted[dpos++] = name[j];
+                }
+                deleted[dpos++] = '\n';
+            }
+        }
+        int restored =
+            vfs_restore_missing_builtins(deleted, dpos);
+        if (restored > 0) {
+            serial_write("[boot] disk: restored ");
+            print_u64_serial((uint64_t)restored);
+            serial_write_line(" built-in file(s)");
         }
     }
     last_sync_seq = vfs_change_seq();
@@ -1276,15 +1399,14 @@ int persist_verify_install(int minimal) {
         if (name == NULL || !install_include_file(name, minimal)) {
             continue;
         }
-        /* 未改変の分離ゲストは sync_filtered が書き戻さない
+        /* 未改変の組み込みは sync_filtered が書き戻さない
          * (カーネルイメージの一部で、組み込みコピーが常に
          * VFS にあるため)。ディスクに無いのが正常なので、
          * 書き戻し側と同じ規則で検証対象から外す。この
-         * 規則が食い違うと、書き戻しを省略したゲストが
+         * 規則が食い違うと、書き戻しを省略したファイルが
          * 「ディスクに無い」と判定され、インストールが
-         * 常に検証失敗になっていた (第 12 バッチの書き戻し
-         * 省略と検証側の不整合。第 15 バッチの検証で発覚)。 */
-        if (vfs_is_unmodified_app_guest(name)) {
+         * 常に検証失敗になる。 */
+        if (vfs_is_unmodified_builtin(name)) {
             continue;
         }
         int found = 0;
