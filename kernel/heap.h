@@ -21,11 +21,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define HEAP_PAGES 2048 /* 2048 ページ = 8MB。VFS の全ファイル
-                        * (128 件、うち大きなファイル 4MB 級) と
+#define HEAP_PAGES 8192 /* 8192 ページ = 32MB。VFS の全ファイル
+                        * (320 件、うち大きなファイル 4MB 級。
+                        * スクリーンショット 3MB の複写も載る) と
                         * シェルの出力バッファが同時に載る大きさ。
-                        * 連続 2048 ページが取れなければ
-                        * heap_init() が 1024、512 へ落とす。 */
+                        * 連続 8192 ページが取れなければ
+                        * heap_init() が段階的に落とす。 */
 
 void heap_init(uint64_t phys_to_virt_offset);
 void *kmalloc(size_t size);

@@ -11,7 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DUPCORE_MAX_ENTRIES 192
+#define DUPCORE_MAX_ENTRIES 320 /* = PRISM_VFS_MAX_FILES: every VFS file must be scannable, user files sit after the built-ins */
 #define DUPCORE_MAX_GROUPS 64
 
 typedef struct {

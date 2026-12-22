@@ -58388,13 +58388,19 @@ static void desktop_screenshot(void) {
             b[off + 2] = (uint8_t)((rgb >> 16) & 0xFF); /* R */
         }
     }
-    if (vfs_write(name, (const char *)b, total) == 0) {
+    int shot_rc = vfs_write(name, (const char *)b, total);
+    if (shot_rc == 0) {
         persist_maybe_sync();
         serial_write("screenshot: saved ");
         serial_write_line(name);
         desktop_notify(L("Screenshot saved",
                          "スクリーンショットを保存しました"));
     } else {
+        serial_write("screenshot: failed rc=-");
+        {
+            char d[2] = { (char)('0' + (shot_rc < 0 ? -shot_rc : shot_rc)), '\0' };
+            serial_write_line(d);
+        }
         desktop_notify(L("Screenshot failed",
                          "スクリーンショットに失敗しました"));
     }

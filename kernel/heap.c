@@ -26,10 +26,10 @@ static size_t align_up_size(size_t v, size_t a) {
 }
 
 void heap_init(uint64_t phys_to_virt_offset) {
-    /* 大きなファイルを載せるため 8MB を試し、取れなければ
-     * 4MB、2MB へ落とす (起動直後は空きが多く、通常は 8MB
-     * が取れる)。 */
-    static const size_t tries[] = { HEAP_PAGES, 1024, 512 };
+    /* 大きなファイルを載せるため 32MB を試し、取れなければ
+     * 16MB、8MB、4MB、2MB へ落とす (起動直後は空きが多く、
+     * 通常は 32MB が取れる)。 */
+    static const size_t tries[] = { HEAP_PAGES, 4096, 2048, 1024, 512 };
     uint64_t phys = 0;
     size_t pages = 0;
     for (size_t i = 0; i < sizeof(tries) / sizeof(tries[0]); i++) {
