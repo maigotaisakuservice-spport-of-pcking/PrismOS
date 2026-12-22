@@ -220,6 +220,29 @@ int main(void) {
         CHECK(vfs_delete("keep.txt") == 0);
     }
 
+    /* 無い組み込みの復元: サンプルは戻り、削除記録に
+     * あるものは戻らず、編集済みの組み込みは触らない
+     * (persist_load 後の復元)。 */
+    {
+        CHECK(vfs_delete("sample.db") == 0);
+        CHECK(vfs_delete("sample.pdf") == 0);
+        CHECK(vfs_write("README.txt", "edited", 6) == 0);
+        const char *deleted = "sample.pdf\n";
+        int fixed = vfs_restore_missing_builtins(
+            deleted, strlen(deleted));
+        CHECK(fixed == 1);
+        size_t len = 0;
+        CHECK(vfs_read_ptr("sample.db", &len) != NULL &&
+              len > 0);
+        CHECK(vfs_read_ptr("sample.pdf", &len) == NULL);
+        const char *readme = vfs_read_ptr("README.txt", &len);
+        CHECK(readme != NULL && len == 6 &&
+              memcmp(readme, "edited", 6) == 0);
+        /* 後片付け: 標準の状態へ戻す。 */
+        CHECK(vfs_restore_missing_builtins(NULL, 0) == 1);
+        CHECK(vfs_repair_builtins() >= 1);
+    }
+
     /* VFS の上限 (PRISM_VFS_MAX_FILES) まで。組み込み
      * ファイルの件数は増えることがあるため、空きを
      * 数えてから満杯にする。 */
