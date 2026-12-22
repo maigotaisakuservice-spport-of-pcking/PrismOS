@@ -53,8 +53,9 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -120,6 +121,7 @@ jobs:
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Create($out)
@@ -133,6 +135,9 @@ jobs:
               $fs.Close(); $srv.Close()
             } catch { "serial reader error: $_" | Out-File $out.err }
           } -ArgumentList "PrismOS64-serial","$PWD\serial-64.log"
+          # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+          for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-64.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+          Write-Host "serial pipe ready=$(Test-Path "serial-64.log.ready")"
           try { Start-VM -Name PrismOS64 } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
           Start-Sleep 90
           Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
@@ -145,7 +150,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-64.rgb", $thumb.ImageData)
@@ -177,7 +182,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-64-after.rgb", $thumb.ImageData)
@@ -214,10 +219,12 @@ jobs:
           try { Get-VMFirmware -VMName PrismOS64 | Format-List SecureBoot,SecureBootTemplate } catch { Write-Host "FW-ERROR: $($_.Exception.ToString())" }
           Write-Host "SECUREBOOT-ON-EVIDENCE: serial/thumbnail above; unsigned image rejection is expected"
           $serialBeforeOff = if (Test-Path "serial-64.log") { (Get-Item "serial-64.log").Length } else { 0 }
+          Remove-Item "serial-*.log.ready" -ErrorAction SilentlyContinue
           $reader2 = Start-Job -ScriptBlock {
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Open($out,[IO.FileMode]::Append)
@@ -234,6 +241,9 @@ jobs:
           try {
             Stop-VM -Name PrismOS64 -TurnOff -Force -ErrorAction SilentlyContinue
             Set-VMFirmware -VMName PrismOS64 -EnableSecureBoot Off -ErrorAction Stop
+            # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+            for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-64.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+            Write-Host "serial pipe ready=$(Test-Path "serial-64.log.ready")"
             Start-VM -Name PrismOS64 -ErrorAction Stop
             Start-Sleep 120
             Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage,Heartbeat
@@ -242,7 +252,7 @@ jobs:
               $vmc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS64'"
               $settings = Get-CimAssociatedInstance -InputObject $vmc -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
               $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-              $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+              $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
               if ($thumb.ImageData) { [IO.File]::WriteAllBytes("$PWD\screen-64-sboff.rgb", $thumb.ImageData); Write-Host "sboff thumbnail bytes=$($thumb.ImageData.Length) unique=$(($thumb.ImageData | Sort-Object -Unique).Count)" }
             } catch { Write-Host "SBOFF-THUMBNAIL-ERROR: $($_.Exception.ToString())" }
             $serialAfterOff = if (Test-Path "serial-64.log") { (Get-Item "serial-64.log").Length } else { 0 }
@@ -271,13 +281,17 @@ jobs:
           Write-Host "holding VM 180s for operator connection"
           Start-Sleep 180
           Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage
+      - name: "Step 7 list evidence files"
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: evidence-64
           path: |
             screen-64*.rgb
-            serial-64.log
+            serial-64.log*
           if-no-files-found: warn
 
   win32-bios:
@@ -326,6 +340,7 @@ jobs:
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Create($out)
@@ -339,6 +354,9 @@ jobs:
               $fs.Close(); $srv.Close()
             } catch { "serial reader error: $_" | Out-File $out.err }
           } -ArgumentList "PrismOS32-serial","$PWD\serial-32.log"
+          # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+          for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-32.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+          Write-Host "serial pipe ready=$(Test-Path "serial-32.log.ready")"
           try { Start-VM -Name PrismOS32 } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
           Start-Sleep 90
           Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
@@ -351,7 +369,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS32'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-32.rgb", $thumb.ImageData)
@@ -383,7 +401,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOS32'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-32-after.rgb", $thumb.ImageData)
@@ -424,13 +442,17 @@ jobs:
           Write-Host "holding VM 180s for operator connection"
           Start-Sleep 180
           Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage
+      - name: "Step 7 list evidence files"
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: evidence-32
           path: |
             screen-32*.rgb
-            serial-32.log
+            serial-32.log*
           if-no-files-found: warn
 
   usb-live-tpm-uefi:
@@ -492,6 +514,7 @@ jobs:
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Create($out)
@@ -505,6 +528,9 @@ jobs:
               $fs.Close(); $srv.Close()
             } catch { "serial reader error: $_" | Out-File $out.err }
           } -ArgumentList "PrismOSLive-serial","$PWD\serial-live.log"
+          # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+          for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-live.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+          Write-Host "serial pipe ready=$(Test-Path "serial-live.log.ready")"
           try { Start-VM -Name PrismOSLive } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
           Start-Sleep 90
           Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
@@ -517,7 +543,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-live.rgb", $thumb.ImageData)
@@ -549,7 +575,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-live-after.rgb", $thumb.ImageData)
@@ -586,10 +612,12 @@ jobs:
           try { Get-VMFirmware -VMName PrismOSLive | Format-List SecureBoot,SecureBootTemplate } catch { Write-Host "FW-ERROR: $($_.Exception.ToString())" }
           Write-Host "SECUREBOOT-ON-EVIDENCE: serial/thumbnail above; unsigned image rejection is expected"
           $serialBeforeOff = if (Test-Path "serial-live.log") { (Get-Item "serial-live.log").Length } else { 0 }
+          Remove-Item "serial-*.log.ready" -ErrorAction SilentlyContinue
           $reader2 = Start-Job -ScriptBlock {
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Open($out,[IO.FileMode]::Append)
@@ -606,6 +634,9 @@ jobs:
           try {
             Stop-VM -Name PrismOSLive -TurnOff -Force -ErrorAction SilentlyContinue
             Set-VMFirmware -VMName PrismOSLive -EnableSecureBoot Off -ErrorAction Stop
+            # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+            for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-live.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+            Write-Host "serial pipe ready=$(Test-Path "serial-live.log.ready")"
             Start-VM -Name PrismOSLive -ErrorAction Stop
             Start-Sleep 120
             Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage,Heartbeat
@@ -614,7 +645,7 @@ jobs:
               $vmc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSLive'"
               $settings = Get-CimAssociatedInstance -InputObject $vmc -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
               $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-              $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+              $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
               if ($thumb.ImageData) { [IO.File]::WriteAllBytes("$PWD\screen-live-sboff.rgb", $thumb.ImageData); Write-Host "sboff thumbnail bytes=$($thumb.ImageData.Length) unique=$(($thumb.ImageData | Sort-Object -Unique).Count)" }
             } catch { Write-Host "SBOFF-THUMBNAIL-ERROR: $($_.Exception.ToString())" }
             $serialAfterOff = if (Test-Path "serial-live.log") { (Get-Item "serial-live.log").Length } else { 0 }
@@ -643,13 +674,17 @@ jobs:
           Write-Host "holding VM 180s for operator connection"
           Start-Sleep 180
           Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage
+      - name: "Step 7 list evidence files"
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: evidence-live
           path: |
             screen-live*.rgb
-            serial-live.log
+            serial-live.log*
           if-no-files-found: warn
 
   vm-image-tpm-uefi:
@@ -711,6 +746,7 @@ jobs:
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Create($out)
@@ -724,6 +760,9 @@ jobs:
               $fs.Close(); $srv.Close()
             } catch { "serial reader error: $_" | Out-File $out.err }
           } -ArgumentList "PrismOSVM-serial","$PWD\serial-vm.log"
+          # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+          for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-vm.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+          Write-Host "serial pipe ready=$(Test-Path "serial-vm.log.ready")"
           try { Start-VM -Name PrismOSVM } catch { Write-Host "START-ERROR: $($_.Exception.ToString())"; throw }
           Start-Sleep 90
           Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage,MemoryAssigned,Heartbeat
@@ -736,7 +775,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-vm.rgb", $thumb.ImageData)
@@ -768,7 +807,7 @@ jobs:
             $vm = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
             $settings = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
             $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+            $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
             Write-Host "thumbnail ReturnValue=$($thumb.ReturnValue)"
             if ($thumb.ImageData) {
               [IO.File]::WriteAllBytes("$PWD\screen-vm-after.rgb", $thumb.ImageData)
@@ -805,10 +844,12 @@ jobs:
           try { Get-VMFirmware -VMName PrismOSVM | Format-List SecureBoot,SecureBootTemplate } catch { Write-Host "FW-ERROR: $($_.Exception.ToString())" }
           Write-Host "SECUREBOOT-ON-EVIDENCE: serial/thumbnail above; unsigned image rejection is expected"
           $serialBeforeOff = if (Test-Path "serial-vm.log") { (Get-Item "serial-vm.log").Length } else { 0 }
+          Remove-Item "serial-*.log.ready" -ErrorAction SilentlyContinue
           $reader2 = Start-Job -ScriptBlock {
             param($pipe,$out)
             try {
               $srv = New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::In)
+              [IO.File]::WriteAllText("$out.ready","ready")
               $srv.WaitForConnection()
               $buf = New-Object byte[] 4096
               $fs = [IO.File]::Open($out,[IO.FileMode]::Append)
@@ -825,6 +866,9 @@ jobs:
           try {
             Stop-VM -Name PrismOSVM -TurnOff -Force -ErrorAction SilentlyContinue
             Set-VMFirmware -VMName PrismOSVM -EnableSecureBoot Off -ErrorAction Stop
+            # Serial pipe server must exist before VM start (Start-Job is async; racing it loses COM1).
+            for ($i=0; $i -lt 60; $i++) { if (Test-Path "serial-vm.log.ready") { break }; Start-Sleep -Milliseconds 500 }
+            Write-Host "serial pipe ready=$(Test-Path "serial-vm.log.ready")"
             Start-VM -Name PrismOSVM -ErrorAction Stop
             Start-Sleep 120
             Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage,Heartbeat
@@ -833,7 +877,7 @@ jobs:
               $vmc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "ElementName='PrismOSVM'"
               $settings = Get-CimAssociatedInstance -InputObject $vmc -ResultClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
               $svc = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService
-              $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]1280; HeightPixels = [uint16]800 }
+              $thumb = Invoke-CimMethod -InputObject $svc -MethodName GetVirtualSystemThumbnailImage -Arguments @{ TargetSystem = [ciminstance]$settings; WidthPixels = [uint16]320; HeightPixels = [uint16]240 }
               if ($thumb.ImageData) { [IO.File]::WriteAllBytes("$PWD\screen-vm-sboff.rgb", $thumb.ImageData); Write-Host "sboff thumbnail bytes=$($thumb.ImageData.Length) unique=$(($thumb.ImageData | Sort-Object -Unique).Count)" }
             } catch { Write-Host "SBOFF-THUMBNAIL-ERROR: $($_.Exception.ToString())" }
             $serialAfterOff = if (Test-Path "serial-vm.log") { (Get-Item "serial-vm.log").Length } else { 0 }
@@ -862,13 +906,17 @@ jobs:
           Write-Host "holding VM 180s for operator connection"
           Start-Sleep 180
           Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage
+      - name: "Step 7 list evidence files"
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: evidence-vm
           path: |
             screen-vm*.rgb
-            serial-vm.log
+            serial-vm.log*
           if-no-files-found: warn
 
   arm-uefi:
@@ -936,6 +984,10 @@ jobs:
           sleep 20
           grep -E "trycloudflare" tunnel-arm.log || cat tunnel-arm.log
           echo "holding 180s for operator connection"; sleep 180
+      - name: "Step 7 list evidence files"
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -948,6 +1000,8 @@ jobs:
 
   qemu-full:
     runs-on: ubuntu-latest
+    env:
+      PRISM_TEST_DELAY_SCALE: "2"
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -966,8 +1020,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1019,6 +1074,8 @@ jobs:
 
   uefi-tpm-full:
     runs-on: ubuntu-latest
+    env:
+      PRISM_TEST_DELAY_SCALE: "2"
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -1035,8 +1092,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1088,14 +1146,17 @@ jobs:
 
   appisolation-long:
     runs-on: ubuntu-latest
+    env:
+      PRISM_TEST_DELAY_SCALE: "2"
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v6
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1113,14 +1174,17 @@ jobs:
 
   mock-hw:
     runs-on: ubuntu-latest
+    env:
+      PRISM_TEST_DELAY_SCALE: "2"
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1185,8 +1249,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=42" virt-firmware sbsigntool 2>/dev/null || python3 -m pip install --user --upgrade "cryptography>=42" virt-firmware || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
