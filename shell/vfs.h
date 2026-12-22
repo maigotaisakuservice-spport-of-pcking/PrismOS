@@ -87,6 +87,18 @@ int vfs_delete(const char *name);
 int vfs_repair_builtins(void);
 int vfs_repair_app_guests(void);
 
+/* 組み込みファイルの名前一覧 (削除記録の作成用)。 */
+int vfs_builtin_count(void);
+const char *vfs_builtin_name(int index);
+
+/* 無い組み込みファイルだけを組み込みコピーから戻す
+ * (ディスク読み込み後用)。既にあるものは中身が組み込みと
+ * 違っても触らない (利用者が編集した版を守る)。
+ * deleted は改行区切りの名前一覧で、そこにあるものは
+ * 利用者が消したものとして戻さない。戻した数を返す。 */
+int vfs_restore_missing_builtins(const char *deleted,
+                                 size_t deleted_len);
+
 /* 組み込みファイルかどうか。1 = 組み込み、0 = ユーザーのファイル。 */
 int vfs_is_builtin(const char *name);
 

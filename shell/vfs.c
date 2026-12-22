@@ -949,6 +949,91 @@ int vfs_repair_app_guests(void) {
     return fixed;
 }
 
+int vfs_builtin_count(void) {
+    return (int)(sizeof(builtin_texts) /
+                 sizeof(builtin_texts[0])) +
+           (int)(sizeof(builtin_bins) /
+                 sizeof(builtin_bins[0]));
+}
+
+const char *vfs_builtin_name(int index) {
+    int texts = (int)(sizeof(builtin_texts) /
+                      sizeof(builtin_texts[0]));
+    if (index < 0) {
+        return NULL;
+    }
+    if (index < texts) {
+        return builtin_texts[index].name;
+    }
+    index -= texts;
+    if (index < (int)(sizeof(builtin_bins) /
+                      sizeof(builtin_bins[0]))) {
+        return builtin_bins[index].name;
+    }
+    return NULL;
+}
+
+static int name_in_list(const char *name, const char *list,
+                        size_t list_len) {
+    size_t nl = vfs_len(name);
+    size_t i = 0;
+    while (i < list_len) {
+        size_t j = i;
+        while (j < list_len && list[j] != '\n') {
+            j++;
+        }
+        if (j - i == nl) {
+            size_t k = 0;
+            while (k < nl && list[i + k] == name[k]) {
+                k++;
+            }
+            if (k == nl) {
+                return 1;
+            }
+        }
+        i = j + 1;
+    }
+    return 0;
+}
+
+int vfs_restore_missing_builtins(const char *deleted,
+                                 size_t deleted_len) {
+    if (vfs_alloc == NULL) {
+        return -1;
+    }
+    int fixed = 0;
+    for (size_t i = 0;
+         i < sizeof(builtin_texts) / sizeof(builtin_texts[0]);
+         i++) {
+        const char *name = builtin_texts[i].name;
+        if (vfs_exists(name) ||
+            (deleted != NULL &&
+             name_in_list(name, deleted, deleted_len))) {
+            continue;
+        }
+        if (vfs_write(name, builtin_texts[i].text,
+                      vfs_len(builtin_texts[i].text)) == 0) {
+            fixed++;
+        }
+    }
+    for (size_t i = 0;
+         i < sizeof(builtin_bins) / sizeof(builtin_bins[0]);
+         i++) {
+        const char *name = builtin_bins[i].name;
+        if (vfs_exists(name) ||
+            (deleted != NULL &&
+             name_in_list(name, deleted, deleted_len))) {
+            continue;
+        }
+        if (vfs_write(name,
+                      (const char *)builtin_bins[i].data,
+                      builtin_bins[i].len) == 0) {
+            fixed++;
+        }
+    }
+    return fixed;
+}
+
 int vfs_file_count(void) {
     int n = 0;
     for (int i = 0; i < PRISM_VFS_MAX_FILES; i++) {
