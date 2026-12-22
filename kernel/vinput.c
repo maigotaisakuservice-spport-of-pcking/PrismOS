@@ -186,6 +186,7 @@ int vinput_init(uint64_t hhdm_offset) {
     vi_hhdm = hhdm_offset;
     if (!pci_find_device(0x1AF4, 0x1052, &bus, &slot, &func,
                          NULL)) {
+        serial_write_line("[vinput] device not found");
         return 0;
     }
     pci_enable_bus_master(bus, slot, func);
@@ -234,8 +235,20 @@ int vinput_init(uint64_t hhdm_offset) {
     /* イベントキュー (0) を用意する。 */
     cc16w(CC_Q_SELECT, 0);
     vi_qsize = cc16(CC_Q_SIZE);
-    if (vi_qsize == 0 || vi_qsize > 256) {
+    if (vi_qsize == 0) {
+        serial_write_line("[vinput] bad queue size");
         return 0;
+    }
+    if (vi_qsize > 256) {
+        /* Queue size is driver-settable (power of two,
+         * at most the device maximum); clamp to what
+         * the ring buffers below are sized for. */
+        cc16w(CC_Q_SIZE, 256);
+        vi_qsize = cc16(CC_Q_SIZE);
+        if (vi_qsize == 0 || vi_qsize > 256) {
+            serial_write_line("[vinput] bad queue size");
+            return 0;
+        }
     }
     vi_desc_phys = pmm_alloc_pages(2);
     vi_avail_phys = pmm_alloc_page();
@@ -243,6 +256,7 @@ int vinput_init(uint64_t hhdm_offset) {
     vi_buf_phys = pmm_alloc_page();
     if (!vi_desc_phys || !vi_avail_phys || !vi_used_phys ||
         !vi_buf_phys) {
+        serial_write_line("[vinput] alloc failed");
         return 0;
     }
     memset(phys_virt(vi_desc_phys), 0, 8192);

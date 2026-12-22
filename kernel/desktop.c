@@ -789,7 +789,11 @@ static int mouse_prev_buttons;
  * 落とせる。 */
 static int drag_pending;
 static int drag_active;
-static char drag_name[40];
+static int drag_from_guest; /* 分離版 Files のドラッグ */
+static char drag_name[64];
+static void drag_drop_to_dir(const char *dirpath,
+                             int is_trash);
+static void drag_drop_dock(int x, int y);
 static int drag_start_x;
 static int drag_start_y;
 /* Notifications: a small stack of toasts in the top-right
@@ -32080,6 +32084,54 @@ static int sess_files_io(compat_gui_files *a) {
             a->result = 1;
         }
         break;
+    case COMPAT_GUI_FILES_DRAG_BEGIN:
+        /* 分離版 Files のドラッグ開始。行の判定はゲスト
+         * (一覧の状態を持つ側)、チップ描画と落下の実行
+         * はシェル側。保護ファイルは振り分け側で拒否済み。 */
+        if (drag_active || !vfs_exists(a->name)) {
+            a->result = 1;
+            break;
+        }
+        {
+            size_t p = 0;
+            while (a->name[p] != '\0' &&
+                   p + 1 < sizeof(drag_name)) {
+                drag_name[p] = a->name[p];
+                p++;
+            }
+            drag_name[p] = '\0';
+        }
+        drag_pending = 0;
+        drag_active = 1;
+        drag_from_guest = 1;
+        serial_write("drag: started ");
+        serial_write_line(drag_name);
+        break;
+    case COMPAT_GUI_FILES_DRAG_DROP: {
+        /* 落下種別と宛先フォルダはゲストが自分の行判定
+         * から決め、Dock の当たり判定と副作用はシェル
+         * が行う (内蔵版 drag_drop_at と同じ結果)。 */
+        if (!drag_active || !drag_from_guest ||
+            strcmp(a->name, drag_name) != 0) {
+            a->result = 1;
+            break;
+        }
+        drag_active = 0;
+        drag_from_guest = 0;
+        if (a->index == 1 || a->index == 2) {
+            drag_drop_to_dir(a->name2, a->index == 2);
+        } else if (a->index == 0) {
+            int sx = (int)win_x() + (int32_t)a->cap;
+            int sy = (int)win_y() + TITLE_H +
+                     (int32_t)a->len;
+            drag_drop_dock(sx, sy);
+        } else {
+            serial_write_line("drag: cancelled");
+            desktop_redraw();
+            a->result = 1;
+        }
+        break;
+    }
     default:
         break;
     }
@@ -56802,132 +56854,80 @@ static void desktop_mouse_click(int x, int y) {
     }
 }
 
-/* ドラッグの落下処理 (項目18)。 */
-static void drag_drop_at(int x, int y) {
+/* フォルダ (またはゴミ箱) への落下。内蔵版と分離版で
+ * 共用する。dirpath は宛先フォルダ ("" = ルート)、
+ * is_trash のときはゴミ箱へ移す。 */
+static void drag_drop_to_dir(const char *dirpath,
+                             int is_trash) {
     const char *base = drag_name;
     for (const char *p = drag_name; *p != '\0'; p++) {
         if (*p == '/') {
             base = p + 1;
         }
     }
-    if (desk_mode == DESK_FILES && files_viewing < 0 &&
-        !files_grid && !guisess_alive((int)DESK_FILES)) {
-        files_build_rows();
-        int64_t row_y = (int64_t)text_y() + 2 * CELL_H;
-        int row = files_top + (int)((y - row_y) / FILES_ROW_H);
-        if (row >= 0 && row < files_row_count &&
-            x >= (int)files_x() &&
-            x < (int)(win_x() + win_w() - 12)) {
-            int v = files_rows[row];
-            if (v <= -2 || v == -1) {
-                /* フォルダ行 (または親) へ移動する。
-                 * バッファは最長パス (親 31 + '/' + フォルダ名
-                 * 27、宛先はさらに '/' + 名前 31) が収まる大きさ
-                 * にし、組み立て前に長さを確認して、途中で
-                 * 切れた先へは動かさない (監査 L7)。 */
-                char dirpath[64];
-                size_t dp = 0;
-                if (v == -1) {
-                    /* 親フォルダ = files_dir の末尾を落とす。 */
-                    size_t n = 0;
-                    while (files_dir[n] != '\0') {
-                        n++;
-                    }
-                    while (n > 0 && files_dir[n - 1] != '/') {
-                        n--;
-                    }
-                    if (n > 0) {
-                        n--;
-                    }
-                    while (dp < n && dp + 1 < sizeof(dirpath)) {
-                        dirpath[dp] = files_dir[dp];
-                        dp++;
-                    }
-                } else {
-                    const char *dn = files_dirnames[-2 - v];
-                    if (strcmp(dn, "trash") == 0) {
-                        if (files_trash_file(drag_name) == 0) {
-                            serial_write("drag: trashed ");
-                            serial_write_line(drag_name);
-                            desktop_notify(L("Moved to trash",
-                                             "ゴミ箱へ移動しました"));
-                            persist_maybe_sync();
-                        } else {
-                            serial_write_line("drag: cancelled");
-                        }
-                        files_build_rows();
-                        desktop_redraw();
-                        return;
-                    }
-                    size_t need = strlen(files_dir) +
-                                  (files_dir[0] != '\0' ? 1 : 0) +
-                                  strlen(dn);
-                    if (need + 1 > sizeof(dirpath)) {
-                        serial_write_line("drag: cancelled");
-                        desktop_redraw();
-                        return;
-                    }
-                    size_t q = 0;
-                    while (files_dir[q] != '\0' &&
-                           dp + 1 < sizeof(dirpath)) {
-                        dirpath[dp++] = files_dir[q++];
-                    }
-                    if (dp > 0 && dp + 1 < sizeof(dirpath)) {
-                        dirpath[dp++] = '/';
-                    }
-                    q = 0;
-                    while (dn[q] != '\0' && dp + 1 < sizeof(dirpath)) {
-                        dirpath[dp++] = dn[q++];
-                    }
-                }
-                dirpath[dp] = '\0';
-                char dst[96];
-                if (strlen(dirpath) + 1 + strlen(base) + 1 >
-                    sizeof(dst)) {
-                    serial_write_line("drag: cancelled");
-                    desktop_redraw();
-                    return;
-                }
-                size_t p = 0;
-                while (dirpath[p] != '\0' && p + 1 < sizeof(dst)) {
-                    dst[p] = dirpath[p];
-                    p++;
-                }
-                if (p > 0 && p + 1 < sizeof(dst)) {
-                    dst[p++] = '/';
-                }
-                size_t q = 0;
-                while (base[q] != '\0' && p + 1 < sizeof(dst)) {
-                    dst[p++] = base[q++];
-                }
-                dst[p] = '\0';
-                if (strcmp(dst, drag_name) == 0 ||
-                    vfs_exists(dst)) {
-                    serial_write_line("drag: cancelled");
-                    desktop_redraw();
-                    return;
-                }
-                size_t len = 0;
-                const char *content = vfs_read_ptr(drag_name, &len);
-                if (content != NULL &&
-                    vfs_write(dst, content, len) == 0) {
-                    (void)vfs_delete(drag_name);
-                    serial_write("drag: moved ");
-                    serial_write(drag_name);
-                    serial_write(" -> ");
-                    serial_write_line(dst);
-                    desktop_notify(L("Moved", "移動しました"));
-                    persist_maybe_sync();
-                } else {
-                    serial_write_line("drag: cancelled");
-                }
-                files_build_rows();
-                desktop_redraw();
-                return;
-            }
+    if (is_trash) {
+        if (files_trash_file(drag_name) == 0) {
+            serial_write("drag: trashed ");
+            serial_write_line(drag_name);
+            desktop_notify(L("Moved to trash",
+                             "ゴミ箱へ移動しました"));
+            persist_maybe_sync();
+        } else {
+            serial_write_line("drag: cancelled");
         }
+        files_build_rows();
+        desktop_redraw();
+        return;
     }
-    /* Dock の対応アプリで開く。 */
+    /* バッファは最長パスが収まる大きさにし、組み立て
+     * 前に長さを確認して、途中で切れた先へは動かさ
+     * ない (監査 L7)。 */
+    char dst[96];
+    if (strlen(dirpath) + 1 + strlen(base) + 1 >
+        sizeof(dst)) {
+        serial_write_line("drag: cancelled");
+        desktop_redraw();
+        return;
+    }
+    size_t p = 0;
+    while (dirpath[p] != '\0' && p + 1 < sizeof(dst)) {
+        dst[p] = dirpath[p];
+        p++;
+    }
+    if (p > 0 && p + 1 < sizeof(dst)) {
+        dst[p++] = '/';
+    }
+    size_t q = 0;
+    while (base[q] != '\0' && p + 1 < sizeof(dst)) {
+        dst[p++] = base[q++];
+    }
+    dst[p] = '\0';
+    if (strcmp(dst, drag_name) == 0 || vfs_exists(dst)) {
+        serial_write_line("drag: cancelled");
+        desktop_redraw();
+        return;
+    }
+    size_t len = 0;
+    const char *content = vfs_read_ptr(drag_name, &len);
+    if (content != NULL &&
+        vfs_write(dst, content, len) == 0) {
+        (void)vfs_delete(drag_name);
+        serial_write("drag: moved ");
+        serial_write(drag_name);
+        serial_write(" -> ");
+        serial_write_line(dst);
+        desktop_notify(L("Moved", "移動しました"));
+        persist_maybe_sync();
+    } else {
+        serial_write_line("drag: cancelled");
+    }
+    files_build_rows();
+    desktop_redraw();
+}
+
+/* Dock の対応アプリへの落下 (画面座標)。内蔵版と
+ * 分離版で共用する。 */
+static void drag_drop_dock(int x, int y) {
     int di = dock_button_at(x, y);
     if (di >= 0) {
         desktop_mode m = desk_visible_mode(di);
@@ -56968,6 +56968,72 @@ static void drag_drop_at(int x, int y) {
     }
     serial_write_line("drag: cancelled");
     desktop_redraw();
+}
+
+/* ドラッグの落下処理 (項目18、内蔵版)。分離版は
+ * ゲストの行判定から drag_drop_to_dir / drag_drop_dock
+ * を直接呼ぶ (GUI_FILES_DRAG_DROP)。 */
+static void drag_drop_at(int x, int y) {
+    if (desk_mode == DESK_FILES && files_viewing < 0 &&
+        !files_grid && !guisess_alive((int)DESK_FILES)) {
+        files_build_rows();
+        int64_t row_y = (int64_t)text_y() + 2 * CELL_H;
+        int row = files_top + (int)((y - row_y) / FILES_ROW_H);
+        if (row >= 0 && row < files_row_count &&
+            x >= (int)files_x() &&
+            x < (int)(win_x() + win_w() - 12)) {
+            int v = files_rows[row];
+            if (v <= -2 || v == -1) {
+                char dirpath[64];
+                size_t dp = 0;
+                if (v == -1) {
+                    /* 親フォルダ = files_dir の末尾を落とす。 */
+                    size_t n = 0;
+                    while (files_dir[n] != '\0') {
+                        n++;
+                    }
+                    while (n > 0 && files_dir[n - 1] != '/') {
+                        n--;
+                    }
+                    if (n > 0) {
+                        n--;
+                    }
+                    while (dp < n && dp + 1 < sizeof(dirpath)) {
+                        dirpath[dp] = files_dir[dp];
+                        dp++;
+                    }
+                } else {
+                    const char *dn = files_dirnames[-2 - v];
+                    size_t need = strlen(files_dir) +
+                                  (files_dir[0] != '\0' ? 1 : 0) +
+                                  strlen(dn);
+                    if (need + 1 > sizeof(dirpath)) {
+                        serial_write_line("drag: cancelled");
+                        desktop_redraw();
+                        return;
+                    }
+                    size_t q = 0;
+                    while (files_dir[q] != '\0' &&
+                           dp + 1 < sizeof(dirpath)) {
+                        dirpath[dp++] = files_dir[q++];
+                    }
+                    if (dp > 0 && dp + 1 < sizeof(dirpath)) {
+                        dirpath[dp++] = '/';
+                    }
+                    q = 0;
+                    while (dn[q] != '\0' &&
+                           dp + 1 < sizeof(dirpath)) {
+                        dirpath[dp++] = dn[q++];
+                    }
+                }
+                dirpath[dp] = '\0';
+                drag_drop_to_dir(
+                    dirpath, strcmp(dirpath, "trash") == 0);
+                return;
+            }
+        }
+    }
+    drag_drop_dock(x, y);
 }
 
 /* ドラッグ中のチップ表示。 */
@@ -57181,8 +57247,8 @@ static void desktop_mouse_poll_inner(void) {
         }
     }
     /* ドラッグ&ドロップの開始・追跡・落下 (項目18)。
-     * 分離版のファイル管理では内蔵状態と結び付くため
-     * 開始しない (セッションが生きている間は無効)。 */
+     * 分離版ではゲストが行判定して GUI_FILES_DRAG_BEGIN
+     * / DRAG_DROP で委譲するので、ここでは開始しない。 */
     if (left_pressed && desk_mode == DESK_FILES &&
         files_viewing < 0 && !files_grid && !menu_active &&
         !launcher_active && !widgets_open &&
@@ -57218,7 +57284,15 @@ static void desktop_mouse_poll_inner(void) {
             serial_write_line(drag_name);
         }
     }
-    if (drag_active && !(buttons & 1)) {
+    if (drag_active && drag_from_guest &&
+        !guisess_alive((int)DESK_FILES)) {
+        /* 分離版がドラッグ中に落ちたら取り消す。 */
+        drag_active = 0;
+        drag_from_guest = 0;
+        serial_write_line("drag: cancelled");
+    }
+    if (drag_active && !drag_from_guest &&
+        !(buttons & 1)) {
         drag_active = 0;
         drag_drop_at(mouse_x, mouse_y);
     } else if (drag_pending && !(buttons & 1)) {
@@ -60295,6 +60369,26 @@ static int desktop_handle_key_inner(int c) {
                 }
             } else if (files_selected + 1 < files_row_count) {
                 files_selected++;
+            }
+            desktop_refresh_console();
+            return 1;
+        }
+        if (!files_grid &&
+            (c == DESK_KEY_PGUP || c == DESK_KEY_PGDN)) {
+            /* 表示行数ぶん選択を進める (端で止まる)。 */
+            int vis = (text_rows() - 3) * CELL_H /
+                      FILES_ROW_H;
+            if (vis < 1) {
+                vis = 1;
+            }
+            files_selected += c == DESK_KEY_PGDN ? vis : -vis;
+            if (files_selected < 0) {
+                files_selected = 0;
+            }
+            if (files_selected >= files_row_count) {
+                files_selected = files_row_count > 0
+                                     ? files_row_count - 1
+                                     : 0;
             }
             desktop_refresh_console();
             return 1;
