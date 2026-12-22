@@ -213,7 +213,7 @@ def main():
             if p1[4] != 0x0E or _struct.unpack("<I", p1[8:12])[0] != 2048:
                 raise DualBootTestFailure("boot partition lost after install dual")
             p2 = mbr[462:478]
-            if p2[4] != 0x83 or _struct.unpack("<I", p2[8:12])[0] != 34816:
+            if p2[4] != 0x83 or _struct.unpack("<I", p2[8:12])[0] != 133120:
                 raise DualBootTestFailure("data partition lost after install dual")
         r = subprocess.run(["mdir", "-i", "%s@@%d" % (DISK, 2048 * 512),
                             "::/boot"], capture_output=True, text=True)
