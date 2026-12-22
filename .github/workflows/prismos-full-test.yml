@@ -53,9 +53,9 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
-          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy python3-pil ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware Pillow
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; from PIL import Image; print('mldsa+virt+PIL ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -483,6 +483,11 @@ jobs:
             $env:Path += ";C:\Program Files\qemu"
             qemu-img convert -f raw -O vhdx -o subformat=fixed $img live.vhdx
             if ($LASTEXITCODE -ne 0) { throw "qemu-img convert failed rc=$LASTEXITCODE" }
+            # qemu-img writes an NTFS sparse file; Hyper-V refuses sparse VHDX (0xC03A001A). Clear flag in place.
+            fsutil sparse setflag "$PWD\live.vhdx" 0
+            fsutil sparse queryflag "$PWD\live.vhdx"
+            $sparse = fsutil sparse queryflag "$PWD\live.vhdx" | Out-String
+            if ($sparse -match "is set as sparse") { throw "live.vhdx is still sparse: $sparse" }
             qemu-img check live.vhdx; qemu-img info live.vhdx
             $vhd = Get-VHD -Path "$PWD\live.vhdx"
             $vhd | Format-List Path,VhdType,VhdFormat,Size,FileSize
@@ -715,6 +720,11 @@ jobs:
             $env:Path += ";C:\Program Files\qemu"
             qemu-img convert -f qcow2 -O vhdx -o subformat=fixed $img vm.vhdx
             if ($LASTEXITCODE -ne 0) { throw "qemu-img convert failed rc=$LASTEXITCODE" }
+            # qemu-img writes an NTFS sparse file; Hyper-V refuses sparse VHDX (0xC03A001A). Clear flag in place.
+            fsutil sparse setflag "$PWD\vm.vhdx" 0
+            fsutil sparse queryflag "$PWD\vm.vhdx"
+            $sparse = fsutil sparse queryflag "$PWD\vm.vhdx" | Out-String
+            if ($sparse -match "is set as sparse") { throw "vm.vhdx is still sparse: $sparse" }
             qemu-img check vm.vhdx; qemu-img info vm.vhdx
             $vhd = Get-VHD -Path "$PWD\vm.vhdx"
             $vhd | Format-List Path,VhdType,VhdFormat,Size,FileSize
@@ -1020,9 +1030,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
-          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy python3-pil ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware Pillow
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; from PIL import Image; print('mldsa+virt+PIL ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1092,9 +1102,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
-          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy python3-pil ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware Pillow
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; from PIL import Image; print('mldsa+virt+PIL ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1154,9 +1164,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
-          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy python3-pil ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware Pillow
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; from PIL import Image; print('mldsa+virt+PIL ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1182,9 +1192,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
-          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy python3-pil ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware Pillow
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; from PIL import Image; print('mldsa+virt+PIL ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
@@ -1249,9 +1259,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy ovmf swtpm swtpm-tools sbsigntool
-          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware
-          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; print('mldsa+virt ok')"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make curl xorriso mtools xz-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 qemu-utils gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3-cryptography python3-numpy python3-pil ovmf swtpm swtpm-tools sbsigntool
+          python3 -m pip install --break-system-packages --upgrade "cryptography>=45" virt-firmware Pillow
+          python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; import virt.firmware.vars; from PIL import Image; print('mldsa+virt+PIL ok')"
           python3 -c "import cryptography; print('cryptography', cryptography.__version__)"
           sudo install -d -o "$USER" -g "$USER" /var/lib/swtpm-localca 2>/dev/null || true
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
