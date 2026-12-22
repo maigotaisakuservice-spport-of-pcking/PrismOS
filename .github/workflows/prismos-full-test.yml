@@ -283,8 +283,13 @@ jobs:
           Get-VM -Name PrismOS64 | Format-List Name,State,Uptime,CPUUsage
       - name: "Step 7 list evidence files"
         if: always()
+        continue-on-error: true
         shell: pwsh
-        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { Get-ChildItem -Path . -Include 'screen-*.rgb','serial-*.log*' -File -ErrorAction SilentlyContinue | Format-Table Name,Length | Out-String | Write-Host } catch { Write-Host "evidence listing failed: $_" }
+          Write-Host "evidence listing done (informational only)"
+          exit 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -444,8 +449,13 @@ jobs:
           Get-VM -Name PrismOS32 | Format-List Name,State,Uptime,CPUUsage
       - name: "Step 7 list evidence files"
         if: always()
+        continue-on-error: true
         shell: pwsh
-        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { Get-ChildItem -Path . -Include 'screen-*.rgb','serial-*.log*' -File -ErrorAction SilentlyContinue | Format-Table Name,Length | Out-String | Write-Host } catch { Write-Host "evidence listing failed: $_" }
+          Write-Host "evidence listing done (informational only)"
+          exit 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -681,8 +691,13 @@ jobs:
           Get-VM -Name PrismOSLive | Format-List Name,State,Uptime,CPUUsage
       - name: "Step 7 list evidence files"
         if: always()
+        continue-on-error: true
         shell: pwsh
-        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { Get-ChildItem -Path . -Include 'screen-*.rgb','serial-*.log*' -File -ErrorAction SilentlyContinue | Format-Table Name,Length | Out-String | Write-Host } catch { Write-Host "evidence listing failed: $_" }
+          Write-Host "evidence listing done (informational only)"
+          exit 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -918,8 +933,13 @@ jobs:
           Get-VM -Name PrismOSVM | Format-List Name,State,Uptime,CPUUsage
       - name: "Step 7 list evidence files"
         if: always()
+        continue-on-error: true
         shell: pwsh
-        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { Get-ChildItem -Path . -Include 'screen-*.rgb','serial-*.log*' -File -ErrorAction SilentlyContinue | Format-Table Name,Length | Out-String | Write-Host } catch { Write-Host "evidence listing failed: $_" }
+          Write-Host "evidence listing done (informational only)"
+          exit 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -996,8 +1016,10 @@ jobs:
           echo "holding 180s for operator connection"; sleep 180
       - name: "Step 7 list evidence files"
         if: always()
-        shell: pwsh
-        run: Get-ChildItem screen-*.rgb,serial-*.log* -ErrorAction SilentlyContinue | Format-Table Name,Length
+        continue-on-error: true
+        run: |
+          ls -l /tmp/arm-before.ppm /tmp/arm-after.ppm /tmp/arm-serial.log 2>/dev/null || echo "no arm evidence files (informational only)"
+          true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -1060,6 +1082,18 @@ jobs:
           "$HOME/qemu11/bin/qemu-system-x86_64" --version | head -1
           ln -sf "$HOME/qemu11/bin/qemu-system-x86_64" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
           echo "PRISM_QEMU11=$HOME/qemu11/bin/qemu-system-x86_64" >> "$GITHUB_ENV"
+      - name: Ephemeral Secure Boot signing key (CI only, proves the chain)
+        if: contains(matrix.tests, 'secureboot-test')
+        run: |
+          # The real private key is never uploaded, so a CI ISO is
+          # unsigned and the enrolled-boot half can never pass. Generate
+          # a throwaway keypair in this checkout only: the ISO built
+          # below is signed with it and secureboot-test enrolls its
+          # certificate, proving sign -> enroll -> boot and refusal
+          # without enrollment. This does not prove the production key.
+          if [ ! -f scripts/secureboot-private-key.pem ]; then
+            python3 scripts/secureboot.py genkey
+          fi
       - name: Run shard tests (honest per-test summary)
         run: |
           make iso || echo "WARN: iso prebuild failed (auditviewer/GUI prerequisite)"
@@ -1159,10 +1193,18 @@ jobs:
         with: { name: "results-${{ matrix.shard }}", path: "results-${{ matrix.shard }}.tsv", if-no-files-found: warn }
 
   appisolation-long:
+    # Split BIOS / UEFI+TPM into parallel matrix legs: each leg keeps its
+    # own 9000s (2.5h) cap, so wall time is one leg, not two in series.
+    # Honest record: the full run does not finish within 2.5h per leg in CI
+    # (run #6 timed out); legs are not shortened, only parallelised.
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bios, uefi]
     runs-on: ubuntu-latest
     env:
       PRISM_TEST_DELAY_SCALE: "2"
-    timeout-minutes: 350
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v6
       - name: Install tools
@@ -1177,14 +1219,17 @@ jobs:
           mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
           ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
           qemu-system-x86_64 --version | head -1
-      - name: App isolation full run (BIOS and UEFI+TPM)
+      - name: App isolation full run (${{ matrix.mode }})
         run: |
           set -o pipefail
-          timeout 9000 make appisolation-test 2>&1 | tee appisolation.log
-          timeout 9000 python3 scripts/uefi-tpm/run.py appisolation-test 2>&1 | tee -a appisolation.log
+          if [ "${{ matrix.mode }}" = "bios" ]; then
+            timeout 9000 make appisolation-test 2>&1 | tee appisolation-${{ matrix.mode }}.log
+          else
+            timeout 9000 python3 scripts/uefi-tpm/run.py appisolation-test 2>&1 | tee appisolation-${{ matrix.mode }}.log
+          fi
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: appisolation-log, path: appisolation.log, if-no-files-found: warn }
+        with: { name: "appisolation-log-${{ matrix.mode }}", path: "appisolation-${{ matrix.mode }}.log", if-no-files-found: warn }
 
   mock-hw:
     runs-on: ubuntu-latest
