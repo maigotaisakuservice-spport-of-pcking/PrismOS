@@ -34,6 +34,7 @@ def _load(name, fname):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
 ai = _load("appisolation_test", "appisolation-test.py")
 sg = _load("settings_gui_test", "settings-gui-test.py")
 sg.DISK = os.path.join(ROOT, "build",
@@ -194,15 +195,25 @@ def attach_mouse(b):
     os.makedirs(shot, exist_ok=True)
     def screendump(name):
         path = os.path.join(shot, name)
+        if os.path.exists(path):
+            os.unlink(path)
         b.hmp("screendump %s" % path)
-        time.sleep(0.3)
-        return ai.read_ppm(path)
+        deadline = time.time() + 15 * SCALE
+        while time.time() < deadline:
+            try:
+                w, h, raw = ai.read_ppm(path)
+                if len(raw) >= w * h * 3:
+                    return w, h, raw
+            except (OSError, ai.Failure):
+                pass
+            time.sleep(0.2)
+        raise Failure("screendump never completed")
     def mouse_click():
-        b.hmp("mouse_button 1"); time.sleep(1.2)
-        b.hmp("mouse_button 0"); time.sleep(0.5)
+        b.hmp("mouse_button 1"); time.sleep(1.2 * SCALE)
+        b.hmp("mouse_button 0"); time.sleep(0.5 * SCALE)
     def mouse_move(dx, dy):
         b.hmp("mouse_move %d %d" % (dx, dy))
-        time.sleep(0.5)
+        time.sleep(0.5 * SCALE)
     b.screendump = screendump
     b.mouse_move = mouse_move
     b.mouse_click = mouse_click
@@ -234,9 +245,13 @@ def login(b):
     b.wait_for("PIN: ", 20, "PIN prompt")
     b.send("1234")
     b.wait_for("Welcome to PrismOS.", 30, "admin login")
+    # The desktop (and its taskbar) comes up after the
+    # welcome line; clicking before that loses the click.
+    b.wait_for("desktop: ready", 60, "desktop ready")
+    time.sleep(1.0 * SCALE)
 
 def open_app(b):
-    for _ in range(3):
+    for _ in range(5):
         b.mouse_to(550, 776); b.mouse_click()
         try:
             b.wait_for("launcher: opened", 8,
@@ -287,11 +302,11 @@ def main():
         open_app(b)
         b.wait_for("download: isolated app started", 30,
                    "guest running")
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         # Queue the slow download. Enter on the URL
         # suggests slow.bin; Enter again adds it.
         type_text(b, "http://10.0.2.2:%d/slow.bin\n" % PORT)
-        time.sleep(0.8)
+        time.sleep(0.8 * SCALE)
         b.key("ret", 1.0)
         b.wait_for("download: queued host=10.0.2.2 "
                    "name=slow.bin", 20, "queued")
@@ -301,7 +316,7 @@ def main():
         # Wait for real progress, then pause.
         b.wait_for("download: progress received=", 60,
                    "progress logged")
-        time.sleep(0.5)
+        time.sleep(0.5 * SCALE)
         b.key("p", 1.0)
         b.wait_for("download: paused received=", 30,
                    "paused")
@@ -350,12 +365,12 @@ def main():
               "saved file matches the body byte for byte")
         # HTTPS download with certificate pinning.
         open_app(b)
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         b.key("tab", 0.6)   # list -> URL field
         type_text(
             b,
             "https://10.0.2.2:%d/secure.txt\n" % TLS_PORT)
-        time.sleep(0.8)
+        time.sleep(0.8 * SCALE)
         b.key("ret", 1.0)
         b.wait_for("download: done name=secure.txt "
                    "bytes=%d" % len(SECURE), 180,

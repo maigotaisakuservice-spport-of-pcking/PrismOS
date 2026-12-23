@@ -6,7 +6,11 @@ Boots the installed system (recovery-test harness), then:
      `date` reads it back.
   2. `tz -0530` changes the timezone offset (settings).
   3. NTP: a real UDP NTP server runs on the host
-     (10.0.2.2:123) with a fixed timestamp. NOTE: this
+     (10.0.2.2, unprivileged port 10123; the guest
+     command takes an optional port word) with a fixed
+     timestamp. Binding the standard port 123 needs
+     root and can collide with a host time service on
+     CI runners, which crashed the test before boot. NOTE: this
      sandbox blocks host-process UDP sends entirely
      (EPERM on every port, verified), so the reply may
      never reach the guest here; the test then checks
@@ -39,7 +43,7 @@ class NtpServer(threading.Thread):
         super().__init__(daemon=True)
         self.sock = socket.socket(socket.AF_INET,
                                   socket.SOCK_DGRAM)
-        self.sock.bind(("0.0.0.0", 123))
+        self.sock.bind(("0.0.0.0", 10123))
         self.sock.settimeout(120)
 
     def run(self):
@@ -95,7 +99,7 @@ def main():
         b.wait_for("prismos> ", 20, "shell prompt")
         b.send("tz +0900")
         b.wait_for("timezone set: UTC+09:00", 20, "tz reset")
-        b.send("ntp 10.0.2.2")
+        b.send("ntp 10.0.2.2 10123")
         b.wait_for("Admin PIN: ", 20, "admin PIN prompt")
         b.send("1234")
         try:

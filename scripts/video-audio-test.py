@@ -2,14 +2,19 @@
 """PrismOS video audio test: video playback with sound, really.
 
 Boots the ISO in QEMU with an SB16 audio device wired to a WAV
-capture backend, opens the Video app (Ctrl+V), plays the 12
+capture backend, opens the Video app (Ctrl+V), plays the 24
 vid-*.pv1 frames (320x240, each frame carries a 2000-sample
 8000 Hz audio track: a C5 = 523.25 Hz sine), and analyses the
 captured audio: it must be non-silent, about as long as the
-playback (about 4 s of wall time), and its loudest part must be
-close to 523 Hz. The serial log must also show one
-"video: audio frame N" line per played frame, so the sound is
-tied to the frames and not a single beep.
+played frames (0.25 s of audio per frame), and its loudest
+part must be close to 523 Hz. The serial log must also show
+one "video: audio frame N" line per played frame, so the
+sound is tied to the frames and not a single beep.
+
+Frame advance under emulation is slower than the nominal
+4 fps (full desktop redraw per frame), so playback is waited
+on by frame count, not by wall time: play until 12 audio
+frames have sounded (generous timeout), then pause.
 
 Usage: python3 scripts/video-audio-test.py
   (exit code 0 = passed; needs numpy for the frequency check)
@@ -36,7 +41,9 @@ LOG = os.path.join(ROOT, "build", "video-audio-boot.log")
 MONITOR_SOCK = os.path.join(ROOT, "build", "qemu-monitor-video-audio.sock")
 
 QEMU = "qemu-system-x86_64"
-PLAY_SECONDS = 4.0
+# 12 frames x 0.25 s of audio each = about 3 s of capture.
+TARGET_FRAMES = 12
+FRAME_WAIT_SECONDS = 90.0
 
 
 class VideoAudioTestFailure(Exception):
@@ -62,7 +69,7 @@ def main():
         QEMU, "-cdrom", ISO, "-m", "256M",
         "-serial", "stdio",
         "-monitor", "unix:%s,server,nowait" % MONITOR_SOCK,
-        "-display", "vnc=:8",
+        "-display", "vnc=:" + os.environ.get("PRISM_TEST_VNC", "8"),
         "-device", "sb16,audiodev=snd0",
         "-audiodev", "wav,id=snd0,path=%s" % CAP,
         "-no-reboot",
@@ -158,11 +165,25 @@ def main():
         sendkey("spc")
         wait_for("video: play", 20, "video play")
         print("ok: video playing")
-        time.sleep(PLAY_SECONDS)
+        # Wait by frame count, not wall time (see docstring).
+        scale = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        deadline = time.monotonic() + FRAME_WAIT_SECONDS * scale
+        play_start = time.monotonic()
+        while bytes(buf).count(b"video: audio frame ") < TARGET_FRAMES:
+            if proc.poll() is not None:
+                raise VideoAudioTestFailure(
+                    "QEMU exited early (code %s)" % proc.returncode)
+            if time.monotonic() > deadline:
+                raise VideoAudioTestFailure(
+                    "only %d audio frames in %.0f s, expected %d"
+                    % (bytes(buf).count(b"video: audio frame "),
+                       FRAME_WAIT_SECONDS * scale, TARGET_FRAMES))
+            pump(0.2)
+        print("ok: %d audio frames after %.1f s of playback"
+              % (TARGET_FRAMES, time.monotonic() - play_start))
         sendkey("spc")
         wait_for("video: pause", 20, "video pause")
-        print("ok: video paused after %.1f s of playback"
-              % PLAY_SECONDS)
+        print("ok: video paused")
         time.sleep(1.0)
         # Quit through the monitor so QEMU finalizes the
         # WAV header; SIGTERM leaves zero chunk sizes.
@@ -211,7 +232,7 @@ def main():
     print("serial: %d video audio frame lines" % len(audio_lines))
     if len(audio_lines) < 10:
         print("MISSING: only %d audio frames played, expected at "
-              "least 10 in %.1f s" % (len(audio_lines), PLAY_SECONDS))
+              "least 10" % len(audio_lines))
         print("VIDEO AUDIO TEST FAILED")
         return 1
 
@@ -254,9 +275,13 @@ def main():
     rms = math.sqrt(sum(v * v for v in mono) / max(1, len(mono)))
     peak = max(abs(v) for v in mono)
     print("capture: %.2f s, rms %.0f, peak %d" % (duration, rms, peak))
-    if duration < 2.5 or duration > 5.0:
-        print("MISSING: capture length %.2f s, expected about %.1f s "
-              "of playback" % (duration, PLAY_SECONDS))
+    # Each played frame contributes 0.25 s of audio; the last
+    # frame may be cut short by the pause.
+    expected = len(audio_lines) * 0.25
+    if duration < expected - 0.6 or duration > expected + 0.6:
+        print("MISSING: capture length %.2f s, expected about %.2f s "
+              "(%d frames x 0.25 s)"
+              % (duration, expected, len(audio_lines)))
         print("VIDEO AUDIO TEST FAILED")
         return 1
     if rms < 1000 or peak < 5000:

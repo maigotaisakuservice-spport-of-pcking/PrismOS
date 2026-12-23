@@ -58,6 +58,13 @@ def main():
             b.wait_for("PIN: ", 30, "PIN prompt")
         b.send("1234")
         b.wait_for("Welcome to PrismOS.", 60, "admin login")
+        # デスクトップが入力を受け付ける前にマウス移動を
+        # 送ると、カーソルが目標へ収束しないことがある
+        # (実測: ready 前に送ると 40 回寄せても届かず、
+        # ready 後に送ると数回で届く)。power-menu の
+        # login_admin と同じく ready を待ってから動かす。
+        b.wait_for("desktop: ready", 60, "desktop ready")
+        time.sleep(1.5 * SCALE)
         # 基準: スリープ前はマウスが動く。
         b.mouse_to(700, 200)
         check(True, "mouse moves before sleep")

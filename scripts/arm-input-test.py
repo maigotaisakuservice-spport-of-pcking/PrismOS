@@ -52,7 +52,7 @@ def main():
             "-device", "virtio-keyboard-device",
             "-serial", "stdio",
             "-monitor", "unix:%s,server,nowait" % SOCK,
-            "-display", "vnc=:10",
+            "-display", "vnc=:" + os.environ.get("PRISM_TEST_VNC", "10"),
             "-no-reboot", "-kernel", KERNEL]
     proc = subprocess.Popen(args, stdin=slave_fd, stdout=slave_fd,
                             stderr=subprocess.DEVNULL, cwd=ROOT,

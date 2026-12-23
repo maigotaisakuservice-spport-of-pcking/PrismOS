@@ -51,9 +51,23 @@ def attach_mouse(b):
 
     def screendump(name):
         path = os.path.join(SHOT_DIR, name)
+        if os.path.exists(path):
+            os.unlink(path)
         b.hmp("screendump %s" % path)
-        time.sleep(0.3 * SCALE)
-        return ai.read_ppm(path)
+        # QEMU writes the PPM asynchronously; on a slow
+        # runner a fixed sleep can read a half-written
+        # file. Poll until the pixel data is whole.
+        deadline = time.time() + 15 * SCALE
+        while time.time() < deadline:
+            try:
+                w, h, raw = ai.read_ppm(path)
+                if len(raw) >= w * h * 3:
+                    return w, h, raw
+            except (OSError, ai.Failure):
+                pass
+            time.sleep(0.2)
+        raise FileSearchFailure(
+            "screendump never completed")
 
     def mouse_click():
         b.hmp("mouse_button 1")
@@ -78,10 +92,14 @@ def login(b):
     b.wait_for("PIN: ", 20, "PIN prompt")
     b.send("1234")
     b.wait_for("Welcome to PrismOS.", 30, "admin login")
+    # The desktop (and its taskbar) comes up after the
+    # welcome line; clicking before that loses the click.
+    b.wait_for("desktop: ready", 60, "desktop ready")
+    time.sleep(1.0 * SCALE)
 
 
 def open_filesearch(b):
-    for _ in range(3):
+    for _ in range(5):
         b.mouse_to(550, 776)
         b.mouse_click()
         try:

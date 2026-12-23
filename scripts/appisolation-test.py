@@ -600,7 +600,14 @@ class Boot:
         self.master = m
         if os.path.exists(MON):
             os.unlink(MON)
-        accel = (["-accel", "kvm:tcg"]
+        self._qemu_err_path = MON + ".stderr"
+        self._qemu_err = open(self._qemu_err_path, "wb")
+        # NOTE: "-accel kvm:tcg" is invalid syntax and QEMU
+        # exits immediately (run #10: monitor socket never
+        # appeared). The fallback list form is
+        # "-machine accel=kvm:tcg": KVM when /dev/kvm is
+        # usable, TCG otherwise.
+        accel = (["-machine", "accel=kvm:tcg"]
                  if os.environ.get("PRISM_QEMU_ACCEL") == "kvm"
                  else [])
         self.proc = subprocess.Popen(
@@ -614,11 +621,13 @@ class Boot:
              "-device", "sb16,audiodev=snd0",
              "-audiodev", "none,id=snd0",
              "-no-reboot"],
-            stdin=s, stdout=s, stderr=subprocess.DEVNULL,
+            stdin=s, stdout=s, stderr=self._qemu_err,
             close_fds=True)
         os.close(s)
         self.mon = None
         for _ in range(50):
+            if self.proc.poll() is not None:
+                break
             try:
                 sock = socket.socket(socket.AF_UNIX,
                                      socket.SOCK_STREAM)
@@ -629,7 +638,18 @@ class Boot:
             except OSError:
                 time.sleep(0.2)
         if self.mon is None:
-            raise Failure("monitor socket not available")
+            self._qemu_err.flush()
+            err = ""
+            try:
+                with open(self._qemu_err_path, "rb") as f:
+                    err = f.read()[-500:].decode("utf-8",
+                                                 "replace")
+            except OSError:
+                pass
+            raise Failure(
+                "monitor socket not available "
+                "(qemu rc=%s, stderr=%r)"
+                % (self.proc.poll(), err))
 
     def pump(self, timeout):
         end = time.time() + timeout
