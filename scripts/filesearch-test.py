@@ -229,14 +229,18 @@ def main():
         check(bright > 200,
               "file search renders (%d bright px)" % bright)
         # Type a query: only the three searchme files match.
+        # Each key makes the guest rescan and redraw, which
+        # is slow under emulation; a short interval drops
+        # keys on a loaded runner and the query never
+        # matches, so type slowly.
         for ch in "searchme":
-            b.key(ch, 0.3)
-        time.sleep(1.0 * SCALE)
+            b.key(ch, 0.6)
+        time.sleep(2.0 * SCALE)
         b.screendump("filesearch-02-query.ppm")
         # Tab to extension field, filter to txt.
-        b.key("tab", 0.5)
+        b.key("tab", 0.8)
         for ch in "txt":
-            b.key(ch, 0.3)
+            b.key(ch, 0.6)
         time.sleep(1.0 * SCALE)
         b.screendump("filesearch-03-ext.ppm")
         # Copy the selected name, then open in Files.
@@ -264,6 +268,17 @@ def main():
                 if attempt == 2:
                     raise
                 print("retry: open not logged")
+        # Opening in Files must really start the Files
+        # session, with no contained fault: the open used
+        # to switch modes inside the guest turn, nesting a
+        # second session turn and faulting on return.
+        b.wait_for("guisess: session started for "
+                   "app-files.elf", 30,
+                   "files session started")
+        b.wait_for("[app] files: isolated app started",
+                   30, "files guest running")
+        check(b"appguard" not in bytes(b.buf),
+              "no contained fault while opening Files")
         time.sleep(1.0 * SCALE)
         b.screendump("filesearch-04-files.ppm")
         out = shell_cmd(b, "echo FILESEARCH_ALIVE")

@@ -166,6 +166,26 @@ class Boot:
     def send(self, text):
         os.write(self.master_fd, (text + "\r").encode("ascii"))
 
+    def send_secret(self, text):
+        # One character at a time, waiting for its '*'
+        # echo before sending the next. The guest polls
+        # the UART (no receive interrupt) and redraws
+        # the graphical prompt for every secret
+        # character, so a burst longer than the 16-byte
+        # receive FIFO overruns it while the redraw is
+        # running and characters are silently dropped.
+        # The 24-character recovery key is exactly such
+        # a burst (12-character passphrases fit the
+        # FIFO, which is why only the recovery-key stage
+        # failed, and only on the slower UEFI leg where
+        # the redraw takes longer). Echo-paced sending
+        # is what a person typing does; the assertions
+        # on the result are unchanged.
+        for ch in text:
+            os.write(self.master_fd, ch.encode("ascii"))
+            self.wait_for("*", 20, "secret echo")
+        os.write(self.master_fd, b"\r")
+
     def stop(self):
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
@@ -181,15 +201,36 @@ class Boot:
 def login(b):
     b.wait_for("PrismOS login", 60, "login screen")
     b.wait_for("PIN: ", 20, "PIN prompt")
-    b.send(PIN)
+    b.send_secret(PIN)
     b.wait_for("Welcome to PrismOS.", 20, "login welcome")
     b.wait_for("prismos> ", 20, "shell prompt after login")
 
 
 def unlock(b, passphrase):
     b.wait_for("Disk passphrase: ", 60, "passphrase prompt")
-    b.send(passphrase)
-    b.wait_for("Disk unlocked.", 60, "disk unlocked")
+    b.send_secret(passphrase)
+    # Fail at once on a rejection instead of burning the
+    # whole unlock timeout (which also hid which stage
+    # failed behind a long, featureless wait).
+    deadline = time.monotonic() + 60 * SCALE
+    while True:
+        seg = bytes(b.buf[b.pos:])
+        if b"Disk unlocked." in seg:
+            b.pos += seg.index(b"Disk unlocked.") + len("Disk unlocked.")
+            return
+        if b"Wrong passphrase." in seg:
+            raise FdeTestFailure(
+                "passphrase rejected at unlock; tail: %r"
+                % bytes(b.buf[-400:]))
+        if b.proc.poll() is not None:
+            raise FdeTestFailure(
+                "QEMU exited early (code %s); tail: %r"
+                % (b.proc.returncode, bytes(b.buf[-400:])))
+        if time.monotonic() > deadline:
+            raise FdeTestFailure(
+                "disk unlocked not seen in 60 s; tail: %r"
+                % bytes(b.buf[-400:]))
+        b.pump(min(0.5, deadline - time.monotonic()))
 
 
 def check_marker(b):
@@ -233,9 +274,9 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("passwd")
             b.wait_for("New PIN", 20, "new PIN prompt")
-            b.send(PIN)
+            b.send_secret(PIN)
             b.wait_for("Confirm PIN", 20, "confirm PIN prompt")
-            b.send(PIN)
+            b.send_secret(PIN)
             b.wait_for("Account set", 20, "account set")
             print("ok: PIN set")
             b.wait_for("prismos> ", 20, "shell prompt")
@@ -258,9 +299,9 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("fde enable")
             b.wait_for("New disk passphrase", 20, "passphrase prompt")
-            b.send(PASSPHRASE)
+            b.send_secret(PASSPHRASE)
             b.wait_for("Confirm passphrase: ", 20, "confirm prompt")
-            b.send(PASSPHRASE)
+            b.send_secret(PASSPHRASE)
             # "enabled." はリカバリキーより前に出るので先に待つ。
             b.wait_for("Full-disk encryption enabled.", 600,
                        "enabled message")
@@ -299,7 +340,7 @@ def main():
             for i in range(3):
                 b.wait_for("Disk passphrase: ", 60,
                            "passphrase prompt %d" % i)
-                b.send("wrong-pass-%d" % i)
+                b.send_secret("wrong-pass-%d" % i)
                 b.wait_for("Wrong passphrase.", 20, "wrong rejected")
             b.wait_for("Disk stays locked", 20, "locked message")
             print("ok: wrong passphrases rejected, disk locked")
@@ -354,7 +395,7 @@ def main():
             unlock(b, PASSPHRASE)
             b.wait_for("PrismOS login", 60, "login screen")
             b.wait_for("PIN: ", 20, "PIN prompt")
-            b.send(PIN)
+            b.send_secret(PIN)
             b.wait_for("Welcome to PrismOS.", 20, "login welcome")
             b.wait_for("PrismOS Recovery", 30, "recovery menu")
             print("ok: recovery menu after unlock + login")
@@ -365,7 +406,7 @@ def main():
             # Disable FDE again.
             b.send("fde disable")
             b.wait_for("Disk passphrase: ", 20, "disable confirm")
-            b.send(PASSPHRASE)
+            b.send_secret(PASSPHRASE)
             b.wait_for("Full-disk encryption disabled.", 600,
                        "disabled message")
             print("ok: FDE disabled")
