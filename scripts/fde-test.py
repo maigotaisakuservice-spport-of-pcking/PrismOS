@@ -315,12 +315,24 @@ def main():
             # "enabled." はリカバリキーより前に出るので先に待つ。
             b.wait_for("Full-disk encryption enabled.", 600,
                        "enabled message")
+            # The key is exactly 24 characters. Matching
+            # [A-Z2-9]+ here would also match a partial key
+            # when the serial stream arrives in chunks: the
+            # search runs after every chunk, so on a slow
+            # runner it can capture only the first few
+            # characters that have arrived so far, and the
+            # recovery-key unlock then sends that truncated
+            # key (echoed as only 2 or 8 '*' in CI) and is
+            # rightly rejected. Require all 24 characters
+            # plus the line end so the wait cannot finish
+            # before the whole key is in the buffer.
             m = b.wait_for_re(
                 rb"Recovery key \(write it down and keep it "
-                rb"safe\): ([A-Z2-9]+)", 60, "recovery key shown")
+                rb"safe\): ([A-Z2-9]{24})\r?\n", 60,
+                "recovery key shown")
             recovery_key[0] = m.group(1).decode("ascii")
-            print("ok: FDE enabled (recovery key %s...)"
-                  % recovery_key[0][:4])
+            print("ok: FDE enabled (recovery key %s..., %d chars)"
+                  % (recovery_key[0][:4], len(recovery_key[0])))
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("fde")
             b.wait_for("Full-disk encryption: on (unlocked)", 20,
