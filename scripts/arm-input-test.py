@@ -111,7 +111,7 @@ def main():
                 except OSError:
                     time.sleep(0.2)
         mon.sendall((cmd + "\n").encode())
-        time.sleep(wait)
+        time.sleep(wait * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1")))
         try:
             mon.recv(4096)
         except socket.timeout:

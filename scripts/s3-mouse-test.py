@@ -18,6 +18,8 @@ import os
 import sys
 import time
 
+SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
@@ -62,11 +64,11 @@ def main():
         # シェルの sleep で S3 に入り、モニタから起こす。
         b.send("sleep")
         b.wait_for("power: entering S3", 30, "S3 entry")
-        time.sleep(2)
+        time.sleep(2 * SCALE)
         b.hmp("system_wakeup")
         b.wait_for("power: resumed from S3", 30, "S3 resume")
         check(True, "resumed from S3")
-        time.sleep(1)
+        time.sleep(1 * SCALE)
         # 復帰後もマウスのパケットが届くこと。
         b.mouse_to(300, 500)
         check(True, "mouse still moves after S3 resume "

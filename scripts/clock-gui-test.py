@@ -70,6 +70,11 @@ def main():
             b.key("tab", 0.5)  # ページ5 = 時計
         # 日時行で Enter (プリフィル値をそのまま適用)。
         b.key("ret", 0.8)
+        # Enter opens the admin PIN dialog (same gate as
+        # the shell date set); type the PIN and confirm.
+        for d in "1234":
+            b.key(d, 0.4)
+        b.key("ret", 0.8)
         b.wait_for("settings: clock set", 20, "clock set")
         check(True, "clock set from the GUI")
         # タイムゾーン行で右へ (540 -> 570)。

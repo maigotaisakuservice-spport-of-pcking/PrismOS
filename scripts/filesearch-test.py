@@ -11,6 +11,8 @@ import os
 import sys
 import time
 
+SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
@@ -50,18 +52,18 @@ def attach_mouse(b):
     def screendump(name):
         path = os.path.join(SHOT_DIR, name)
         b.hmp("screendump %s" % path)
-        time.sleep(0.3)
+        time.sleep(0.3 * SCALE)
         return ai.read_ppm(path)
 
     def mouse_click():
         b.hmp("mouse_button 1")
-        time.sleep(1.2)
+        time.sleep(1.2 * SCALE)
         b.hmp("mouse_button 0")
-        time.sleep(0.5)
+        time.sleep(0.5 * SCALE)
 
     def mouse_move(dx, dy):
         b.hmp("mouse_move %d %d" % (dx, dy))
-        time.sleep(0.5)
+        time.sleep(0.5 * SCALE)
 
     b.screendump = screendump
     b.mouse_move = mouse_move
@@ -135,7 +137,7 @@ def main():
                    "filesearch guest running")
         b.wait_for("filesearch: scanned=", 20,
                    "initial scan logged")
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         w, h, raw = b.screendump("filesearch-01.ppm")
         bright = 0
         for yy in range(h):
@@ -149,13 +151,13 @@ def main():
         # Type a query: only the three searchme files match.
         for ch in "searchme":
             b.key(ch, 0.3)
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         b.screendump("filesearch-02-query.ppm")
         # Tab to extension field, filter to txt.
         b.key("tab", 0.5)
         for ch in "txt":
             b.key(ch, 0.3)
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         b.screendump("filesearch-03-ext.ppm")
         # Copy the selected name, then open in Files.
         b.key("ctrl-c", 0.8)
@@ -164,7 +166,7 @@ def main():
         b.key("ret", 1.0)
         b.wait_for("filesearch: open searchme", 20,
                    "open in Files logged")
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         b.screendump("filesearch-04-files.ppm")
         b.key("f1", 1.0)
         out = b.cmd_output("echo FILESEARCH_ALIVE")

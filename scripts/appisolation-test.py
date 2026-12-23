@@ -600,8 +600,12 @@ class Boot:
         self.master = m
         if os.path.exists(MON):
             os.unlink(MON)
+        accel = (["-accel", "kvm:tcg"]
+                 if os.environ.get("PRISM_QEMU_ACCEL") == "kvm"
+                 else [])
         self.proc = subprocess.Popen(
-            [QEMU, "-cdrom", ISO, "-boot", "d", "-m", "256M",
+            [QEMU] + accel + ["-cdrom", ISO, "-boot", "d",
+             "-m", "256M",
              "-serial", "stdio",
              "-monitor", "unix:%s,server,nowait" % MON,
              "-display", "vnc=:" + os.environ.get("PRISM_TEST_VNC", "11"),
@@ -2424,9 +2428,9 @@ def main():
         def open_diskmgmt():
             open_launcher(b)
             for _ in range(4):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Disk Management", 20)
             b.wait_for("diskmgmt: opened, ", 20)
@@ -2477,9 +2481,9 @@ def main():
         def open_devmgr():
             open_launcher(b)
             for _ in range(4):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Device Manager", 20)
             b.wait_for("devmgr: opened, ", 20)
@@ -2530,9 +2534,9 @@ def main():
         def open_perfmon():
             open_launcher(b)
             for _ in range(4):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Performance Monitor", 20)
             b.wait_for("perfmon: opened, ", 20)
@@ -2584,7 +2588,7 @@ def main():
         def open_prismsec():
             open_launcher(b)
             for _ in range(5):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Prism Security", 20)
             b.wait_for("prismsec: opened, findings ", 20)
@@ -2636,8 +2640,8 @@ def main():
         def open_calculator():
             open_launcher(b)
             for _ in range(5):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Calculator", 20)
             b.wait_for("calculator: opened", 20)
@@ -2683,9 +2687,9 @@ def main():
         def open_backup():
             open_launcher(b)
             for _ in range(5):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Backup", 20)
             b.wait_for("backup: opened", 20)
@@ -2729,9 +2733,9 @@ def main():
         def open_prismv():
             open_launcher(b)
             for _ in range(5):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Prism-V", 20)
             b.wait_for("prismv: opened", 20)
@@ -2775,9 +2779,9 @@ def main():
         def open_archive():
             open_launcher(b)
             for _ in range(5):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Archive Manager", 20)
             b.wait_for("archive: opened", 20)
@@ -2821,9 +2825,9 @@ def main():
         def open_todo():
             open_launcher(b)
             for _ in range(5):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: ToDo", 20)
             b.wait_for("todo: opened", 20)
@@ -2869,7 +2873,7 @@ def main():
         def open_timetracker():
             open_launcher(b)
             for _ in range(6):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Time Tracker", 20)
             b.wait_for("timetracker: opened", 20)
@@ -2923,8 +2927,8 @@ def main():
         def open_gantt():
             open_launcher(b)
             for _ in range(6):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Gantt Chart", 20)
             b.wait_for("gantt: opened", 20)
@@ -2979,9 +2983,9 @@ def main():
         def open_mindmap():
             open_launcher(b)
             for _ in range(6):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Mind Map", 20)
             b.wait_for("mindmap: opened", 20)
@@ -3036,10 +3040,10 @@ def main():
         def open_diagram():
             open_launcher(b)
             for _ in range(6):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Diagram", 20)
             b.wait_for("diagram: opened", 20)
@@ -3094,9 +3098,9 @@ def main():
         def open_bizcard():
             open_launcher(b)
             for _ in range(6):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Business Cards", 20)
             b.wait_for("bizcard: opened", 20)
@@ -3149,9 +3153,9 @@ def main():
         def open_invoice():
             open_launcher(b)
             for _ in range(6):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Invoicing", 20)
             b.wait_for("invoice: opened", 20)
@@ -3203,7 +3207,7 @@ def main():
         def open_pdfview():
             open_launcher(b)
             for _ in range(7):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: PDF Viewer", 20)
             b.wait_for("pdfview: opened", 20)
@@ -3258,8 +3262,8 @@ def main():
         def open_pdfedit():
             open_launcher(b)
             for _ in range(7):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: PDF Editor", 20)
             b.wait_for("pdfedit: opened", 20)
@@ -3316,9 +3320,9 @@ def main():
         def open_codeedit():
             open_launcher(b)
             for _ in range(7):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Code Editor", 20)
             b.wait_for("codeedit: opened", 20)
@@ -3382,10 +3386,10 @@ def main():
         def open_regex():
             open_launcher(b)
             for _ in range(7):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Regex Tester", 20)
             b.wait_for("regex: opened", 20)
@@ -3439,11 +3443,11 @@ def main():
         def open_jsonxml():
             open_launcher(b)
             for _ in range(7):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: JSON/XML Viewer", 20)
             b.wait_for("jsonxml: opened", 20)
@@ -3496,9 +3500,9 @@ def main():
         def open_hexedit():
             open_launcher(b)
             for _ in range(7):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Hex Editor", 20)
             b.wait_for("hexedit: opened", 20)
@@ -3551,7 +3555,7 @@ def main():
         def open_diffview():
             open_launcher(b)
             for _ in range(8):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Diff Viewer", 20)
             b.wait_for("diffview: opened", 20)
@@ -3605,8 +3609,8 @@ def main():
         def open_encode():
             open_launcher(b)
             for _ in range(8):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Encoding Converter",
                        20)
@@ -3662,9 +3666,9 @@ def main():
         def open_apiclient():
             open_launcher(b)
             for _ in range(8):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: API Client", 20)
             b.wait_for("apiclient: opened", 20)
@@ -3715,9 +3719,9 @@ def main():
         def open_dbbrowser():
             open_launcher(b)
             for _ in range(8):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Database Browser", 20)
             b.wait_for("dbbrowser: opened", 20)
@@ -3770,9 +3774,9 @@ def main():
         def open_gitclient():
             open_launcher(b)
             for _ in range(8):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Git Client", 20)
             b.wait_for("gitclient: opened", 20)
@@ -3826,9 +3830,9 @@ def main():
         def open_pcapview():
             open_launcher(b)
             for _ in range(8):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Packet Analyzer", 20)
             b.wait_for("pcapview: opened", 20)
@@ -3880,7 +3884,7 @@ def main():
         def open_startup():
             open_launcher(b)
             for _ in range(9):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Startup Manager", 20)
             b.wait_for("startup: opened", 20)
@@ -3930,9 +3934,9 @@ def main():
         def open_uninstaller():
             open_launcher(b)
             for _ in range(9):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Uninstaller", 20)
             b.wait_for("uninstaller: opened", 20)
@@ -3982,9 +3986,9 @@ def main():
         def open_diskusage():
             open_launcher(b)
             for _ in range(9):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Disk Usage", 20)
             b.wait_for("diskusage: opened", 20)
@@ -4035,9 +4039,9 @@ def main():
         def open_filesearch():
             open_launcher(b)
             for _ in range(9):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: File Search", 20)
             b.wait_for("filesearch: opened", 20)
@@ -4088,9 +4092,9 @@ def main():
         def open_dupfinder():
             open_launcher(b)
             for _ in range(9):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Duplicate Finder", 20)
             b.wait_for("dupfinder: opened", 20)
@@ -4141,9 +4145,9 @@ def main():
         def open_shredder():
             open_launcher(b)
             for _ in range(9):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: File Shredder", 20)
             b.wait_for("shredder: opened", 20)
@@ -4189,7 +4193,7 @@ def main():
         def open_sysinfo():
             open_launcher(b)
             for _ in range(10):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: System Information", 20)
             b.wait_for("sysinfo: opened", 20)
@@ -4231,8 +4235,8 @@ def main():
         def open_fontmgr():
             open_launcher(b)
             for _ in range(10):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Font Manager", 20)
             b.wait_for("fontmgr: opened", 20)
@@ -4274,9 +4278,9 @@ def main():
         def open_scheduler():
             open_launcher(b)
             for _ in range(10):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Task Scheduler", 20)
             b.wait_for("scheduler: opened", 20)
@@ -4318,9 +4322,9 @@ def main():
         def open_cliphist():
             open_launcher(b)
             for _ in range(10):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Clipboard History", 20)
             b.wait_for("cliphist: opened", 20)
@@ -4362,9 +4366,9 @@ def main():
         def open_vault():
             open_launcher(b)
             for _ in range(10):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Password Manager", 20)
             b.wait_for("vault: opened", 20)
@@ -4406,9 +4410,9 @@ def main():
         def open_pwgen():
             open_launcher(b)
             for _ in range(10):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Password Generator", 20)
             b.wait_for("pwgen: opened", 20)
@@ -4450,7 +4454,7 @@ def main():
         def open_filecrypt():
             open_launcher(b)
             for _ in range(11):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: File Encryption", 20)
             b.wait_for("filecrypt: opened", 20)
@@ -4492,8 +4496,8 @@ def main():
         def open_totpapp():
             open_launcher(b)
             for _ in range(11):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Authenticator", 20)
             b.wait_for("totpapp: opened", 20)
@@ -4537,9 +4541,9 @@ def main():
         def open_certmgr():
             open_launcher(b)
             for _ in range(11):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Certificate Manager", 20)
             b.wait_for("certmgr: opened", 20)
@@ -4584,10 +4588,10 @@ def main():
         def open_firewall():
             open_launcher(b)
             for _ in range(11):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Firewall Manager", 20)
             b.wait_for("firewall: opened", 20)
@@ -4632,9 +4636,9 @@ def main():
         def open_seccheck():
             open_launcher(b)
             for _ in range(11):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Security Check", 20)
             b.wait_for("seccheck: opened", 20)
@@ -4679,9 +4683,9 @@ def main():
         def open_usbkey():
             open_launcher(b)
             for _ in range(11):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: USB Key Manager", 20)
             b.wait_for("usbkey: opened", 20)
@@ -4726,7 +4730,7 @@ def main():
         def open_auditreport():
             open_launcher(b)
             for _ in range(12):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Audit Report", 20)
             b.wait_for("auditreport: opened", 20)
@@ -4771,8 +4775,8 @@ def main():
         def open_secnotes():
             open_launcher(b)
             for _ in range(12):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Secret Notes", 20)
             b.wait_for("secnotes: opened", 20)
@@ -4817,9 +4821,9 @@ def main():
         def open_vnc():
             open_launcher(b)
             for _ in range(12):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Remote Desktop", 20)
             b.wait_for("vnc: opened", 20)
@@ -4863,9 +4867,9 @@ def main():
         def open_ftp():
             open_launcher(b)
             for _ in range(12):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: FTP Client", 20)
             b.wait_for("ftp: opened", 20)
@@ -4908,9 +4912,9 @@ def main():
         def open_speed():
             open_launcher(b)
             for _ in range(12):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Network Speed Test", 20)
             b.wait_for("speed: opened", 20)
@@ -4954,9 +4958,9 @@ def main():
         def open_portscan():
             open_launcher(b)
             for _ in range(12):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Port Scanner", 20)
             b.wait_for("portscan: opened", 20)
@@ -5000,9 +5004,9 @@ def main():
         def open_dnslook():
             open_launcher(b)
             for _ in range(13):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: DNS Lookup", 20)
             b.wait_for("dnslook: opened", 20)
@@ -5046,9 +5050,9 @@ def main():
         def open_wol():
             open_launcher(b)
             for _ in range(13):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Wake-on-LAN", 20)
             b.wait_for("wol: opened", 20)
@@ -5092,9 +5096,9 @@ def main():
         def open_share():
             open_launcher(b)
             for _ in range(13):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Shared Folder", 20)
             b.wait_for("share: opened", 20)
@@ -5138,9 +5142,9 @@ def main():
         def open_traffic():
             open_launcher(b)
             for _ in range(13):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Traffic Monitor", 20)
             b.wait_for("traffic: opened", 20)
@@ -5183,9 +5187,9 @@ def main():
         def open_download():
             open_launcher(b)
             for _ in range(13):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Download Manager", 20)
             b.wait_for("download: opened", 20)
@@ -5231,9 +5235,9 @@ def main():
         def open_connlist():
             open_launcher(b)
             for _ in range(13):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Connection List", 20)
             b.wait_for("connlist: opened", 20)
@@ -5279,7 +5283,7 @@ def main():
         def open_videdit():
             open_launcher(b)
             for _ in range(14):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Video Editor", 20)
             b.wait_for("videdit: opened", 20)
@@ -5326,8 +5330,8 @@ def main():
         def open_audedit():
             open_launcher(b)
             for _ in range(14):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Audio Editor", 20)
             b.wait_for("audedit: opened", 20)
@@ -5374,9 +5378,9 @@ def main():
         def open_screc():
             open_launcher(b)
             for _ in range(14):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Screen Recorder", 20)
             b.wait_for("screc: opened", 20)
@@ -5430,9 +5434,9 @@ def main():
         def open_shotedit():
             open_launcher(b)
             for _ in range(14):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Screenshot Editor", 20)
             b.wait_for("shotedit: opened", 20)
@@ -5484,9 +5488,9 @@ def main():
         def open_imgconv():
             open_launcher(b)
             for _ in range(14):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Image Batch Convert", 20)
             b.wait_for("imgconv: opened", 20)
@@ -5538,9 +5542,9 @@ def main():
         def open_imgshrink():
             open_launcher(b)
             for _ in range(14):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Image Compressor", 20)
             b.wait_for("imgshrink: opened", 20)
@@ -5592,9 +5596,9 @@ def main():
         def open_photoedit():
             open_launcher(b)
             for _ in range(15):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Photo Adjust", 20)
             b.wait_for("photoedit: opened", 20)
@@ -5645,9 +5649,9 @@ def main():
         def open_tagedit():
             open_launcher(b)
             for _ in range(15):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Music Tag Editor", 20)
             b.wait_for("tagedit: opened", 20)
@@ -5698,9 +5702,9 @@ def main():
         def open_podcast():
             open_launcher(b)
             for _ in range(15):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Podcast Player", 20)
             b.wait_for("podcast: opened", 20)
@@ -5751,9 +5755,9 @@ def main():
         def open_medialib():
             open_launcher(b)
             for _ in range(15):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Media Library", 20)
             b.wait_for("medialib: opened", 20)
@@ -5805,9 +5809,9 @@ def main():
         def open_svgedit():
             open_launcher(b)
             for _ in range(15):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: SVG Editor", 20)
             b.wait_for("svgedit: opened", 20)
@@ -5859,9 +5863,9 @@ def main():
         def open_pixeledit():
             open_launcher(b)
             for _ in range(15):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Icon / Pixel Editor", 20)
             b.wait_for("pixeledit: opened", 20)
@@ -5913,9 +5917,9 @@ def main():
         def open_palette():
             open_launcher(b)
             for _ in range(16):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Color Palette", 20)
             b.wait_for("palette: opened", 20)
@@ -5967,9 +5971,9 @@ def main():
         def open_watermark():
             open_launcher(b)
             for _ in range(16):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Watermark", 20)
             b.wait_for("watermark: opened", 20)
@@ -6021,9 +6025,9 @@ def main():
         def open_mosaic():
             open_launcher(b)
             for _ in range(16):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Mosaic / Blur", 20)
             b.wait_for("mosaic: opened", 20)
@@ -6075,9 +6079,9 @@ def main():
         def open_gifanim():
             open_launcher(b)
             for _ in range(16):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: GIF Animator", 20)
             b.wait_for("gifanim: opened", 20)
@@ -6129,9 +6133,9 @@ def main():
         def open_qrcode():
             open_launcher(b)
             for _ in range(16):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: QR Code", 20)
             b.wait_for("qrcode: opened", 20)
@@ -6183,9 +6187,9 @@ def main():
         def open_barcode():
             open_launcher(b)
             for _ in range(16):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Barcode", 20)
             b.wait_for("barcode: opened", 20)
@@ -6236,9 +6240,9 @@ def main():
         def open_model3d():
             open_launcher(b)
             for _ in range(17):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: 3D Modeler", 20)
             b.wait_for("model3d: opened", 20)
@@ -6289,9 +6293,9 @@ def main():
         def open_colorpick():
             open_launcher(b)
             for _ in range(17):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Color Picker", 20)
             b.wait_for("colorpick: opened", 20)
@@ -6342,9 +6346,9 @@ def main():
         def open_dict():
             open_launcher(b)
             for _ in range(17):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Dictionary", 20)
             b.wait_for("dict: opened", 20)
@@ -6395,9 +6399,9 @@ def main():
         def open_flashcard():
             open_launcher(b)
             for _ in range(17):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Flashcards", 20)
             b.wait_for("flashcard: opened", 20)
@@ -6449,9 +6453,9 @@ def main():
         def open_srs():
             open_launcher(b)
             for _ in range(17):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Spaced Repetition", 20)
             b.wait_for("srs: opened", 20)
@@ -6503,9 +6507,9 @@ def main():
         def open_funcgraph():
             open_launcher(b)
             for _ in range(17):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Function Graph", 20)
             b.wait_for("funcgraph: opened", 20)
@@ -6557,9 +6561,9 @@ def main():
         def open_unitconv():
             open_launcher(b)
             for _ in range(18):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Unit Converter", 20)
             b.wait_for("unitconv: opened", 20)
@@ -6611,9 +6615,9 @@ def main():
         def open_ptable():
             open_launcher(b)
             for _ in range(18):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Periodic Table", 20)
             b.wait_for("ptable: opened", 20)
@@ -6665,9 +6669,9 @@ def main():
         def open_worldmap():
             open_launcher(b)
             for _ in range(18):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: World Map", 20)
             b.wait_for("worldmap: opened", 20)
@@ -6719,9 +6723,9 @@ def main():
         def open_typing():
             open_launcher(b)
             for _ in range(18):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Typing Practice", 20)
             b.wait_for("typing: opened", 20)
@@ -6773,9 +6777,9 @@ def main():
         def open_proglearn():
             open_launcher(b)
             for _ in range(18):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Programming Lessons", 20)
             b.wait_for("proglearn: opened", 20)
@@ -6827,9 +6831,9 @@ def main():
         def open_books():
             open_launcher(b)
             for _ in range(18):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Reading Log", 20)
             b.wait_for("books: opened", 20)
@@ -6881,9 +6885,9 @@ def main():
         def open_reader():
             open_launcher(b)
             for _ in range(19):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Screen Reader", 20)
             b.wait_for("reader: opened", 20)
@@ -6935,9 +6939,9 @@ def main():
         def open_magnify():
             open_launcher(b)
             for _ in range(19):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Magnifier", 20)
             b.wait_for("magnify: opened", 20)
@@ -6989,9 +6993,9 @@ def main():
         def open_oskapp():
             open_launcher(b)
             for _ in range(19):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: On-Screen Keyboard", 20)
             b.wait_for("oskapp: opened", 20)
@@ -7043,9 +7047,9 @@ def main():
         def open_transcribe():
             open_launcher(b)
             for _ in range(19):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Transcription", 20)
             b.wait_for("transcribe: opened", 20)
@@ -7096,9 +7100,9 @@ def main():
         def open_keyremap():
             open_launcher(b)
             for _ in range(19):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Key Remap", 20)
             b.wait_for("keyremap: opened", 20)
@@ -7149,9 +7153,9 @@ def main():
         def open_cvdsim():
             open_launcher(b)
             for _ in range(19):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Color Vision Simulator", 20)
             b.wait_for("cvdsim: opened", 20)
@@ -7201,7 +7205,7 @@ def main():
         def open_pointer():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Pointer Assist", 20)
             b.wait_for("pointer: opened", 20)
@@ -7252,8 +7256,8 @@ def main():
         def open_braille():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
-            b.key("right", 0.4)
+                b.key("down", 0.2)
+            b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Braille Converter", 20)
             b.wait_for("braille: opened", 20)
@@ -7305,9 +7309,9 @@ def main():
         def open_captions():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(2):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Caption Maker", 20)
             b.wait_for("captions: opened", 20)
@@ -7358,9 +7362,9 @@ def main():
         def open_gesture():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(3):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Gesture Settings", 20)
             b.wait_for("gesture: opened", 20)
@@ -7411,9 +7415,9 @@ def main():
         def open_kakeibo():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Household Ledger", 20)
             b.wait_for("kakeibo: opened", 20)
@@ -7464,9 +7468,9 @@ def main():
         def open_health():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Health Log", 20)
             b.wait_for("health: opened", 20)
@@ -7517,9 +7521,9 @@ def main():
         def open_recipe():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(6):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Recipe Manager", 20)
             b.wait_for("recipe: opened", 20)
@@ -7570,9 +7574,9 @@ def main():
         def open_weather():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(7):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Weather", 20)
             b.wait_for("weather: opened", 20)
@@ -7623,9 +7627,9 @@ def main():
         def open_offmap():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(8):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Offline Map", 20)
             b.wait_for("offmap: opened", 20)
@@ -7676,9 +7680,9 @@ def main():
         def open_worldclock():
             open_launcher(b)
             for _ in range(20):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(9):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: World Clock", 20)
             b.wait_for("worldclock: opened", 20)
@@ -7729,9 +7733,9 @@ def main():
         def open_pomodoro():
             open_launcher(b)
             for _ in range(21):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(4):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Pomodoro Timer", 20)
             b.wait_for("pomodoro: opened", 20)
@@ -7782,9 +7786,9 @@ def main():
         def open_roulette():
             open_launcher(b)
             for _ in range(21):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(5):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Roulette", 20)
             b.wait_for("roulette: opened", 20)
@@ -7835,9 +7839,9 @@ def main():
         def open_epub():
             open_launcher(b)
             for _ in range(22):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(0):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: EPUB Reader", 20)
             b.wait_for("epub: opened", 20)
@@ -7888,9 +7892,9 @@ def main():
         def open_boardgames():
             open_launcher(b)
             for _ in range(22):
-                b.key("down", 0.4)
+                b.key("down", 0.2)
             for _ in range(1):
-                b.key("right", 0.4)
+                b.key("right", 0.2)
             b.key("ret", 1.0)
             b.wait_for("launcher: Board Games", 20)
             b.wait_for("boardgames: opened", 20)
