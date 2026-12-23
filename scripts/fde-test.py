@@ -164,7 +164,18 @@ class Boot:
         return bytes(self.buf[pos:])
 
     def send(self, text):
-        os.write(self.master_fd, (text + "\r").encode("ascii"))
+        # Echo-paced like send_secret: the shell redraws the
+        # graphical console for every received character, so
+        # on a slow runner a burst longer than the UART
+        # receive FIFO (the 33-byte marker command is the
+        # longest line here) can overrun it and silently
+        # garble the command. One character at a time,
+        # waiting for its echo, is what a person typing
+        # does; the assertions on the result are unchanged.
+        for ch in text:
+            os.write(self.master_fd, ch.encode("ascii"))
+            self.wait_for(ch, 20, "command echo")
+        os.write(self.master_fd, b"\r")
 
     def send_secret(self, text):
         # One character at a time, waiting for its '*'
@@ -248,7 +259,6 @@ def flush(b):
     # slow runner and leave the disk image half-written
     # for the next boot (or the raw-image check).
     b.send("sync")
-    b.wait_for("sync", 20, "sync echo")
     b.wait_for("prismos> ", 60, "shell prompt after sync")
 
 
