@@ -409,17 +409,36 @@ static int fs32_sync(void) {
         }
         m32_write("[disk] formatted the disk\n");
     }
+    /* 旧版が書き込んだ未改変の組み込みが表を埋めている
+     * ディスクでは、先に消して利用者ファイルの枠を空ける。 */
+    int count = 0;
+    if (diskfs_list(&fs32_dev, fs32_entries, &count) == 0) {
+        for (int i = 0; i < count; i++) {
+            if (fs32_entries[i].used &&
+                vfs_is_unmodified_builtin(fs32_entries[i].name)) {
+                diskfs_delete_file(&fs32_dev, fs32_entries[i].name);
+            }
+        }
+    }
     for (int i = 0; i < n; i++) {
         const char *name = vfs_file_name(i);
+        /* 組み込みのままのファイルは書き戻さない (64bit 版
+         * persist・ARM 版と同じ)。全件書くと表の上限
+         * 128 件を組み込みで埋め、利用者ファイルが黙って
+         * 入らなくなる。組み込みコピーは常に VFS にある。 */
+        if (name == NULL || vfs_is_unmodified_builtin(name)) {
+            continue;
+        }
         size_t len = 0;
         const char *data = vfs_read_ptr(name, &len);
         if (data == NULL) {
             continue;
         }
         if (diskfs_write_file(&fs32_dev, name,
-                              (const uint8_t *)data, len) == 0) {
-            written++;
+                              (const uint8_t *)data, len) != 0) {
+            return -1;
         }
+        written++;
     }
     return written;
 }
