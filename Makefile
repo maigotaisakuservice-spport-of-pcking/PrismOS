@@ -1794,13 +1794,13 @@ pq-test: $(ISO)
 bio-test: $(ISO)
 > python3 scripts/bio-test.py
 
-driver-test: $(ISO) $(ARM_KERNEL)
+driver-test: $(ISO)
 > python3 scripts/driver-test.py
 
 driver-install-test: $(ISO)
 > python3 scripts/driver-install-test.py
 
-arm-input-test: $(ARM_KERNEL)
+arm-input-test: $(BUILD)/kernel-arm.bin
 > python3 scripts/arm-input-test.py
 
 soak-test: $(ISO)
