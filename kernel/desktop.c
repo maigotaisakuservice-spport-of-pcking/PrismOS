@@ -31753,6 +31753,13 @@ static int sess_video_io(compat_gui_video *a) {
  * (shell/compat.c の sys_gui_files) で済んでいる。 */
 static char sess_files_run_name[32];
 static int sess_files_run_pending;
+/* ファイル検索ゲストが「ファイル管理で開く」を予約した。
+ * 委譲フックはゲストのターンの中で呼ばれるため、その場で
+ * switch_mode すると別セッションのターンが入れ子になり、
+ * 外側ゲストの文脈 (g_cur・互換文脈・保存フレーム) を
+ * 上書きして復帰時にフォルトする。画面切り替えは
+ * ターンの外 (sess_deliver) で行う。 */
+static int sess_filesearch_open_pending;
 
 /* ゲストから渡されたフルパスの末尾要素 (新規名) を、内蔵版の
  * files_prompt_commit と同じ files_name_ok で検証する。 */
@@ -39609,7 +39616,9 @@ static int sess_filesearch_io(compat_gui_filesearch *a) {
      * Ctrl+C でコピーして貼り付け検索にも使える。 */
     serial_write("filesearch: open ");
     serial_write_line(h->name);
-    switch_mode(DESK_FILES);
+    /* ターンの中では切り替えない (sess_deliver が
+     * ターン終了後に開く)。 */
+    sess_filesearch_open_pending = 1;
     return 0;
 }
 
@@ -47032,9 +47041,18 @@ static void sess_contain_crash(desktop_mode m) {
 static int sess_deliver(desktop_mode m, const compat_gui_event *ev) {
     int rc = guisess_event((int)m, ev);
     if (rc == GUISESS_KILLED) {
+        sess_filesearch_open_pending = 0;
         sess_contain_crash(m);
         desktop_redraw();
         return 0;
+    }
+    if (sess_filesearch_open_pending) {
+        /* ファイル検索が予約した「ファイル管理で開く」。
+         * ゲストのターンが終わったここで切り替える
+         * (委譲フック内での入れ子ターン回避)。 */
+        sess_filesearch_open_pending = 0;
+        switch_mode(DESK_FILES);
+        return 1;
     }
     if (rc == GUISESS_EXITED) {
         if (m == DESK_FILES && sess_files_run_pending) {
