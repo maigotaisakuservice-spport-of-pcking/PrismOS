@@ -22,6 +22,11 @@ import struct
 import sys
 import threading
 import time
+# CI runners are slower: PRISM_TEST_DELAY_SCALE stretches
+# this script's own waits/delays there (the borrowed Boot
+# already scales its wait_for/key/send). Assertions are
+# unchanged; a real failure still fails.
+SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
@@ -78,7 +83,7 @@ def send_frame(conn):
     conn.sendall(head + rect + px)
 
 def serve_one(conn):
-    conn.settimeout(120)
+    conn.settimeout(120 * SCALE)
     conn.sendall(b"RFB 003.008\n")
     version = recv_exact(conn, 12)
     assert version == b"RFB 003.008\n", version
@@ -149,7 +154,7 @@ def server_thread():
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", PORT))
     srv.listen(2)
-    srv.settimeout(600)
+    srv.settimeout(600 * SCALE)
     try:
         while True:
             conn, _ = srv.accept()
@@ -176,14 +181,32 @@ def attach_mouse(b):
     os.makedirs(SHOT_DIR, exist_ok=True)
     def screendump(name):
         path = os.path.join(SHOT_DIR, name)
+        if os.path.exists(path):
+            os.unlink(path)
         b.hmp("screendump %s" % path)
-        time.sleep(0.3)
-        return ai.read_ppm(path)
+        # QEMU writes the PPM asynchronously; on a slow
+        # runner a fixed sleep reads a stale or
+        # half-written file, so the cursor position (and
+        # the frame colour) lags the real screen. Poll
+        # until the pixel data is whole.
+        deadline = time.time() + 15 * SCALE
+        while time.time() < deadline:
+            try:
+                w, h, raw = ai.read_ppm(path)
+                if len(raw) >= w * h * 3:
+                    return w, h, raw
+            except (OSError, ai.Failure):
+                pass
+            time.sleep(0.2)
+        raise Failure("screendump never completed")
     def mouse_click():
-        b.hmp("mouse_button 1"); time.sleep(1.2)
-        b.hmp("mouse_button 0"); time.sleep(0.5)
+        # Hold the button long enough for the guest's
+        # polled edge detection to see it under load.
+        b.hmp("mouse_button 1"); time.sleep(1.2 * SCALE)
+        b.hmp("mouse_button 0"); time.sleep(0.5 * SCALE)
     def mouse_move(dx, dy):
-        b.hmp("mouse_move %d %d" % (dx, dy)); time.sleep(0.5)
+        b.hmp("mouse_move %d %d" % (dx, dy))
+        time.sleep(0.5 * SCALE)
     b.screendump = screendump
     b.mouse_move = mouse_move
     b.mouse_click = mouse_click
@@ -194,8 +217,12 @@ def login(b):
     b.wait_for("PIN: ", 20, "PIN prompt")
     b.send("1234")
     b.wait_for("Welcome to PrismOS.", 30, "admin login")
+    # The desktop (and its taskbar) comes up after the
+    # welcome line; clicking before that loses the click.
+    b.wait_for("desktop: ready", 60, "desktop ready")
+    time.sleep(1.0 * SCALE)
 def open_app(b):
-    for _ in range(3):
+    for _ in range(5):
         b.mouse_to(550, 776); b.mouse_click()
         try:
             b.wait_for("launcher: opened", 8, "launcher opens"); break
@@ -222,6 +249,31 @@ def color_px(b, name, rgb):
                     abs(raw[i+2] - rgb[2]) < 24):
                 n += 1
     return n
+def wait_color(b, name, rgb, what):
+    # The remote frame is drawn asynchronously after the
+    # serial log line; poll the screen until the colour
+    # really covers the frame (same threshold as before)
+    # instead of trusting one dump after a fixed sleep.
+    deadline = time.time() + 30 * SCALE
+    n = 0
+    while True:
+        n = color_px(b, name, rgb)
+        if n > 20000 or time.time() >= deadline:
+            break
+        time.sleep(0.5 * SCALE)
+    check(n > 20000, "%s (%d px)" % (what, n))
+def wait_seen(pred, what):
+    # The server thread records events asynchronously;
+    # wait until it has seen them (the check itself is
+    # unchanged and still fails if they never arrive).
+    deadline = time.time() + 20 * SCALE
+    while time.time() < deadline:
+        with SEEN_LOCK:
+            if pred():
+                break
+        time.sleep(0.2)
+    with SEEN_LOCK:
+        check(pred(), what)
 def main():
     os.chdir(ROOT)
     threading.Thread(target=server_thread, daemon=True).start()
@@ -247,46 +299,44 @@ def main():
         login(b)
         open_app(b)
         b.wait_for("vnc: isolated app started", 30, "guest running")
-        time.sleep(1.0)
+        time.sleep(1.0 * SCALE)
         type_text(b, "10.0.2.2:15900")
         b.key("tab", 0.8)
         type_text(b, "secret")
         b.key("ret", 1.0)
         b.wait_for("vnc: guest connected 320x240", 60, "connected")
-        with SEEN_LOCK:
-            check(SEEN["auth_ok"], "DES auth response correct")
-            check(SEEN["pixel_format"] == bytes([32, 24, 0, 1]),
-                  "32bpp pixel format requested")
-            check(SEEN["encodings"] == [0, 1],
+        wait_seen(lambda: SEEN["auth_ok"],
+                  "DES auth response correct")
+        wait_seen(
+            lambda: SEEN["pixel_format"] == bytes([32, 24, 0, 1]),
+            "32bpp pixel format requested")
+        wait_seen(lambda: SEEN["encodings"] == [0, 1],
                   "Raw + CopyRect encodings")
         b.wait_for("vnc: frame updated", 30, "first frame")
-        time.sleep(1.5)
-        red = color_px(b, "vnc-01.ppm", (0xC0, 0x20, 0x20))
-        check(red > 20000, "red remote frame drawn (%d px)" % red)
+        wait_color(b, "vnc-01.ppm", (0xC0, 0x20, 0x20),
+                   "red remote frame drawn")
         # Key to the remote: frame turns green.
         b.key("x", 1.0)
         b.wait_for("vnc: key sent", 20, "key forwarded")
-        time.sleep(2.0)
-        with SEEN_LOCK:
-            check((1, ord("x")) in SEEN["keys"] and
+        wait_seen(lambda: (1, ord("x")) in SEEN["keys"] and
                   (0, ord("x")) in SEEN["keys"],
                   "server saw key x down/up: %r" % (SEEN["keys"],))
-        green = color_px(b, "vnc-02.ppm", (0x20, 0xC0, 0x20))
-        check(green > 20000, "green frame after key (%d px)" % green)
+        wait_color(b, "vnc-02.ppm", (0x20, 0xC0, 0x20),
+                   "green frame after key")
         # Pointer click in the frame: turns blue.
         b.mouse_to(640, 400)
         b.mouse_click()
         b.wait_for("vnc: pointer sent", 20, "pointer forwarded")
-        time.sleep(2.0)
+        wait_seen(
+            lambda: any(p[0] & 1 for p in SEEN["pointers"]),
+            "server saw pointer click: %r" % (SEEN["pointers"],))
         with SEEN_LOCK:
             clicks = [p for p in SEEN["pointers"] if p[0] & 1]
-            check(len(clicks) >= 1,
-                  "server saw pointer click: %r" % (SEEN["pointers"],))
             check(0 <= clicks[0][1] < 320 and
                   0 <= clicks[0][2] < 240,
                   "pointer inside remote: %r" % (clicks[0],))
-        blue = color_px(b, "vnc-03.ppm", (0x20, 0x20, 0xC0))
-        check(blue > 20000, "blue frame after click (%d px)" % blue)
+        wait_color(b, "vnc-03.ppm", (0x20, 0x20, 0xC0),
+                   "blue frame after click")
         # Disconnect with Ctrl+Q.
         b.key("ctrl-q", 1.0)
         b.wait_for("vnc: guest disconnected", 20, "disconnected")

@@ -47,6 +47,11 @@ PASSPHRASE = "prism-test-1"
 PIN = "1234"
 MARKER = "FDE-MARKER-7Q2X"
 
+# CI runners are slower (TCG, shared CPU):
+# PRISM_TEST_DELAY_SCALE stretches every wait there.
+# Assertions are unchanged; a real failure still fails.
+SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+
 
 class FdeTestFailure(Exception):
     pass
@@ -91,7 +96,10 @@ class Boot:
         os.close(slave_fd)
 
     def pump(self, timeout):
-        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        # Raw seconds: callers pass the already-scaled
+        # remaining time, so scaling again here would
+        # overshoot the wait deadline.
+        deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -112,7 +120,7 @@ class Boot:
 
     def wait_for(self, needle, timeout, what):
         needle_b = needle.encode("utf-8", "replace")
-        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        deadline = time.monotonic() + timeout * SCALE
         while True:
             idx = self.buf.find(needle_b, self.pos)
             if idx >= 0:
@@ -120,14 +128,18 @@ class Boot:
                 return
             if self.proc.poll() is not None:
                 raise FdeTestFailure(
-                    "QEMU exited early (code %s)" % self.proc.returncode)
+                    "QEMU exited early (code %s); tail: %r"
+                    % (self.proc.returncode,
+                       bytes(self.buf[-400:])))
             if time.monotonic() > deadline:
-                raise FdeTestFailure("%s not seen in %s s (expected %r)"
-                                     % (what, timeout, needle))
+                raise FdeTestFailure(
+                    "%s not seen in %s s (expected %r); tail: %r"
+                    % (what, timeout, needle,
+                       bytes(self.buf[-400:])))
             self.pump(min(0.5, deadline - time.monotonic()))
 
     def wait_for_re(self, pattern, timeout, what):
-        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        deadline = time.monotonic() + timeout * SCALE
         while True:
             m = re.search(pattern, bytes(self.buf[self.pos:]))
             if m is not None:
@@ -142,7 +154,7 @@ class Boot:
             self.pump(min(0.5, deadline - time.monotonic()))
 
     def wait_for_exit(self, timeout, what):
-        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        deadline = time.monotonic() + timeout * SCALE
         while self.proc.poll() is None:
             if time.monotonic() > deadline:
                 raise FdeTestFailure("%s: QEMU did not exit" % what)
@@ -158,10 +170,10 @@ class Boot:
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
             try:
-                self.proc.wait(timeout=5)
+                self.proc.wait(timeout=5 * SCALE)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-                self.proc.wait(timeout=5)
+                self.proc.wait(timeout=5 * SCALE)
         os.close(self.master_fd)
         self.log_file.close()
 
@@ -184,6 +196,19 @@ def check_marker(b):
     b.send("cat secret.txt")
     b.wait_for(MARKER, 20, "marker file content")
     b.wait_for("prismos> ", 20, "shell prompt")
+
+
+def flush(b):
+    # Round-trip one more command before killing QEMU:
+    # the shell flushes pending file writes to the disk
+    # after each command, so the next prompt proves the
+    # on-disk state is settled. Without this, SIGTERM
+    # can land in the middle of a background sync on a
+    # slow runner and leave the disk image half-written
+    # for the next boot (or the raw-image check).
+    b.send("sync")
+    b.wait_for("sync", 20, "sync echo")
+    b.wait_for("prismos> ", 60, "shell prompt after sync")
 
 
 def main():
@@ -219,6 +244,7 @@ def main():
                        20, "marker written")
             print("ok: marker file written")
             b.wait_for("prismos> ", 20, "shell prompt")
+            flush(b)
         finally:
             b.stop()
 
@@ -251,6 +277,7 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             check_marker(b)
             print("ok: marker readable in the enabling session")
+            flush(b)
         finally:
             b.stop()
 
@@ -298,6 +325,7 @@ def main():
             login(b)
             check_marker(b)
             print("ok: marker readable after unlock + login")
+            flush(b)
         finally:
             b.stop()
 
@@ -344,6 +372,7 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             check_marker(b)
             print("ok: marker readable right after disabling")
+            flush(b)
         finally:
             b.stop()
 

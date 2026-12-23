@@ -20,12 +20,20 @@ end, on real disks:
   * Remote lock: `security remote setup` plus a local HTTP
     server serving a lock instruction with the right token
     locks the device at the next boot; the admin PIN unlocks
-    it again.
+    it again. The guest fetches port 80 of the configured
+    host, so the test points it at a guestfwd address
+    (10.0.2.100) that QEMU forwards to a high port on
+    127.0.0.1: binding port 80 on the host can fail on CI
+    runners where it is reserved or already taken, and
+    that failure would only surface near the end of this
+    test (after the disk 1/2 phases), matching the CI
+    failures seen on both firmware variants.
 
 Usage: python3 scripts/security-test.py
   (exit code 0 = passed; standard library only)
 """
 
+import functools
 import hashlib
 import http.server
 import os
@@ -47,10 +55,16 @@ DISK2 = os.path.join(ROOT, "build", "prism-security-disk2.img")
 DISK3 = os.path.join(ROOT, "build", "prism-security-disk3.img")
 LOG = os.path.join(ROOT, "build", "boot-security.log")
 DEBUG_LOG = os.path.join(ROOT, "build", "qemu-debug-security.log")
-WWW = "/tmp/prism-remote-www"
+WWW = "/tmp/prism-remote-www-%d" % os.getpid()
 
 QEMU = "qemu-system-x86_64"
 PIN = "1234"
+SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+# Guest-side address for the remote instruction server.
+# QEMU guestfwd maps 10.0.2.100:80 to 127.0.0.1:REMOTE_PORT,
+# so the host never binds the privileged/reserved port 80.
+REMOTE_HOST = "10.0.2.100"
+REMOTE_PORT = 8417
 
 
 class SecurityTestFailure(Exception):
@@ -69,7 +83,7 @@ def make_disk(path):
 
 
 class Boot:
-    def __init__(self, disk, log_path):
+    def __init__(self, disk, log_path, remote=False):
         self.buf = bytearray()
         self.pos = 0
         self.log_file = open(log_path, "wb")
@@ -86,13 +100,23 @@ class Boot:
                 "-m", "256M", "-serial", "stdio", "-monitor", "none",
                 "-display", "none", "-no-reboot",
                 "-d", "cpu_reset,int", "-D", DEBUG_LOG]
+        if remote:
+            # guestfwd connects to the instruction server as
+            # soon as QEMU starts, so this is only added for
+            # the disk 3 boots, after RemoteServer is up.
+            args += ["-netdev",
+                     "user,id=net0,guestfwd=tcp:%s:80-"
+                     "tcp:127.0.0.1:%d" % (REMOTE_HOST, REMOTE_PORT),
+                     "-device", "e1000,netdev=net0"]
         self.proc = subprocess.Popen(args, stdin=slave_fd, stdout=slave_fd,
                                      stderr=subprocess.DEVNULL, cwd=ROOT,
                                      close_fds=True)
         os.close(slave_fd)
 
     def pump(self, timeout):
-        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        # timeout is already in wall-clock seconds (wait_for
+        # passes the scaled remainder); do not scale again.
+        deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -113,7 +137,7 @@ class Boot:
 
     def wait_for(self, needle, timeout, what):
         needle_b = needle.encode("utf-8", "replace")
-        deadline = time.monotonic() + timeout * float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
+        deadline = time.monotonic() + timeout * SCALE
         while True:
             idx = self.buf.find(needle_b, self.pos)
             if idx >= 0:
@@ -134,10 +158,10 @@ class Boot:
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
             try:
-                self.proc.wait(timeout=5)
+                self.proc.wait(timeout=5 * SCALE)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-                self.proc.wait(timeout=5)
+                self.proc.wait(timeout=5 * SCALE)
         os.close(self.master_fd)
         self.log_file.close()
 
@@ -203,19 +227,38 @@ def patch_v1_account(disk_path):
 
 
 class RemoteServer:
-    """Tiny HTTP server on 10.0.2.2:80 (the host side of SLIRP)."""
+    """Tiny HTTP server for the remote instruction file.
+
+    Listens on 127.0.0.1:REMOTE_PORT; the guest reaches it
+    as REMOTE_HOST:80 through QEMU guestfwd (see Boot).
+    """
 
     def __init__(self, body):
         os.makedirs(WWW, exist_ok=True)
         with open(os.path.join(WWW, "prism-remote.txt"), "w") as f:
             f.write(body)
-        handler = http.server.SimpleHTTPRequestHandler
-        self.httpd = http.server.ThreadingHTTPServer(
-            ("0.0.0.0", 80), handler)
+        handler = functools.partial(
+            http.server.SimpleHTTPRequestHandler, directory=WWW)
+        # Retry briefly: a previous run's socket may still be
+        # closing. A persistent failure is reported as a test
+        # failure with the reason, not a bare traceback.
+        last_err = None
+        self.httpd = None
+        for _ in range(10):
+            try:
+                self.httpd = http.server.ThreadingHTTPServer(
+                    ("127.0.0.1", REMOTE_PORT), handler)
+                break
+            except OSError as e:
+                last_err = e
+                time.sleep(1 * SCALE)
+        if self.httpd is None:
+            raise SecurityTestFailure(
+                "cannot bind 127.0.0.1:%d for the remote "
+                "instruction server: %s" % (REMOTE_PORT, last_err))
         self.thread = threading.Thread(target=self._serve, daemon=True)
 
     def _serve(self):
-        os.chdir(WWW)
         self.httpd.serve_forever(poll_interval=0.1)
 
     def start(self):
@@ -269,6 +312,9 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("audit verify")
             b.wait_for("chain OK.", 20, "audit chain OK")
+            # Prompt = settings/audit sync to disk finished;
+            # stopping earlier can lose the change.
+            b.wait_for("prismos> ", 20, "shell prompt")
             print("ok: audit chain OK after passwd")
         finally:
             b.stop()
@@ -331,6 +377,12 @@ def main():
             b.wait_for("Admin PIN: ", 20, "admin PIN prompt")
             b.send(PIN)
             b.wait_for("Lockout updated.", 20, "lockout restored")
+            # Wait for the prompt before sending the next
+            # command: the settings sync runs before the
+            # prompt, and bytes sent meanwhile can be dropped
+            # by the UART FIFO (the command is longer than
+            # the FIFO), so the admin PIN prompt never comes.
+            b.wait_for("prismos> ", 20, "shell prompt")
             # USB block: takes effect at the next boot.
             b.send("security usb block")
             b.wait_for("Admin PIN: ", 20, "admin PIN prompt")
@@ -374,6 +426,7 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("audit verify")
             b.wait_for("chain OK.", 20, "audit chain OK at the end")
+            b.wait_for("prismos> ", 20, "shell prompt")
             print("ok: audit chain still OK")
         finally:
             b.stop()
@@ -399,6 +452,7 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("audit")
             b.wait_for("account-migrate", 20, "audit migrate entry")
+            b.wait_for("prismos> ", 20, "shell prompt")
             print("ok: audit log has the account-migrate entry")
         finally:
             b.stop()
@@ -411,6 +465,7 @@ def main():
             b.wait_for("prismos> ", 20, "shell prompt")
             b.send("audit verify")
             b.wait_for("chain OK.", 20, "audit chain OK on disk 2")
+            b.wait_for("prismos> ", 20, "shell prompt")
         finally:
             b.stop()
 
@@ -421,7 +476,7 @@ def main():
         server.start()
         print("ok: remote instruction server started (lock, token set)")
         try:
-            b = Boot(DISK3, LOG)
+            b = Boot(DISK3, LOG, remote=True)
             try:
                 b.wait_for("prismos> ", 30, "shell prompt")
                 b.send("install yes")
@@ -434,17 +489,19 @@ def main():
                 b.send(PIN)
                 b.wait_for("Account set", 20, "account set")
                 b.wait_for("prismos> ", 20, "shell prompt")
-                b.send("security remote setup 10.0.2.2 /prism-remote.txt")
+                b.send("security remote setup %s /prism-remote.txt"
+                       % REMOTE_HOST)
                 b.wait_for("Admin PIN: ", 20, "admin PIN prompt")
                 b.send(PIN)
-                b.wait_for("Remote lock/wipe: on (10.0.2.2/prism-remote.txt).",
+                b.wait_for("Remote lock/wipe: on "
+                           "(%s/prism-remote.txt)." % REMOTE_HOST,
                            20, "remote setup done")
                 b.wait_for("prismos> ", 20, "shell prompt")
                 print("ok: remote lock/wipe set up")
             finally:
                 b.stop()
 
-            b = Boot(DISK3, LOG)
+            b = Boot(DISK3, LOG, remote=True)
             try:
                 b.wait_for("This device was locked by the administrator.",
                            60, "remote lock at boot")
@@ -452,7 +509,7 @@ def main():
             finally:
                 b.stop()
 
-            b = Boot(DISK3, LOG)
+            b = Boot(DISK3, LOG, remote=True)
             try:
                 b.wait_for("This device is locked by the administrator.",
                            30, "locked screen")

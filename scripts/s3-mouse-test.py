@@ -9,6 +9,14 @@ S3 に入って system_wakeup で復帰した後にもカーソルが
 目標位置まで動くこと (mouse_to がスクリーンダンプで
 到達を確認する) を見る。
 
+専用ディスクを作って install + passwd までこの
+スクリプト内で行う (自己完結)。以前は電源メニュー
+テストの残したディスク (インストール済み・PIN 設定
+済み) に依存していたため、そのテストが先に走らない
+環境 (CI のフレッシュなジョブ等) ではディスク自体が
+無く QEMU が即終了し、モニタソケット待ちで落ちて
+いた。
+
 使い方: python3 scripts/s3-mouse-test.py
   (終了コード 0 = 合格。標準ライブラリのみ)
 """
@@ -21,6 +29,7 @@ import time
 SCALE = float(os.environ.get("PRISM_TEST_DELAY_SCALE", "1"))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 
@@ -32,8 +41,21 @@ def _load(name, fname):
     return mod
 
 
-sg = _load("settings_gui_test", "settings-gui-test.py")
 pm = _load("power_menu_test", "power-menu-test.py")
+# pm が内部で読み込んだ settings-gui-test の実体を使う
+# (別に読み込むと DISK 等の差し替えが効かず、例外の
+# 型も別物になって捕捉できない)。
+sg = pm.sg
+
+DISK = os.path.join(ROOT, "build", "test-disk-s3mouse.img")
+pm.DISK = DISK
+pm.SHOT = os.path.join(ROOT, "build", "s3-mouse-test.ppm")
+sg.DISK = DISK
+sg.LOG = os.path.join(ROOT, "build", "boot-s3-mouse.log")
+sg.MON = os.path.join(ROOT, "build",
+                      "qemu-monitor-s3mouse.sock")
+sg.DEBUG_LOG = os.path.join(ROOT, "build",
+                            "qemu-debug-s3mouse.log")
 
 
 class S3MouseFailure(Exception):
@@ -47,7 +69,26 @@ def check(cond, what):
 
 
 def main():
-    os.chdir(os.path.join(HERE, ".."))
+    os.chdir(ROOT)
+    # 専用ディスクへ install + PIN 設定 (1 回目の起動)。
+    pm.make_disk()
+    b = pm.Gui()
+    try:
+        b.wait_for("prismos> ", 60, "shell prompt")
+        b.send("install yes")
+        b.wait_for("Installed to disk", 60, "install")
+        b.send("passwd")
+        b.wait_for("New PIN (4-16 chars): ", 20,
+                   "new PIN prompt")
+        b.send("1234")
+        b.wait_for("Confirm PIN: ", 20, "confirm prompt")
+        b.send("1234")
+        b.wait_for("Account set.", 20, "account set")
+        b.cmd_output("sync")
+        print("ok: installed, admin PIN ready")
+    finally:
+        b.stop()
+
     b = pm.Gui()
     try:
         b.wait_for("PrismOS login", 60, "login screen")

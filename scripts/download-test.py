@@ -129,11 +129,18 @@ def respond(conn, path, headers):
                 "Connection: close\r\n\r\n" % len(part))
         conn.sendall(head.encode())
     if drip:
-        # Slow enough that the guest can pause part-way:
-        # 1KB every 0.3s over ~3.6s for the whole body.
-        for i in range(0, len(part), 1024):
-            conn.sendall(part[i:i + 1024])
-            time.sleep(0.3)
+        # Slow enough that the guest can pause part-way.
+        # The old rate (1KB every 0.3s, unscaled) left
+        # almost no margin: locally the pause landed at
+        # 6144 of 7680 bytes, so on a slower runner the
+        # body finished before the pause key was handled
+        # and "paused" never logged. Drip 512B at a
+        # SCALE-stretched interval so the pause window
+        # grows with the runner slowdown the scale
+        # factor represents. Body and checks unchanged.
+        for i in range(0, len(part), 512):
+            conn.sendall(part[i:i + 512])
+            time.sleep(0.4 * SCALE)
     else:
         conn.sendall(part)
 
@@ -229,7 +236,7 @@ _KEYMAP = {
     "&": "shift-7", "%": "shift-5",
 }
 
-def type_text(b, text, delay=0.14):
+def type_text(b, text, delay=0.3):
     for ch in text:
         if ch == "\n":
             b.key("ret", 0.5)
@@ -250,24 +257,76 @@ def login(b):
     b.wait_for("desktop: ready", 60, "desktop ready")
     time.sleep(1.0 * SCALE)
 
+def discard_stale_log(b):
+    # Drop log already seen so a retry cannot pass on a
+    # line an earlier attempt produced.
+    for _ in range(3):
+        b._pump()
+    b.pos = len(b.buf)
+
+
 def open_app(b):
-    for _ in range(5):
-        b.mouse_to(550, 776); b.mouse_click()
+    # Blind Down/Right navigation: one dropped or extra
+    # key on a slow runner picks a neighbouring app and
+    # the old code then waited out the full timeout with
+    # no way back. Retry the whole open from the
+    # terminal instead; the pick is still verified by
+    # the same log lines, so a real failure still fails
+    # after the last attempt.
+    for attempt in range(3):
+        discard_stale_log(b)
+        for _ in range(5):
+            b.mouse_to(550, 776); b.mouse_click()
+            try:
+                b.wait_for("launcher: opened", 8,
+                           "launcher opens"); break
+            except sg.SettingsGuiTestFailure:
+                continue
+        else:
+            raise Failure("launcher did not open")
+        for _ in range(13):
+            b.key("down", 0.5)
+        for _ in range(4):
+            b.key("right", 0.5)
+        b.key("ret", 1.0)
         try:
-            b.wait_for("launcher: opened", 8,
-                       "launcher opens"); break
+            b.wait_for("launcher: Download Manager", 15,
+                       "launcher picks Download Manager")
+            break
         except sg.SettingsGuiTestFailure:
-            continue
-    else:
-        raise Failure("launcher did not open")
-    for _ in range(13):
-        b.key("down", 0.5)
-    for _ in range(4):
-        b.key("right", 0.5)
-    b.key("ret", 1.0)
-    b.wait_for("launcher: Download Manager", 20,
-               "launcher picks Download Manager")
+            if attempt == 2:
+                raise
+            print("retry: launcher pick missed, "
+                  "reopening")
+            b.key("esc", 1.0)
+            b.key("f1", 1.0)
     b.wait_for("download: opened", 20, "enter hook")
+
+
+def shell_cmd(b, cmd, timeout=30):
+    # F1 returns to the terminal, but on a slow runner
+    # the serial command can reach the guest before F1
+    # takes effect and be swallowed there (or read as
+    # list shortcuts), so the echo never appears.
+    # Re-send F1 and the command until the echo is
+    # seen; once echoed, wait for the prompt with the
+    # full timeout as before.
+    for attempt in range(4):
+        b.key("f1", 1.0)
+        b.send(cmd)
+        try:
+            b.wait_for(cmd, 10, "echo of %s" % cmd)
+            break
+        except sg.SettingsGuiTestFailure:
+            if attempt == 3:
+                raise
+            print("retry: shell echo missed for %r"
+                  % cmd)
+    start = b.pos
+    b.wait_for("prismos> ", timeout,
+               "prompt after %s" % cmd)
+    return bytes(b.buf[start:b.pos - 9]).decode(
+        "utf-8", "replace")
 
 def serial_text(b):
     return bytes(b.buf).decode("utf-8", "replace")
@@ -313,13 +372,37 @@ def main():
         b.wait_for("download: started host=10.0.2.2 "
                    "name=slow.bin range=0", 30, "started")
         print("ok: download started")
-        # Wait for real progress, then pause.
-        b.wait_for("download: progress received=", 60,
-                   "progress logged")
-        time.sleep(0.5 * SCALE)
-        b.key("p", 1.0)
-        b.wait_for("download: paused received=", 30,
-                   "paused")
+        # Wait for real progress (at least 1KB in), then
+        # pause at once: any fixed sleep here eats the
+        # pause window while the body keeps arriving.
+        deadline = time.time() + 60 * SCALE
+        while True:
+            got = [int(n) for n in re.findall(
+                r"download: progress received=(\d+)",
+                serial_text(b))]
+            if got and got[-1] >= 1024:
+                break
+            if time.time() >= deadline:
+                raise Failure(
+                    "no download progress logged")
+            b._pump()
+            time.sleep(0.1)
+        print("ok: progress logged (%d bytes)" % got[-1])
+        for attempt in range(3):
+            b.key("p", 1.0)
+            try:
+                b.wait_for("download: paused received=",
+                           15, "paused")
+                break
+            except sg.SettingsGuiTestFailure:
+                if "download: done name=slow.bin" in \
+                        serial_text(b):
+                    raise Failure(
+                        "download finished before the "
+                        "pause took effect")
+                if attempt == 2:
+                    raise
+                print("retry: pause not logged")
         m = re.findall(r"download: paused received=(\d+)",
                        serial_text(b))
         check(m, "paused byte count logged")
@@ -348,8 +431,7 @@ def main():
               "server saw Range resume at %d: %r"
               % (paused, reqs))
         # The saved file must match the body exactly.
-        b.key("esc", 1.0)
-        out = b.cmd_output("cat slow.bin", timeout=90)
+        out = shell_cmd(b, "cat slow.bin", timeout=90)
         lines = [ln for ln in out.splitlines()
                  if ln.startswith("DL")]
         check(len(lines) == len(BODY) // 64,
@@ -364,14 +446,28 @@ def main():
         check(rebuilt == BODY,
               "saved file matches the body byte for byte")
         # HTTPS download with certificate pinning.
+        # The guest normally survives the trip to the
+        # terminal with focus on the list, so Tab moves
+        # to the URL field. If the session was restarted
+        # instead, focus starts on the URL field and Tab
+        # would land on the name field, typing the URL
+        # into the wrong place. Tell the two apart by
+        # the guest-start log line.
+        mark = len(b.buf)
         open_app(b)
         time.sleep(1.0 * SCALE)
-        b.key("tab", 0.6)   # list -> URL field
+        for _ in range(3):
+            b._pump()
+        if b"download: isolated app started" not in \
+                bytes(b.buf[mark:]):
+            b.key("tab", 0.6)   # list -> URL field
         type_text(
             b,
             "https://10.0.2.2:%d/secure.txt\n" % TLS_PORT)
         time.sleep(0.8 * SCALE)
         b.key("ret", 1.0)
+        b.wait_for("download: queued host=10.0.2.2 "
+                   "name=secure.txt", 30, "https queued")
         b.wait_for("download: done name=secure.txt "
                    "bytes=%d" % len(SECURE), 180,
                    "https download completes")
@@ -379,14 +475,13 @@ def main():
               in serial_text(b),
               "certificate pin saved on first use")
         print("ok: https download completed")
-        b.key("esc", 1.0)
-        out = b.cmd_output("cat secure.txt", timeout=60)
+        out = shell_cmd(b, "cat secure.txt", timeout=60)
         lines = [ln for ln in out.splitlines()
                  if ln.startswith("SEC")]
         rebuilt = ("\n".join(lines) + "\n").encode()
         check(rebuilt == SECURE,
               "https saved file matches byte for byte")
-        out = b.cmd_output("echo DOWNLOAD_DONE")
+        out = shell_cmd(b, "echo DOWNLOAD_DONE")
         check("DOWNLOAD_DONE" in out,
               "shell alive at the end")
         print("DOWNLOAD TEST PASSED")

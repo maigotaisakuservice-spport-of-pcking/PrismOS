@@ -98,27 +98,79 @@ def login(b):
     time.sleep(1.0 * SCALE)
 
 
+def discard_stale_log(b):
+    # Drop log already seen so a retry cannot pass on a
+    # line an earlier attempt produced.
+    for _ in range(3):
+        b._pump()
+    b.pos = len(b.buf)
+
+
 def open_filesearch(b):
-    for _ in range(5):
-        b.mouse_to(550, 776)
-        b.mouse_click()
+    # Blind Down/Right navigation: one dropped or extra
+    # key on a slow runner picks a neighbouring app and
+    # the old code then waited out the full timeout with
+    # no way back. Retry the whole open from the
+    # terminal instead; the pick is still verified by
+    # the same log lines, so a real failure still fails
+    # after the last attempt.
+    for attempt in range(3):
+        discard_stale_log(b)
+        for _ in range(5):
+            b.mouse_to(550, 776)
+            b.mouse_click()
+            try:
+                b.wait_for("launcher: opened", 8,
+                           "launcher opens")
+                break
+            except sg.SettingsGuiTestFailure:
+                continue
+        else:
+            raise FileSearchFailure(
+                "launcher did not open")
+        for _ in range(9):
+            b.key("down", 0.6)
+        b.key("right", 0.7)
+        b.key("right", 0.7)
+        b.key("right", 0.7)
+        b.key("ret", 1.0)
         try:
-            b.wait_for("launcher: opened", 8,
-                       "launcher opens")
+            b.wait_for("launcher: File Search", 15,
+                       "launcher picks File Search")
             break
         except sg.SettingsGuiTestFailure:
-            continue
-    else:
-        raise FileSearchFailure("launcher did not open")
-    for _ in range(9):
-        b.key("down", 0.6)
-    b.key("right", 0.7)
-    b.key("right", 0.7)
-    b.key("right", 0.7)
-    b.key("ret", 1.0)
-    b.wait_for("launcher: File Search", 20,
-               "launcher picks File Search")
+            if attempt == 2:
+                raise
+            print("retry: launcher pick missed, "
+                  "reopening")
+            b.key("esc", 1.0)
+            b.key("f1", 1.0)
     b.wait_for("filesearch: opened", 20, "enter hook")
+
+
+def shell_cmd(b, cmd, timeout=30):
+    # F1 returns to the terminal, but on a slow runner
+    # the serial command can reach the guest before F1
+    # takes effect and be swallowed there, so the echo
+    # never appears. Re-send F1 and the command until
+    # the echo is seen; once echoed, wait for the
+    # prompt with the full timeout as before.
+    for attempt in range(4):
+        b.key("f1", 1.0)
+        b.send(cmd)
+        try:
+            b.wait_for(cmd, 10, "echo of %s" % cmd)
+            break
+        except sg.SettingsGuiTestFailure:
+            if attempt == 3:
+                raise
+            print("retry: shell echo missed for %r"
+                  % cmd)
+    start = b.pos
+    b.wait_for("prismos> ", timeout,
+               "prompt after %s" % cmd)
+    return bytes(b.buf[start:b.pos - 9]).decode(
+        "utf-8", "replace")
 
 
 def main():
@@ -155,15 +207,25 @@ def main():
                    "filesearch guest running")
         b.wait_for("filesearch: scanned=", 20,
                    "initial scan logged")
-        time.sleep(1.0 * SCALE)
-        w, h, raw = b.screendump("filesearch-01.ppm")
+        # The guest may not have drawn yet when the scan
+        # log arrives on a slow runner; poll the screen
+        # until it renders, with the same threshold.
         bright = 0
-        for yy in range(h):
-            base = yy * w * 3
-            for xx in range(w):
-                i = base + xx * 3
-                if raw[i] + raw[i + 1] + raw[i + 2] > 330:
-                    bright += 1
+        deadline = time.time() + 30 * SCALE
+        while True:
+            w, h, raw = b.screendump(
+                "filesearch-01.ppm")
+            bright = 0
+            for yy in range(h):
+                base = yy * w * 3
+                for xx in range(w):
+                    i = base + xx * 3
+                    if raw[i] + raw[i + 1] + raw[i + 2] \
+                            > 330:
+                        bright += 1
+            if bright > 200 or time.time() >= deadline:
+                break
+            time.sleep(1.0 * SCALE)
         check(bright > 200,
               "file search renders (%d bright px)" % bright)
         # Type a query: only the three searchme files match.
@@ -178,16 +240,33 @@ def main():
         time.sleep(1.0 * SCALE)
         b.screendump("filesearch-03-ext.ppm")
         # Copy the selected name, then open in Files.
-        b.key("ctrl-c", 0.8)
-        b.wait_for("filesearch: name copied", 20,
-                   "name copied")
-        b.key("ret", 1.0)
-        b.wait_for("filesearch: open searchme", 20,
-                   "open in Files logged")
+        # A single dropped key must not fail the test:
+        # re-send until the guest logs the action (the
+        # log line is still required, so a guest that
+        # never copies/opens still fails).
+        for attempt in range(3):
+            b.key("ctrl-c", 0.8)
+            try:
+                b.wait_for("filesearch: name copied", 15,
+                           "name copied")
+                break
+            except sg.SettingsGuiTestFailure:
+                if attempt == 2:
+                    raise
+                print("retry: ctrl-c not logged")
+        for attempt in range(3):
+            b.key("ret", 1.0)
+            try:
+                b.wait_for("filesearch: open searchme",
+                           15, "open in Files logged")
+                break
+            except sg.SettingsGuiTestFailure:
+                if attempt == 2:
+                    raise
+                print("retry: open not logged")
         time.sleep(1.0 * SCALE)
         b.screendump("filesearch-04-files.ppm")
-        b.key("f1", 1.0)
-        out = b.cmd_output("echo FILESEARCH_ALIVE")
+        out = shell_cmd(b, "echo FILESEARCH_ALIVE")
         check("FILESEARCH_ALIVE" in out,
               "shell alive at the end")
         print("FILESEARCH TEST PASSED")
