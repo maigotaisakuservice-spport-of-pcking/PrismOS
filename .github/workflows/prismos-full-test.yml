@@ -1193,17 +1193,20 @@ jobs:
         with: { name: "results-${{ matrix.shard }}", path: "results-${{ matrix.shard }}.tsv", if-no-files-found: warn }
 
   appisolation-long:
-    # Split BIOS / UEFI+TPM into parallel matrix legs: each leg keeps its
-    # own 9000s (2.5h) cap, so wall time is one leg, not two in series.
-    # Honest record: the full run does not finish within 2.5h per leg in CI
-    # (run #6 timed out); legs are not shortened, only parallelised.
+    # Split BIOS / UEFI+TPM into parallel matrix legs (3h cap each).
+    # Honest record: run #9 both legs timed out at 3h. Speedups since:
+    # KVM accel when the runner exposes /dev/kvm (falls back to TCG),
+    # launcher-nav key delay halved in the test, and delay scale 1
+    # here (wait_for timeouts stay 20-60s; scale 2 doubled every
+    # fixed delay and was a major cost). No sections are skipped.
     strategy:
       fail-fast: false
       matrix:
         mode: [bios, uefi]
     runs-on: ubuntu-latest
     env:
-      PRISM_TEST_DELAY_SCALE: "2"
+      PRISM_TEST_DELAY_SCALE: "1"
+      PRISM_QEMU_ACCEL: "kvm"
     timeout-minutes: 220
     steps:
       - uses: actions/checkout@v6
@@ -1218,6 +1221,7 @@ jobs:
           sudo chown -R "$USER:$USER" /var/lib/swtpm-localca 2>/dev/null || true
           mkdir -p "$HOME/workspace/qemu11/bin" "$HOME/.local/share/swtpm-localca"
           ln -sf "$(command -v qemu-system-x86_64)" "$HOME/workspace/qemu11/bin/qemu-system-x86_64"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null; sudo udevadm control --reload-rules 2>/dev/null; sudo udevadm trigger --name-match=kvm 2>/dev/null; ls -l /dev/kvm || echo "no /dev/kvm: TCG fallback"
           qemu-system-x86_64 --version | head -1
       - name: App isolation full run (${{ matrix.mode }})
         run: |
