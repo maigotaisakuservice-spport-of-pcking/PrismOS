@@ -20,10 +20,10 @@ void pic_init(void) {
     /* ICW4: 8086 モード */
     prism_outb(PIC1_DATA, 0x01);
     prism_outb(PIC2_DATA, 0x01);
-    /* マスク: IRQ1 (キーボード) と IRQ2 (カスケード) だけ許可。
-     * 0xF9 = 1111 1001。スレーブは IRQ12 (マウス) だけ許可。
-     * 0xEF = 1110 1111。 */
-    prism_outb(PIC1_DATA, 0xF9);
+    /* マスク: IRQ1 (キーボード)、IRQ2 (カスケード)、IRQ4
+     * (シリアル受信) だけ許可。0xE9 = 1110 1001。スレーブは
+     * IRQ12 (マウス) だけ許可。0xEF = 1110 1111。 */
+    prism_outb(PIC1_DATA, 0xE9);
     prism_outb(PIC2_DATA, 0xEF);
 }
 

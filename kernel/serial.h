@@ -11,6 +11,9 @@
 #include <stdint.h>
 
 void serial_init(void);
+/* IRQ4 ハンドラ (IDT 経由で呼ばれる)。FIFO を受信リングへ
+ * 吸い出して EOI を送る。 */
+void serial_irq_handler(void);
 void serial_write_char(char c);
 void serial_write(const char *s);
 void serial_write_line(const char *s);

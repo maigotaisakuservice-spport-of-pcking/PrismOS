@@ -288,6 +288,13 @@ __attribute__((interrupt)) static void irq1_handler(
     keyboard_irq_handler();
 }
 
+/* IRQ4 (ベクタ 36): シリアル受信 */
+__attribute__((interrupt)) static void irq4_handler(
+    struct interrupt_frame *frame) {
+    (void)frame;
+    serial_irq_handler();
+}
+
 /* IRQ12 (ベクタ 44): マウス */
 __attribute__((interrupt)) static void irq12_handler(
     struct interrupt_frame *frame) {
@@ -374,6 +381,7 @@ void idt_init(void) {
     idt_set_gate(30, exc_30, 0x8E);
     idt_set_gate(31, exc_31, 0x8E);
     idt_set_gate(33, irq1_handler, 0x8E); /* IRQ1: キーボード */
+    idt_set_gate(36, irq4_handler, 0x8E); /* IRQ4: シリアル受信 */
     idt_set_gate(44, irq12_handler, 0x8E); /* IRQ12: マウス */
     /* int 0x80 はリング 3 からも呼べるよう DPL=3 (0xEE)。
      * ゲストのサンドボックス実行に使う。それ以外の例外・
